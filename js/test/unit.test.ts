@@ -21,6 +21,7 @@ import {
   toAnthropic,
   toGemini,
   createToolkit,
+  Toolkit,
   createClient,
   pending,
   elicitationToRequest,
@@ -2152,4 +2153,40 @@ test("resilience: an HTTP-date Retry-After falls back to backoff", async () => {
 test("resilience: an integer Retry-After is honoured over backoff", async () => {
   const elapsed = await retryDelayMs("1", 5)
   assert.ok(elapsed >= 900, `Retry-After: 1 should wait a second, waited ${elapsed}ms`)
+})
+
+test("a client with no toolkit is a completion, not a crash", async () => {
+  // `ask(prompt)` threw `Cannot read properties of undefined (reading 'on_text')`
+  // from inside the library: `ctx` was required and so was its `toolkit`. Asking
+  // a model to WRITE something and using the text elsewhere is a real use, and
+  // Go's `Ask` has accepted a nil toolkit since 0.17.0 — this is the JS side of
+  // that parity. Found by a caller, not by a test, which is why this one exists.
+  const seen: any[] = []
+  const c = createClient({
+    baseUrl: "https://example.invalid/v1",
+    style: "openai",
+    model: "m",
+    fetch: async (_u, init) => {
+      seen.push(JSON.parse(String((init as any).body)))
+      return new Response(JSON.stringify({ choices: [{ message: { content: "written" } }] }),
+        { status: 200, headers: { "content-type": "application/json" } })
+    },
+  })
+
+  const a = await c.ask("write me a driver")
+  assert.equal(a.text, "written")
+
+  const r = await c.run("write me a driver")
+  assert.equal(r.text, "written")
+
+  // No toolkit means no `tools` on the wire at all — not an empty array.
+  for (const body of seen) assert.equal("tools" in body, false)
+})
+
+test("Toolkit.empty() is genuinely empty — builtins are NOT on", async () => {
+  // createToolkit() turns the 10 builtins on by default, so it cannot serve the
+  // no-tools case; that is the whole reason this factory exists.
+  const tk = Toolkit.empty()
+  assert.deepEqual(tk.toOpenAI(), [])
+  assert.deepEqual(tk.toAnthropic(), [])
 })

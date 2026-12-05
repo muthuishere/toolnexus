@@ -49,6 +49,19 @@ export interface ToolkitOptions {
 
 export class Toolkit {
   private byName = new Map<string, Tool>()
+  /**
+   * The empty toolkit — no MCP, no skills, no builtins, nothing.
+   *
+   * A client with no tools is a completion, and that is a real use: ask a model
+   * to WRITE something and use the text elsewhere. `createToolkit()` cannot
+   * serve that, because it is async and turns the builtins ON by default. This
+   * is the synchronous, genuinely empty one, which is what `client.run()` and
+   * `client.ask()` fall back to when no toolkit is supplied.
+   */
+  static empty(): Toolkit {
+    return new Toolkit(undefined, undefined, [], [], [], undefined, undefined, [])
+  }
+
   private constructor(
     private readonly mcp: McpSource | undefined,
     private readonly skill: SkillSource | undefined,

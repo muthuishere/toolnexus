@@ -3,7 +3,7 @@
  * ("openai" | "anthropic"), and it runs the tool-calling agent loop against a
  * Toolkit. See ../../SPEC.md §8.
  */
-import type { Toolkit } from "./toolkit.js"
+import { Toolkit } from "./toolkit.js"
 import type { ToolResult, Request, Answer } from "./types.js"
 import { pendingOf } from "./types.js"
 import { isRetryableStatus, retryAfterMs } from "./retry.js"
@@ -443,11 +443,19 @@ export class Client {
     this.emit({ event: "run", model: this.opts.model, turns, toolCalls: toolCalls.length, totalTokens: usage.totalTokens, ms: Date.now() - runStart, error: e instanceof Error ? e.message : String(e) })
   }
 
-  async run(prompt: PromptInput, ctx: { toolkit: Toolkit; signal?: AbortSignal; history?: any[] }): Promise<RunResult> {
+  /**
+   * `ctx` is optional, and so is its `toolkit`. A client with no tools is a
+   * completion, which is a real use (ask a model to WRITE something, then use
+   * it elsewhere) and was the one shape this seam refused: `ask(prompt)` threw
+   * `Cannot read properties of undefined` from inside the library. Go's `Ask`
+   * has accepted a nil toolkit since 0.17.0; this is JS catching up.
+   */
+  async run(prompt: PromptInput, ctx: { toolkit?: Toolkit; signal?: AbortSignal; history?: any[] } = {}): Promise<RunResult> {
+    const toolkit = ctx.toolkit ?? Toolkit.empty()
     checkPromptParts(prompt, this.wireOpts())
     return this.opts.style === "anthropic"
-      ? this.runAnthropic(prompt, ctx.toolkit, ctx.signal, ctx.history)
-      : this.runOpenAI(prompt, ctx.toolkit, ctx.signal, ctx.history)
+      ? this.runAnthropic(prompt, toolkit, ctx.signal, ctx.history)
+      : this.runOpenAI(prompt, toolkit, ctx.signal, ctx.history)
   }
 
   /**
@@ -609,7 +617,7 @@ export class Client {
    * the answer — so the next `ask` with the same `id` continues it. Without an
    * `id` it is a stateless one-shot (identical to `run`).
    */
-  async ask(prompt: PromptInput, ctx: { toolkit: Toolkit; id?: string; on_text?: (delta: string) => void; signal?: AbortSignal }): Promise<RunResult> {
+  async ask(prompt: PromptInput, ctx: { toolkit?: Toolkit; id?: string; on_text?: (delta: string) => void; signal?: AbortSignal } = {}): Promise<RunResult> {
     // Block-style streaming: run the streaming loop, forward text deltas, still return the
     // final RunResult. Memory (id load/save) is handled by stream() itself, so no duplication.
     if (ctx.on_text) {
@@ -637,12 +645,13 @@ export class Client {
    * With an `id`, it is stateful (like `ask`): the thread's transcript is loaded as history before
    * streaming, and saved back to the ConversationStore on the terminal `done` event. No `id` ⇒ stateless.
    */
-  async *stream(prompt: PromptInput, ctx: { toolkit: Toolkit; id?: string; signal?: AbortSignal }): AsyncGenerator<StreamEvent, void, unknown> {
+  async *stream(prompt: PromptInput, ctx: { toolkit?: Toolkit; id?: string; signal?: AbortSignal } = {}): AsyncGenerator<StreamEvent, void, unknown> {
     checkPromptParts(prompt, this.wireOpts())
     const history = ctx.id ? (await this.store.get(ctx.id)) ?? [] : undefined
+    const toolkit = ctx.toolkit ?? Toolkit.empty()
     const gen = this.opts.style === "anthropic"
-      ? this.streamAnthropic(prompt, ctx.toolkit, ctx.signal, history)
-      : this.streamOpenAI(prompt, ctx.toolkit, ctx.signal, history)
+      ? this.streamAnthropic(prompt, toolkit, ctx.signal, history)
+      : this.streamOpenAI(prompt, toolkit, ctx.signal, history)
     for await (const ev of gen) {
       if (ev.type === "done" && ctx.id) await this.store.save(ctx.id, ev.result.messages)
       yield ev

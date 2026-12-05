@@ -10,6 +10,7 @@ import { writeFileSync } from "node:fs"
 import { codeArm, codeRanker, deadlineFor, jevArm } from "./arms.mjs"
 import { deck, describeWave, questions, timeToCommit, wave } from "./encode.mjs"
 import { HUD_SOURCE } from "./hud.mjs"
+import { toolnexusArm } from "./arms-toolnexus.mjs"
 
 const CHROME = "/Users/muthuishere/Library/Caches/ms-playwright/chromium-1243/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
 
@@ -34,6 +35,9 @@ function buildArm() {
     case "code": return codeArm
     case "shuffle": return jevArm({ apiKey: KEY, control: "shuffle" })
     case "jev": return jevArm({ apiKey: KEY, model: flag("model", "typesafe/jev-1.13") })
+    // The same questions through the SHIPPED library rather than this spike's
+    // own client: toolnexus owns the wire, the canonical bytes and the validation.
+    case "toolnexus": return toolnexusArm({ model: flag("model", "typesafe/jev-1.13") })
     default: throw new Error(`unknown arm ${ARM}`)
   }
 }
@@ -61,6 +65,10 @@ async function playOne(page, arm, runIdx) {
   await page.goto("https://chromedino.com/", { waitUntil: "domcontentloaded", timeout: 30_000 })
   await page.waitForTimeout(2200)
   await page.evaluate(() => document.querySelectorAll('iframe,[id*="ad" i],[class*="ad-" i]').forEach((e) => e.remove()))
+  if (has("source")) {
+    const { sourcePanel } = await import("./source-panel.mjs")
+    await page.evaluate(sourcePanel(new URL("./arms-toolnexus.mjs", import.meta.url).pathname, { from: 13, to: 62 }))
+  }
   await page.evaluate(HUD_SOURCE)
   await page.evaluate((n) => window.__hud.arm(n), arm.name)
   await page.keyboard.press("Space")
@@ -158,9 +166,15 @@ async function playOne(page, arm, runIdx) {
 
 const browser = await chromium.launch({
   headless: has("headless"), executablePath: CHROME,
-  args: ["--window-position=-1728,0", "--window-size=1800,1040"],
+  args: ["--window-position=2650,40", "--window-size=1170,1000"],
 })
-const page = await (await browser.newContext({ viewport: { width: 1780, height: 950 } })).newPage()
+// --record <dir>: Playwright records the run itself — no screen capture, no window
+// placement, deterministic frames. --source injects the toolnexus program beside the
+// game, so one frame carries the code AND what it does.
+const REC = flag("record")
+const ctxOpts = { viewport: { width: 1600, height: 900 } }
+if (REC) ctxOpts.recordVideo = { dir: REC, size: { width: 1600, height: 900 } }
+const page = await (await browser.newContext(ctxOpts)).newPage()
 const arm = buildArm()
 
 // Warm the connection before the first timed decision. Cold TLS cost 384 ms vs

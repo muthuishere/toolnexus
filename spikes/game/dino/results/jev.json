@@ -1,0 +1,1172 @@
+{
+  "arm": "jev",
+  "startSpeed": 9,
+  "model": "typesafe/jev-1.13",
+  "runs": [
+    {
+      "run": 1,
+      "distance": 186,
+      "waves": 10
+    },
+    {
+      "run": 2,
+      "distance": 583,
+      "waves": 36
+    }
+  ],
+  "distance": {
+    "median": 583,
+    "best": 583
+  },
+  "waves": 46,
+  "outcomes": {
+    "applied": 46,
+    "forced": 0,
+    "late": 0,
+    "error": 0
+  },
+  "latencyMs": {
+    "p50": 353,
+    "p90": 418,
+    "p95": 434,
+    "max": 455
+  },
+  "budgetMs": {
+    "p10": 556,
+    "p50": 670
+  },
+  "confidence": {
+    "p50": 0.69
+  },
+  "agreesWithCode": {
+    "all": 1,
+    "birds": 1,
+    "birdWaves": 17
+  },
+  "cost": {
+    "total": 0.001115
+  },
+  "plans": [
+    {
+      "run": 1,
+      "distance": 48,
+      "waveSize": 1,
+      "obstacles": [
+        "CACTUS_SMALL"
+      ],
+      "budgetMs": 782,
+      "outcome": "applied",
+      "chosen": "leap",
+      "options": [
+        "leap",
+        "hold"
+      ],
+      "codePick": "leap",
+      "latencyMs": 364,
+      "confidence": 0.88,
+      "nouls": {
+        "is_urgent": 0.64,
+        "is_crowded": 0.57
+      },
+      "cost": 0.00002352,
+      "error": null
+    },
+    {
+      "run": 1,
+      "distance": 64,
+      "waveSize": 1,
+      "obstacles": [
+        "PTERODACTYL"
+      ],
+      "budgetMs": 786,
+      "outcome": "applied",
+      "chosen": "hold",
+      "options": [
+        "leap",
+        "crouch",
+        "hold"
+      ],
+      "codePick": "hold",
+      "latencyMs": 331,
+      "confidence": 0.59,
+      "nouls": {
+        "is_urgent": 0.58,
+        "is_crowded": 0.19
+      },
+      "cost": 0.000025662,
+      "error": null
+    },
+    {
+      "run": 1,
+      "distance": 80,
+      "waveSize": 1,
+      "obstacles": [
+        "CACTUS_SMALL"
+      ],
+      "budgetMs": 789,
+      "outcome": "applied",
+      "chosen": "leap",
+      "options": [
+        "leap",
+        "hold"
+      ],
+      "codePick": "leap",
+      "latencyMs": 367,
+      "confidence": 0.86,
+      "nouls": {
+        "is_urgent": 0.75,
+        "is_crowded": 0.64
+      },
+      "cost": 0.000023436,
+      "error": null
+    },
+    {
+      "run": 1,
+      "distance": 95,
+      "waveSize": 1,
+      "obstacles": [
+        "PTERODACTYL"
+      ],
+      "budgetMs": 766,
+      "outcome": "applied",
+      "chosen": "crouch",
+      "options": [
+        "leap",
+        "crouch",
+        "hold"
+      ],
+      "codePick": "crouch",
+      "latencyMs": 352,
+      "confidence": 0.65,
+      "nouls": {
+        "is_urgent": 0.81,
+        "is_crowded": 0.21
+      },
+      "cost": 0.000025578,
+      "error": null
+    },
+    {
+      "run": 1,
+      "distance": 110,
+      "waveSize": 1,
+      "obstacles": [
+        "CACTUS_SMALL"
+      ],
+      "budgetMs": 771,
+      "outcome": "applied",
+      "chosen": "leap",
+      "options": [
+        "leap",
+        "hold"
+      ],
+      "codePick": "leap",
+      "latencyMs": 299,
+      "confidence": 0.89,
+      "nouls": {
+        "is_urgent": 0.75,
+        "is_crowded": 0.62
+      },
+      "cost": 0.000023436,
+      "error": null
+    },
+    {
+      "run": 1,
+      "distance": 123,
+      "waveSize": 1,
+      "obstacles": [
+        "CACTUS_SMALL"
+      ],
+      "budgetMs": 770,
+      "outcome": "applied",
+      "chosen": "leap",
+      "options": [
+        "leap",
+        "hold"
+      ],
+      "codePick": "leap",
+      "latencyMs": 354,
+      "confidence": 0.87,
+      "nouls": {
+        "is_urgent": 0.74,
+        "is_crowded": 0.68
+      },
+      "cost": 0.000023436,
+      "error": null
+    },
+    {
+      "run": 1,
+      "distance": 135,
+      "waveSize": 1,
+      "obstacles": [
+        "CACTUS_LARGE"
+      ],
+      "budgetMs": 689,
+      "outcome": "applied",
+      "chosen": "leap",
+      "options": [
+        "leap",
+        "hold"
+      ],
+      "codePick": "leap",
+      "latencyMs": 434,
+      "confidence": 0.59,
+      "nouls": {
+        "is_urgent": 0.8,
+        "is_crowded": 0.68
+      },
+      "cost": 0.000023394,
+      "error": null
+    },
+    {
+      "run": 1,
+      "distance": 153,
+      "waveSize": 1,
+      "obstacles": [
+        "CACTUS_SMALL"
+      ],
+      "budgetMs": 753,
+      "outcome": "applied",
+      "chosen": "leap",
+      "options": [
+        "leap",
+        "hold"
+      ],
+      "codePick": "leap",
+      "latencyMs": 400,
+      "confidence": 0.88,
+      "nouls": {
+        "is_urgent": 0.71,
+        "is_crowded": 0.61
+      },
+      "cost": 0.000023436,
+      "error": null
+    },
+    {
+      "run": 1,
+      "distance": 166,
+      "waveSize": 1,
+      "obstacles": [
+        "CACTUS_SMALL"
+      ],
+      "budgetMs": 775,
+      "outcome": "applied",
+      "chosen": "leap",
+      "options": [
+        "leap",
+        "hold"
+      ],
+      "codePick": "leap",
+      "latencyMs": 301,
+      "confidence": 0.88,
+      "nouls": {
+        "is_urgent": 0.84,
+        "is_crowded": 0.14
+      },
+      "cost": 0.000023352,
+      "error": null
+    },
+    {
+      "run": 1,
+      "distance": 178,
+      "waveSize": 1,
+      "obstacles": [
+        "PTERODACTYL"
+      ],
+      "budgetMs": 381,
+      "outcome": "applied",
+      "chosen": "leap",
+      "options": [
+        "leap",
+        "crouch",
+        "hold"
+      ],
+      "codePick": "leap",
+      "latencyMs": 368,
+      "confidence": 0.87,
+      "nouls": {
+        "is_urgent": 0.72,
+        "is_crowded": 0.17
+      },
+      "cost": 0.000025746,
+      "error": null
+    },
+    {
+      "run": 2,
+      "distance": 48,
+      "waveSize": 1,
+      "obstacles": [
+        "PTERODACTYL"
+      ],
+      "budgetMs": 797,
+      "outcome": "applied",
+      "chosen": "hold",
+      "options": [
+        "leap",
+        "crouch",
+        "hold"
+      ],
+      "codePick": "hold",
+      "latencyMs": 435,
+      "confidence": 0.54,
+      "nouls": {
+        "is_urgent": 0.51,
+        "is_crowded": 0.19
+      },
+      "cost": 0.000025746,
+      "error": null
+    },
+    {
+      "run": 2,
+      "distance": 64,
+      "waveSize": 1,
+      "obstacles": [
+        "CACTUS_LARGE"
+      ],
+      "budgetMs": 778,
+      "outcome": "applied",
+      "chosen": "leap",
+      "options": [
+        "leap",
+        "hold"
+      ],
+      "codePick": "leap",
+      "latencyMs": 363,
+      "confidence": 0.62,
+      "nouls": {
+        "is_urgent": 0.78,
+        "is_crowded": 0.7
+      },
+      "cost": 0.000023394,
+      "error": null
+    },
+    {
+      "run": 2,
+      "distance": 81,
+      "waveSize": 1,
+      "obstacles": [
+        "CACTUS_SMALL"
+      ],
+      "budgetMs": 797,
+      "outcome": "applied",
+      "chosen": "leap",
+      "options": [
+        "leap",
+        "hold"
+      ],
+      "codePick": "leap",
+      "latencyMs": 387,
+      "confidence": 0.86,
+      "nouls": {
+        "is_urgent": 0.75,
+        "is_crowded": 0.65
+      },
+      "cost": 0.000023436,
+      "error": null
+    },
+    {
+      "run": 2,
+      "distance": 94,
+      "waveSize": 1,
+      "obstacles": [
+        "CACTUS_SMALL"
+      ],
+      "budgetMs": 788,
+      "outcome": "applied",
+      "chosen": "leap",
+      "options": [
+        "leap",
+        "hold"
+      ],
+      "codePick": "leap",
+      "latencyMs": 339,
+      "confidence": 0.87,
+      "nouls": {
+        "is_urgent": 0.76,
+        "is_crowded": 0.63
+      },
+      "cost": 0.000023436,
+      "error": null
+    },
+    {
+      "run": 2,
+      "distance": 107,
+      "waveSize": 1,
+      "obstacles": [
+        "CACTUS_LARGE"
+      ],
+      "budgetMs": 796,
+      "outcome": "applied",
+      "chosen": "leap",
+      "options": [
+        "leap",
+        "hold"
+      ],
+      "codePick": "leap",
+      "latencyMs": 337,
+      "confidence": 0.66,
+      "nouls": {
+        "is_urgent": 0.82,
+        "is_crowded": 0.17
+      },
+      "cost": 0.000023352,
+      "error": null
+    },
+    {
+      "run": 2,
+      "distance": 120,
+      "waveSize": 1,
+      "obstacles": [
+        "CACTUS_SMALL"
+      ],
+      "budgetMs": 740,
+      "outcome": "applied",
+      "chosen": "leap",
+      "options": [
+        "leap",
+        "hold"
+      ],
+      "codePick": "leap",
+      "latencyMs": 363,
+      "confidence": 0.87,
+      "nouls": {
+        "is_urgent": 0.74,
+        "is_crowded": 0.61
+      },
+      "cost": 0.000023436,
+      "error": null
+    },
+    {
+      "run": 2,
+      "distance": 137,
+      "waveSize": 1,
+      "obstacles": [
+        "PTERODACTYL"
+      ],
+      "budgetMs": 739,
+      "outcome": "applied",
+      "chosen": "crouch",
+      "options": [
+        "leap",
+        "crouch",
+        "hold"
+      ],
+      "codePick": "crouch",
+      "latencyMs": 342,
+      "confidence": 0.67,
+      "nouls": {
+        "is_urgent": 0.84,
+        "is_crowded": 0.24
+      },
+      "cost": 0.000025578,
+      "error": null
+    },
+    {
+      "run": 2,
+      "distance": 152,
+      "waveSize": 1,
+      "obstacles": [
+        "PTERODACTYL"
+      ],
+      "budgetMs": 685,
+      "outcome": "applied",
+      "chosen": "hold",
+      "options": [
+        "leap",
+        "crouch",
+        "hold"
+      ],
+      "codePick": "hold",
+      "latencyMs": 427,
+      "confidence": 0.46,
+      "nouls": {
+        "is_urgent": 0.55,
+        "is_crowded": 0.19
+      },
+      "cost": 0.000025662,
+      "error": null
+    },
+    {
+      "run": 2,
+      "distance": 170,
+      "waveSize": 1,
+      "obstacles": [
+        "CACTUS_SMALL"
+      ],
+      "budgetMs": 773,
+      "outcome": "applied",
+      "chosen": "leap",
+      "options": [
+        "leap",
+        "hold"
+      ],
+      "codePick": "leap",
+      "latencyMs": 352,
+      "confidence": 0.89,
+      "nouls": {
+        "is_urgent": 0.86,
+        "is_crowded": 0.14
+      },
+      "cost": 0.000023352,
+      "error": null
+    },
+    {
+      "run": 2,
+      "distance": 181,
+      "waveSize": 1,
+      "obstacles": [
+        "CACTUS_SMALL"
+      ],
+      "budgetMs": 567,
+      "outcome": "applied",
+      "chosen": "leap",
+      "options": [
+        "leap",
+        "hold"
+      ],
+      "codePick": "leap",
+      "latencyMs": 378,
+      "confidence": 0.86,
+      "nouls": {
+        "is_urgent": 0.74,
+        "is_crowded": 0.62
+      },
+      "cost": 0.000023436,
+      "error": null
+    },
+    {
+      "run": 2,
+      "distance": 195,
+      "waveSize": 1,
+      "obstacles": [
+        "PTERODACTYL"
+      ],
+      "budgetMs": 708,
+      "outcome": "applied",
+      "chosen": "hold",
+      "options": [
+        "leap",
+        "crouch",
+        "hold"
+      ],
+      "codePick": "hold",
+      "latencyMs": 382,
+      "confidence": 0.39,
+      "nouls": {
+        "is_urgent": 0.55,
+        "is_crowded": 0.19
+      },
+      "cost": 0.000025662,
+      "error": null
+    },
+    {
+      "run": 2,
+      "distance": 214,
+      "waveSize": 1,
+      "obstacles": [
+        "PTERODACTYL"
+      ],
+      "budgetMs": 699,
+      "outcome": "applied",
+      "chosen": "leap",
+      "options": [
+        "leap",
+        "crouch",
+        "hold"
+      ],
+      "codePick": "leap",
+      "latencyMs": 330,
+      "confidence": 0.86,
+      "nouls": {
+        "is_urgent": 0.65,
+        "is_crowded": 0.24
+      },
+      "cost": 0.000025662,
+      "error": null
+    },
+    {
+      "run": 2,
+      "distance": 229,
+      "waveSize": 1,
+      "obstacles": [
+        "CACTUS_LARGE"
+      ],
+      "budgetMs": 643,
+      "outcome": "applied",
+      "chosen": "leap",
+      "options": [
+        "leap",
+        "hold"
+      ],
+      "codePick": "leap",
+      "latencyMs": 395,
+      "confidence": 0.58,
+      "nouls": {
+        "is_urgent": 0.8,
+        "is_crowded": 0.69
+      },
+      "cost": 0.000023394,
+      "error": null
+    },
+    {
+      "run": 2,
+      "distance": 245,
+      "waveSize": 1,
+      "obstacles": [
+        "CACTUS_SMALL"
+      ],
+      "budgetMs": 704,
+      "outcome": "applied",
+      "chosen": "leap",
+      "options": [
+        "leap",
+        "hold"
+      ],
+      "codePick": "leap",
+      "latencyMs": 418,
+      "confidence": 0.87,
+      "nouls": {
+        "is_urgent": 0.78,
+        "is_crowded": 0.66
+      },
+      "cost": 0.000023436,
+      "error": null
+    },
+    {
+      "run": 2,
+      "distance": 261,
+      "waveSize": 1,
+      "obstacles": [
+        "PTERODACTYL"
+      ],
+      "budgetMs": 677,
+      "outcome": "applied",
+      "chosen": "leap",
+      "options": [
+        "leap",
+        "crouch",
+        "hold"
+      ],
+      "codePick": "leap",
+      "latencyMs": 324,
+      "confidence": 0.86,
+      "nouls": {
+        "is_urgent": 0.69,
+        "is_crowded": 0.21
+      },
+      "cost": 0.000025662,
+      "error": null
+    },
+    {
+      "run": 2,
+      "distance": 276,
+      "waveSize": 1,
+      "obstacles": [
+        "PTERODACTYL"
+      ],
+      "budgetMs": 670,
+      "outcome": "applied",
+      "chosen": "hold",
+      "options": [
+        "leap",
+        "crouch",
+        "hold"
+      ],
+      "codePick": "hold",
+      "latencyMs": 324,
+      "confidence": 0.51,
+      "nouls": {
+        "is_urgent": 0.57,
+        "is_crowded": 0.19
+      },
+      "cost": 0.000025662,
+      "error": null
+    },
+    {
+      "run": 2,
+      "distance": 294,
+      "waveSize": 1,
+      "obstacles": [
+        "CACTUS_LARGE"
+      ],
+      "budgetMs": 616,
+      "outcome": "applied",
+      "chosen": "leap",
+      "options": [
+        "leap",
+        "hold"
+      ],
+      "codePick": "leap",
+      "latencyMs": 334,
+      "confidence": 0.57,
+      "nouls": {
+        "is_urgent": 0.82,
+        "is_crowded": 0.68
+      },
+      "cost": 0.000023394,
+      "error": null
+    },
+    {
+      "run": 2,
+      "distance": 310,
+      "waveSize": 1,
+      "obstacles": [
+        "CACTUS_LARGE"
+      ],
+      "budgetMs": 650,
+      "outcome": "applied",
+      "chosen": "leap",
+      "options": [
+        "leap",
+        "hold"
+      ],
+      "codePick": "leap",
+      "latencyMs": 377,
+      "confidence": 0.59,
+      "nouls": {
+        "is_urgent": 0.78,
+        "is_crowded": 0.7
+      },
+      "cost": 0.000023394,
+      "error": null
+    },
+    {
+      "run": 2,
+      "distance": 326,
+      "waveSize": 1,
+      "obstacles": [
+        "PTERODACTYL"
+      ],
+      "budgetMs": 650,
+      "outcome": "applied",
+      "chosen": "leap",
+      "options": [
+        "leap",
+        "crouch",
+        "hold"
+      ],
+      "codePick": "leap",
+      "latencyMs": 327,
+      "confidence": 0.89,
+      "nouls": {
+        "is_urgent": 0.66,
+        "is_crowded": 0.23
+      },
+      "cost": 0.000025662,
+      "error": null
+    },
+    {
+      "run": 2,
+      "distance": 344,
+      "waveSize": 1,
+      "obstacles": [
+        "CACTUS_SMALL"
+      ],
+      "budgetMs": 662,
+      "outcome": "applied",
+      "chosen": "leap",
+      "options": [
+        "leap",
+        "hold"
+      ],
+      "codePick": "leap",
+      "latencyMs": 384,
+      "confidence": 0.86,
+      "nouls": {
+        "is_urgent": 0.74,
+        "is_crowded": 0.65
+      },
+      "cost": 0.000023436,
+      "error": null
+    },
+    {
+      "run": 2,
+      "distance": 358,
+      "waveSize": 1,
+      "obstacles": [
+        "CACTUS_LARGE"
+      ],
+      "budgetMs": 584,
+      "outcome": "applied",
+      "chosen": "leap",
+      "options": [
+        "leap",
+        "hold"
+      ],
+      "codePick": "leap",
+      "latencyMs": 359,
+      "confidence": 0.58,
+      "nouls": {
+        "is_urgent": 0.79,
+        "is_crowded": 0.67
+      },
+      "cost": 0.000023394,
+      "error": null
+    },
+    {
+      "run": 2,
+      "distance": 374,
+      "waveSize": 1,
+      "obstacles": [
+        "PTERODACTYL"
+      ],
+      "budgetMs": 632,
+      "outcome": "applied",
+      "chosen": "crouch",
+      "options": [
+        "leap",
+        "crouch",
+        "hold"
+      ],
+      "codePick": "crouch",
+      "latencyMs": 343,
+      "confidence": 0.61,
+      "nouls": {
+        "is_urgent": 0.81,
+        "is_crowded": 0.23
+      },
+      "cost": 0.000025578,
+      "error": null
+    },
+    {
+      "run": 2,
+      "distance": 392,
+      "waveSize": 1,
+      "obstacles": [
+        "CACTUS_SMALL"
+      ],
+      "budgetMs": 670,
+      "outcome": "applied",
+      "chosen": "leap",
+      "options": [
+        "leap",
+        "hold"
+      ],
+      "codePick": "leap",
+      "latencyMs": 353,
+      "confidence": 0.9,
+      "nouls": {
+        "is_urgent": 0.85,
+        "is_crowded": 0.14
+      },
+      "cost": 0.000023352,
+      "error": null
+    },
+    {
+      "run": 2,
+      "distance": 404,
+      "waveSize": 1,
+      "obstacles": [
+        "PTERODACTYL"
+      ],
+      "budgetMs": 582,
+      "outcome": "applied",
+      "chosen": "crouch",
+      "options": [
+        "leap",
+        "crouch",
+        "hold"
+      ],
+      "codePick": "crouch",
+      "latencyMs": 455,
+      "confidence": 0.62,
+      "nouls": {
+        "is_urgent": 0.85,
+        "is_crowded": 0.19
+      },
+      "cost": 0.000025578,
+      "error": null
+    },
+    {
+      "run": 2,
+      "distance": 420,
+      "waveSize": 1,
+      "obstacles": [
+        "CACTUS_LARGE"
+      ],
+      "budgetMs": 610,
+      "outcome": "applied",
+      "chosen": "leap",
+      "options": [
+        "leap",
+        "hold"
+      ],
+      "codePick": "leap",
+      "latencyMs": 404,
+      "confidence": 0.6,
+      "nouls": {
+        "is_urgent": 0.82,
+        "is_crowded": 0.69
+      },
+      "cost": 0.000023394,
+      "error": null
+    },
+    {
+      "run": 2,
+      "distance": 437,
+      "waveSize": 1,
+      "obstacles": [
+        "PTERODACTYL"
+      ],
+      "budgetMs": 602,
+      "outcome": "applied",
+      "chosen": "leap",
+      "options": [
+        "leap",
+        "crouch",
+        "hold"
+      ],
+      "codePick": "leap",
+      "latencyMs": 345,
+      "confidence": 0.82,
+      "nouls": {
+        "is_urgent": 0.67,
+        "is_crowded": 0.23
+      },
+      "cost": 0.000025662,
+      "error": null
+    },
+    {
+      "run": 2,
+      "distance": 455,
+      "waveSize": 1,
+      "obstacles": [
+        "CACTUS_SMALL"
+      ],
+      "budgetMs": 640,
+      "outcome": "applied",
+      "chosen": "leap",
+      "options": [
+        "leap",
+        "hold"
+      ],
+      "codePick": "leap",
+      "latencyMs": 345,
+      "confidence": 0.86,
+      "nouls": {
+        "is_urgent": 0.86,
+        "is_crowded": 0.16
+      },
+      "cost": 0.000023352,
+      "error": null
+    },
+    {
+      "run": 2,
+      "distance": 467,
+      "waveSize": 1,
+      "obstacles": [
+        "PTERODACTYL"
+      ],
+      "budgetMs": 429,
+      "outcome": "applied",
+      "chosen": "hold",
+      "options": [
+        "leap",
+        "crouch",
+        "hold"
+      ],
+      "codePick": "hold",
+      "latencyMs": 338,
+      "confidence": 0.55,
+      "nouls": {
+        "is_urgent": 0.54,
+        "is_crowded": 0.14
+      },
+      "cost": 0.000025746,
+      "error": null
+    },
+    {
+      "run": 2,
+      "distance": 482,
+      "waveSize": 1,
+      "obstacles": [
+        "CACTUS_LARGE"
+      ],
+      "budgetMs": 627,
+      "outcome": "applied",
+      "chosen": "leap",
+      "options": [
+        "leap",
+        "hold"
+      ],
+      "codePick": "leap",
+      "latencyMs": 331,
+      "confidence": 0.69,
+      "nouls": {
+        "is_urgent": 0.83,
+        "is_crowded": 0.22
+      },
+      "cost": 0.000023352,
+      "error": null
+    },
+    {
+      "run": 2,
+      "distance": 493,
+      "waveSize": 1,
+      "obstacles": [
+        "PTERODACTYL"
+      ],
+      "budgetMs": 556,
+      "outcome": "applied",
+      "chosen": "hold",
+      "options": [
+        "leap",
+        "crouch",
+        "hold"
+      ],
+      "codePick": "hold",
+      "latencyMs": 369,
+      "confidence": 0.52,
+      "nouls": {
+        "is_urgent": 0.55,
+        "is_crowded": 0.17
+      },
+      "cost": 0.000025662,
+      "error": null
+    },
+    {
+      "run": 2,
+      "distance": 507,
+      "waveSize": 1,
+      "obstacles": [
+        "CACTUS_LARGE"
+      ],
+      "budgetMs": 619,
+      "outcome": "applied",
+      "chosen": "leap",
+      "options": [
+        "leap",
+        "hold"
+      ],
+      "codePick": "leap",
+      "latencyMs": 338,
+      "confidence": 0.65,
+      "nouls": {
+        "is_urgent": 0.83,
+        "is_crowded": 0.2
+      },
+      "cost": 0.000023352,
+      "error": null
+    },
+    {
+      "run": 2,
+      "distance": 519,
+      "waveSize": 1,
+      "obstacles": [
+        "CACTUS_SMALL"
+      ],
+      "budgetMs": 627,
+      "outcome": "applied",
+      "chosen": "leap",
+      "options": [
+        "leap",
+        "hold"
+      ],
+      "codePick": "leap",
+      "latencyMs": 333,
+      "confidence": 0.88,
+      "nouls": {
+        "is_urgent": 0.85,
+        "is_crowded": 0.17
+      },
+      "cost": 0.000023352,
+      "error": null
+    },
+    {
+      "run": 2,
+      "distance": 531,
+      "waveSize": 1,
+      "obstacles": [
+        "CACTUS_LARGE"
+      ],
+      "budgetMs": 577,
+      "outcome": "applied",
+      "chosen": "leap",
+      "options": [
+        "leap",
+        "hold"
+      ],
+      "codePick": "leap",
+      "latencyMs": 335,
+      "confidence": 0.59,
+      "nouls": {
+        "is_urgent": 0.81,
+        "is_crowded": 0.7
+      },
+      "cost": 0.000023394,
+      "error": null
+    },
+    {
+      "run": 2,
+      "distance": 547,
+      "waveSize": 1,
+      "obstacles": [
+        "CACTUS_LARGE"
+      ],
+      "budgetMs": 537,
+      "outcome": "applied",
+      "chosen": "leap",
+      "options": [
+        "leap",
+        "hold"
+      ],
+      "codePick": "leap",
+      "latencyMs": 347,
+      "confidence": 0.58,
+      "nouls": {
+        "is_urgent": 0.85,
+        "is_crowded": 0.7
+      },
+      "cost": 0.000023394,
+      "error": null
+    },
+    {
+      "run": 2,
+      "distance": 562,
+      "waveSize": 1,
+      "obstacles": [
+        "CACTUS_SMALL"
+      ],
+      "budgetMs": 617,
+      "outcome": "applied",
+      "chosen": "leap",
+      "options": [
+        "leap",
+        "hold"
+      ],
+      "codePick": "leap",
+      "latencyMs": 356,
+      "confidence": 0.89,
+      "nouls": {
+        "is_urgent": 0.85,
+        "is_crowded": 0.16
+      },
+      "cost": 0.000023352,
+      "error": null
+    },
+    {
+      "run": 2,
+      "distance": 574,
+      "waveSize": 1,
+      "obstacles": [
+        "PTERODACTYL"
+      ],
+      "budgetMs": 444,
+      "outcome": "applied",
+      "chosen": "hold",
+      "options": [
+        "leap",
+        "crouch",
+        "hold"
+      ],
+      "codePick": "hold",
+      "latencyMs": 334,
+      "confidence": 0.52,
+      "nouls": {
+        "is_urgent": 0.5,
+        "is_crowded": 0.16
+      },
+      "cost": 0.000025746,
+      "error": null
+    }
+  ]
+}

@@ -1,0 +1,5407 @@
+{
+  "arm": "jev",
+  "style": "prose",
+  "tickMs": 1000,
+  "model": "typesafe/jev-1.13",
+  "games": [
+    {
+      "seed": 1,
+      "apples": 30,
+      "moves": 300,
+      "died": "hit the move cap"
+    }
+  ],
+  "apples": {
+    "median": 30,
+    "best": 30
+  },
+  "moves": {
+    "median": 300,
+    "best": 300
+  },
+  "decisions": {
+    "total": 300,
+    "judged": 287,
+    "forced": 13
+  },
+  "outcomes": {
+    "applied": 286,
+    "late": 1,
+    "error": 0
+  },
+  "agreesWithCode": 0.61,
+  "selfTrappingMoves": 0,
+  "latencyMs": {
+    "p50": 349,
+    "p90": 407,
+    "p95": 423,
+    "max": 1003
+  },
+  "budgetUsed": 0.423,
+  "confidence": {
+    "p50": 0.77
+  },
+  "cost": {
+    "total": 0.006837
+  },
+  "ticks": [
+    {
+      "seed": 1,
+      "move": 0,
+      "length": 3,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 142,
+      "latencyMs": 326,
+      "confidence": 0.94,
+      "nouls": {
+        "is_cornered": 0.05,
+        "should_chase": 0.72
+      },
+      "cost": 0.00002436,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 1,
+      "length": 3,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 142,
+      "latencyMs": 325,
+      "confidence": 0.78,
+      "nouls": {
+        "is_cornered": 0.06,
+        "should_chase": 0.66
+      },
+      "cost": 0.00002436,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 2,
+      "length": 3,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 142,
+      "latencyMs": 311,
+      "confidence": 0.81,
+      "nouls": {
+        "is_cornered": 0.06,
+        "should_chase": 0.66
+      },
+      "cost": 0.000024402,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 3,
+      "length": 4,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "left",
+      "roomAfter": 141,
+      "latencyMs": 402,
+      "confidence": 0.78,
+      "nouls": {
+        "is_cornered": 0.06,
+        "should_chase": 0.51
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 4,
+      "length": 4,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 141,
+      "latencyMs": 309,
+      "confidence": 0.79,
+      "nouls": {
+        "is_cornered": 0.05,
+        "should_chase": 0.66
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 5,
+      "length": 4,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "up",
+      "roomAfter": 141,
+      "latencyMs": 342,
+      "confidence": 0.67,
+      "nouls": {
+        "is_cornered": 0.05,
+        "should_chase": 0.66
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 6,
+      "length": 4,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 141,
+      "latencyMs": 391,
+      "confidence": 0.81,
+      "nouls": {
+        "is_cornered": 0.05,
+        "should_chase": 0.65
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 7,
+      "length": 4,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "up",
+      "roomAfter": 141,
+      "latencyMs": 393,
+      "confidence": 0.65,
+      "nouls": {
+        "is_cornered": 0.05,
+        "should_chase": 0.65
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 8,
+      "length": 4,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 141,
+      "latencyMs": 333,
+      "confidence": 0.79,
+      "nouls": {
+        "is_cornered": 0.05,
+        "should_chase": 0.66
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 9,
+      "length": 4,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "up",
+      "roomAfter": 141,
+      "latencyMs": 351,
+      "confidence": 0.66,
+      "nouls": {
+        "is_cornered": 0.05,
+        "should_chase": 0.62
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 10,
+      "length": 4,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 141,
+      "latencyMs": 349,
+      "confidence": 0.85,
+      "nouls": {
+        "is_cornered": 0.05,
+        "should_chase": 0.67
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 11,
+      "length": 4,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "up",
+      "roomAfter": 141,
+      "latencyMs": 343,
+      "confidence": 0.88,
+      "nouls": {
+        "is_cornered": 0.04,
+        "should_chase": 0.66
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 12,
+      "length": 4,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 141,
+      "latencyMs": 325,
+      "confidence": 0.82,
+      "nouls": {
+        "is_cornered": 0.04,
+        "should_chase": 0.68
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 13,
+      "length": 4,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "up",
+      "roomAfter": 141,
+      "latencyMs": 362,
+      "confidence": 0.86,
+      "nouls": {
+        "is_cornered": 0.04,
+        "should_chase": 0.63
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 14,
+      "length": 4,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 141,
+      "latencyMs": 350,
+      "confidence": 0.62,
+      "nouls": {
+        "is_cornered": 0.05,
+        "should_chase": 0.64
+      },
+      "cost": 0.000024402,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 15,
+      "length": 4,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 141,
+      "latencyMs": 408,
+      "confidence": 0.49,
+      "nouls": {
+        "is_cornered": 0.06,
+        "should_chase": 0.64
+      },
+      "cost": 0.00002436,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 16,
+      "length": 4,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "left",
+      "roomAfter": 141,
+      "latencyMs": 348,
+      "confidence": 0.89,
+      "nouls": {
+        "is_cornered": 0.06,
+        "should_chase": 0.65
+      },
+      "cost": 0.000022848,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 17,
+      "length": 5,
+      "legal": 1,
+      "outcome": "forced",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 140,
+      "latencyMs": null,
+      "confidence": null,
+      "nouls": null,
+      "cost": 0,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 18,
+      "length": 5,
+      "legal": 1,
+      "outcome": "forced",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 140,
+      "latencyMs": null,
+      "confidence": null,
+      "nouls": null,
+      "cost": 0,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 19,
+      "length": 5,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 140,
+      "latencyMs": 373,
+      "confidence": 0.55,
+      "nouls": {
+        "is_cornered": 0.05,
+        "should_chase": 0.63
+      },
+      "cost": 0.00002289,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 20,
+      "length": 5,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 140,
+      "latencyMs": 417,
+      "confidence": 0.34,
+      "nouls": {
+        "is_cornered": 0.05,
+        "should_chase": 0.66
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 21,
+      "length": 5,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 140,
+      "latencyMs": 402,
+      "confidence": 0.35,
+      "nouls": {
+        "is_cornered": 0.05,
+        "should_chase": 0.67
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 22,
+      "length": 5,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 140,
+      "latencyMs": 453,
+      "confidence": 0.31,
+      "nouls": {
+        "is_cornered": 0.05,
+        "should_chase": 0.66
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 23,
+      "length": 5,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 140,
+      "latencyMs": 380,
+      "confidence": 0.31,
+      "nouls": {
+        "is_cornered": 0.05,
+        "should_chase": 0.66
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 24,
+      "length": 5,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 140,
+      "latencyMs": 344,
+      "confidence": 0.49,
+      "nouls": {
+        "is_cornered": 0.05,
+        "should_chase": 0.63
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 25,
+      "length": 5,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 140,
+      "latencyMs": 389,
+      "confidence": 0.79,
+      "nouls": {
+        "is_cornered": 0.04,
+        "should_chase": 0.66
+      },
+      "cost": 0.000024528,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 26,
+      "length": 5,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 140,
+      "latencyMs": 343,
+      "confidence": 0.98,
+      "nouls": {
+        "is_cornered": 0.05,
+        "should_chase": 0.74
+      },
+      "cost": 0.000024402,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 27,
+      "length": 5,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 140,
+      "latencyMs": 432,
+      "confidence": 0.98,
+      "nouls": {
+        "is_cornered": 0.05,
+        "should_chase": 0.74
+      },
+      "cost": 0.000024402,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 28,
+      "length": 5,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 140,
+      "latencyMs": 316,
+      "confidence": 0.94,
+      "nouls": {
+        "is_cornered": 0.06,
+        "should_chase": 0.64
+      },
+      "cost": 0.000024402,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 29,
+      "length": 6,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 139,
+      "latencyMs": 340,
+      "confidence": 0.71,
+      "nouls": {
+        "is_cornered": 0.05,
+        "should_chase": 0.66
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 30,
+      "length": 6,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 139,
+      "latencyMs": 339,
+      "confidence": 0.32,
+      "nouls": {
+        "is_cornered": 0.05,
+        "should_chase": 0.67
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 31,
+      "length": 6,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 139,
+      "latencyMs": 334,
+      "confidence": 0.59,
+      "nouls": {
+        "is_cornered": 0.05,
+        "should_chase": 0.65
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 32,
+      "length": 6,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 139,
+      "latencyMs": 312,
+      "confidence": 0.75,
+      "nouls": {
+        "is_cornered": 0.04,
+        "should_chase": 0.65
+      },
+      "cost": 0.000024528,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 33,
+      "length": 6,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 139,
+      "latencyMs": 405,
+      "confidence": 0.99,
+      "nouls": {
+        "is_cornered": 0.05,
+        "should_chase": 0.71
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 34,
+      "length": 6,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 139,
+      "latencyMs": 328,
+      "confidence": 0.97,
+      "nouls": {
+        "is_cornered": 0.06,
+        "should_chase": 0.73
+      },
+      "cost": 0.000024402,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 35,
+      "length": 6,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 139,
+      "latencyMs": 306,
+      "confidence": 0.97,
+      "nouls": {
+        "is_cornered": 0.05,
+        "should_chase": 0.74
+      },
+      "cost": 0.000024402,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 36,
+      "length": 6,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 139,
+      "latencyMs": 373,
+      "confidence": 0.92,
+      "nouls": {
+        "is_cornered": 0.06,
+        "should_chase": 0.64
+      },
+      "cost": 0.000024402,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 37,
+      "length": 7,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "left",
+      "roomAfter": 138,
+      "latencyMs": 345,
+      "confidence": 0.55,
+      "nouls": {
+        "is_cornered": 0.05,
+        "should_chase": 0.6
+      },
+      "cost": 0.00002289,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 38,
+      "length": 7,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "left",
+      "roomAfter": 138,
+      "latencyMs": 321,
+      "confidence": 0.88,
+      "nouls": {
+        "is_cornered": 0.05,
+        "should_chase": 0.72
+      },
+      "cost": 0.000022806,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 39,
+      "length": 7,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "left",
+      "roomAfter": 138,
+      "latencyMs": 313,
+      "confidence": 0.9,
+      "nouls": {
+        "is_cornered": 0.06,
+        "should_chase": 0.65
+      },
+      "cost": 0.000022806,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 40,
+      "length": 8,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 137,
+      "latencyMs": 335,
+      "confidence": 0.69,
+      "nouls": {
+        "is_cornered": 0.07,
+        "should_chase": 0.51
+      },
+      "cost": 0.000022932,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 41,
+      "length": 8,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "up",
+      "roomAfter": 137,
+      "latencyMs": 328,
+      "confidence": 0.69,
+      "nouls": {
+        "is_cornered": 0.07,
+        "should_chase": 0.51
+      },
+      "cost": 0.000024528,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 42,
+      "length": 8,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 137,
+      "latencyMs": 369,
+      "confidence": 0.77,
+      "nouls": {
+        "is_cornered": 0.07,
+        "should_chase": 0.52
+      },
+      "cost": 0.000024528,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 43,
+      "length": 8,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "up",
+      "roomAfter": 137,
+      "latencyMs": 392,
+      "confidence": 0.69,
+      "nouls": {
+        "is_cornered": 0.07,
+        "should_chase": 0.49
+      },
+      "cost": 0.000024528,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 44,
+      "length": 8,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 137,
+      "latencyMs": 321,
+      "confidence": 0.83,
+      "nouls": {
+        "is_cornered": 0.08,
+        "should_chase": 0.51
+      },
+      "cost": 0.000024528,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 45,
+      "length": 8,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "up",
+      "roomAfter": 137,
+      "latencyMs": 411,
+      "confidence": 0.85,
+      "nouls": {
+        "is_cornered": 0.06,
+        "should_chase": 0.55
+      },
+      "cost": 0.000024528,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 46,
+      "length": 8,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 137,
+      "latencyMs": 359,
+      "confidence": 0.76,
+      "nouls": {
+        "is_cornered": 0.06,
+        "should_chase": 0.53
+      },
+      "cost": 0.000024528,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 47,
+      "length": 8,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 137,
+      "latencyMs": 364,
+      "confidence": 0.94,
+      "nouls": {
+        "is_cornered": 0.07,
+        "should_chase": 0.62
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 48,
+      "length": 8,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 137,
+      "latencyMs": 368,
+      "confidence": 0.92,
+      "nouls": {
+        "is_cornered": 0.07,
+        "should_chase": 0.6
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 49,
+      "length": 8,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 137,
+      "latencyMs": 334,
+      "confidence": 0.92,
+      "nouls": {
+        "is_cornered": 0.08,
+        "should_chase": 0.55
+      },
+      "cost": 0.000024402,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 50,
+      "length": 8,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 137,
+      "latencyMs": 353,
+      "confidence": 0.43,
+      "nouls": {
+        "is_cornered": 0.08,
+        "should_chase": 0.48
+      },
+      "cost": 0.000024402,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 51,
+      "length": 8,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "left",
+      "roomAfter": 137,
+      "latencyMs": 385,
+      "confidence": 0.81,
+      "nouls": {
+        "is_cornered": 0.08,
+        "should_chase": 0.47
+      },
+      "cost": 0.000024444,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 52,
+      "length": 9,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 136,
+      "latencyMs": 356,
+      "confidence": 0.79,
+      "nouls": {
+        "is_cornered": 0.06,
+        "should_chase": 0.47
+      },
+      "cost": 0.000024528,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 53,
+      "length": 9,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 136,
+      "latencyMs": 309,
+      "confidence": 0.4,
+      "nouls": {
+        "is_cornered": 0.05,
+        "should_chase": 0.55
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 54,
+      "length": 9,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 136,
+      "latencyMs": 330,
+      "confidence": 0.32,
+      "nouls": {
+        "is_cornered": 0.06,
+        "should_chase": 0.57
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 55,
+      "length": 9,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 136,
+      "latencyMs": 367,
+      "confidence": 0.43,
+      "nouls": {
+        "is_cornered": 0.06,
+        "should_chase": 0.48
+      },
+      "cost": 0.00002289,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 56,
+      "length": 9,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "right",
+      "roomAfter": 136,
+      "latencyMs": 345,
+      "confidence": 0.87,
+      "nouls": {
+        "is_cornered": 0.07,
+        "should_chase": 0.47
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 57,
+      "length": 9,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "right",
+      "roomAfter": 136,
+      "latencyMs": 331,
+      "confidence": 0.95,
+      "nouls": {
+        "is_cornered": 0.08,
+        "should_chase": 0.46
+      },
+      "cost": 0.000024444,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 58,
+      "length": 10,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 135,
+      "latencyMs": 318,
+      "confidence": 0.93,
+      "nouls": {
+        "is_cornered": 0.07,
+        "should_chase": 0.62
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 59,
+      "length": 10,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 135,
+      "latencyMs": 329,
+      "confidence": 0.92,
+      "nouls": {
+        "is_cornered": 0.07,
+        "should_chase": 0.59
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 60,
+      "length": 10,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 135,
+      "latencyMs": 356,
+      "confidence": 0.93,
+      "nouls": {
+        "is_cornered": 0.07,
+        "should_chase": 0.61
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 61,
+      "length": 10,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 135,
+      "latencyMs": 344,
+      "confidence": 0.92,
+      "nouls": {
+        "is_cornered": 0.07,
+        "should_chase": 0.6
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 62,
+      "length": 10,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 135,
+      "latencyMs": 323,
+      "confidence": 0.9,
+      "nouls": {
+        "is_cornered": 0.08,
+        "should_chase": 0.53
+      },
+      "cost": 0.000024402,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 63,
+      "length": 10,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 135,
+      "latencyMs": 316,
+      "confidence": 0.65,
+      "nouls": {
+        "is_cornered": 0.08,
+        "should_chase": 0.48
+      },
+      "cost": 0.000024402,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 64,
+      "length": 10,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 135,
+      "latencyMs": 359,
+      "confidence": 0.78,
+      "nouls": {
+        "is_cornered": 0.08,
+        "should_chase": 0.46
+      },
+      "cost": 0.000024444,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 65,
+      "length": 11,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "left",
+      "roomAfter": 134,
+      "latencyMs": 329,
+      "confidence": 0.75,
+      "nouls": {
+        "is_cornered": 0.07,
+        "should_chase": 0.47
+      },
+      "cost": 0.000024528,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 66,
+      "length": 11,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "left",
+      "roomAfter": 134,
+      "latencyMs": 353,
+      "confidence": 0.73,
+      "nouls": {
+        "is_cornered": 0.06,
+        "should_chase": 0.53
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 67,
+      "length": 11,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "down",
+      "roomAfter": 134,
+      "latencyMs": 358,
+      "confidence": 0.11,
+      "nouls": {
+        "is_cornered": 0.06,
+        "should_chase": 0.53
+      },
+      "cost": 0.000023016,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 68,
+      "length": 11,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "down",
+      "roomAfter": 134,
+      "latencyMs": 351,
+      "confidence": 0.08,
+      "nouls": {
+        "is_cornered": 0.06,
+        "should_chase": 0.53
+      },
+      "cost": 0.000023016,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 69,
+      "length": 11,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "down",
+      "roomAfter": 134,
+      "latencyMs": 337,
+      "confidence": 0.19,
+      "nouls": {
+        "is_cornered": 0.07,
+        "should_chase": 0.47
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 70,
+      "length": 11,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 134,
+      "latencyMs": 354,
+      "confidence": 0.78,
+      "nouls": {
+        "is_cornered": 0.07,
+        "should_chase": 0.46
+      },
+      "cost": 0.000024528,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 71,
+      "length": 11,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "up",
+      "roomAfter": 134,
+      "latencyMs": 382,
+      "confidence": 0.91,
+      "nouls": {
+        "is_cornered": 0.06,
+        "should_chase": 0.57
+      },
+      "cost": 0.000024528,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 72,
+      "length": 11,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 134,
+      "latencyMs": 315,
+      "confidence": 0.86,
+      "nouls": {
+        "is_cornered": 0.05,
+        "should_chase": 0.56
+      },
+      "cost": 0.000022932,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 73,
+      "length": 11,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "up",
+      "roomAfter": 134,
+      "latencyMs": 367,
+      "confidence": 0.92,
+      "nouls": {
+        "is_cornered": 0.06,
+        "should_chase": 0.57
+      },
+      "cost": 0.000024528,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 74,
+      "length": 11,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 134,
+      "latencyMs": 358,
+      "confidence": 0.62,
+      "nouls": {
+        "is_cornered": 0.07,
+        "should_chase": 0.46
+      },
+      "cost": 0.000024444,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 75,
+      "length": 11,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 134,
+      "latencyMs": 306,
+      "confidence": 0.41,
+      "nouls": {
+        "is_cornered": 0.08,
+        "should_chase": 0.46
+      },
+      "cost": 0.000024402,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 76,
+      "length": 11,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "right",
+      "roomAfter": 134,
+      "latencyMs": 522,
+      "confidence": 0.9,
+      "nouls": {
+        "is_cornered": 0.08,
+        "should_chase": 0.47
+      },
+      "cost": 0.000024444,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 77,
+      "length": 12,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 133,
+      "latencyMs": 321,
+      "confidence": 0.27,
+      "nouls": {
+        "is_cornered": 0.07,
+        "should_chase": 0.53
+      },
+      "cost": 0.000024528,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 78,
+      "length": 12,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 133,
+      "latencyMs": 317,
+      "confidence": 0.26,
+      "nouls": {
+        "is_cornered": 0.08,
+        "should_chase": 0.54
+      },
+      "cost": 0.000024528,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 79,
+      "length": 12,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 133,
+      "latencyMs": 334,
+      "confidence": 0.48,
+      "nouls": {
+        "is_cornered": 0.07,
+        "should_chase": 0.49
+      },
+      "cost": 0.000024528,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 80,
+      "length": 12,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 133,
+      "latencyMs": 309,
+      "confidence": 0.8,
+      "nouls": {
+        "is_cornered": 0.06,
+        "should_chase": 0.54
+      },
+      "cost": 0.000023016,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 81,
+      "length": 12,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 133,
+      "latencyMs": 340,
+      "confidence": 0.95,
+      "nouls": {
+        "is_cornered": 0.07,
+        "should_chase": 0.6
+      },
+      "cost": 0.000022932,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 82,
+      "length": 12,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 133,
+      "latencyMs": 361,
+      "confidence": 0.95,
+      "nouls": {
+        "is_cornered": 0.07,
+        "should_chase": 0.59
+      },
+      "cost": 0.000022932,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 83,
+      "length": 12,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 133,
+      "latencyMs": 314,
+      "confidence": 0.95,
+      "nouls": {
+        "is_cornered": 0.07,
+        "should_chase": 0.63
+      },
+      "cost": 0.000022932,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 84,
+      "length": 12,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 133,
+      "latencyMs": 352,
+      "confidence": 0.9,
+      "nouls": {
+        "is_cornered": 0.08,
+        "should_chase": 0.53
+      },
+      "cost": 0.000022848,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 85,
+      "length": 12,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 133,
+      "latencyMs": 338,
+      "confidence": 0.93,
+      "nouls": {
+        "is_cornered": 0.07,
+        "should_chase": 0.53
+      },
+      "cost": 0.000022848,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 86,
+      "length": 12,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 133,
+      "latencyMs": 326,
+      "confidence": 0.79,
+      "nouls": {
+        "is_cornered": 0.08,
+        "should_chase": 0.47
+      },
+      "cost": 0.000022848,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 87,
+      "length": 13,
+      "legal": 1,
+      "outcome": "forced",
+      "chosen": "left",
+      "codePick": "left",
+      "roomAfter": 132,
+      "latencyMs": null,
+      "confidence": null,
+      "nouls": null,
+      "cost": 0,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 88,
+      "length": 13,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 132,
+      "latencyMs": 323,
+      "confidence": 0.69,
+      "nouls": {
+        "is_cornered": 0.08,
+        "should_chase": 0.51
+      },
+      "cost": 0.000022932,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 89,
+      "length": 13,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "up",
+      "roomAfter": 132,
+      "latencyMs": 342,
+      "confidence": 0.39,
+      "nouls": {
+        "is_cornered": 0.07,
+        "should_chase": 0.52
+      },
+      "cost": 0.000022932,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 90,
+      "length": 13,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 132,
+      "latencyMs": 524,
+      "confidence": 0.81,
+      "nouls": {
+        "is_cornered": 0.07,
+        "should_chase": 0.51
+      },
+      "cost": 0.000024528,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 91,
+      "length": 13,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "up",
+      "roomAfter": 132,
+      "latencyMs": 415,
+      "confidence": 0.69,
+      "nouls": {
+        "is_cornered": 0.07,
+        "should_chase": 0.51
+      },
+      "cost": 0.000024528,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 92,
+      "length": 13,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 132,
+      "latencyMs": 333,
+      "confidence": 0.77,
+      "nouls": {
+        "is_cornered": 0.08,
+        "should_chase": 0.51
+      },
+      "cost": 0.000024528,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 93,
+      "length": 13,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "up",
+      "roomAfter": 132,
+      "latencyMs": 318,
+      "confidence": 0.85,
+      "nouls": {
+        "is_cornered": 0.06,
+        "should_chase": 0.56
+      },
+      "cost": 0.000024528,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 94,
+      "length": 13,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 132,
+      "latencyMs": 362,
+      "confidence": 0.83,
+      "nouls": {
+        "is_cornered": 0.06,
+        "should_chase": 0.57
+      },
+      "cost": 0.000024528,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 95,
+      "length": 13,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "up",
+      "roomAfter": 132,
+      "latencyMs": 340,
+      "confidence": 0.86,
+      "nouls": {
+        "is_cornered": 0.06,
+        "should_chase": 0.57
+      },
+      "cost": 0.000024528,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 96,
+      "length": 13,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 132,
+      "latencyMs": 358,
+      "confidence": 0.83,
+      "nouls": {
+        "is_cornered": 0.05,
+        "should_chase": 0.58
+      },
+      "cost": 0.000024528,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 97,
+      "length": 13,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "up",
+      "roomAfter": 132,
+      "latencyMs": 404,
+      "confidence": 0.86,
+      "nouls": {
+        "is_cornered": 0.07,
+        "should_chase": 0.46
+      },
+      "cost": 0.000024444,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 98,
+      "length": 13,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "up",
+      "roomAfter": 132,
+      "latencyMs": 327,
+      "confidence": 0.69,
+      "nouls": {
+        "is_cornered": 0.08,
+        "should_chase": 0.48
+      },
+      "cost": 0.000024402,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 99,
+      "length": 13,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 132,
+      "latencyMs": 328,
+      "confidence": 0.59,
+      "nouls": {
+        "is_cornered": 0.08,
+        "should_chase": 0.45
+      },
+      "cost": 0.000024444,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 100,
+      "length": 14,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "left",
+      "roomAfter": 131,
+      "latencyMs": 398,
+      "confidence": 0.86,
+      "nouls": {
+        "is_cornered": 0.09,
+        "should_chase": 0.47
+      },
+      "cost": 0.000024444,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 101,
+      "length": 15,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 130,
+      "latencyMs": 309,
+      "confidence": 0.81,
+      "nouls": {
+        "is_cornered": 0.07,
+        "should_chase": 0.47
+      },
+      "cost": 0.000024528,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 102,
+      "length": 15,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "up",
+      "roomAfter": 130,
+      "latencyMs": 309,
+      "confidence": 0.87,
+      "nouls": {
+        "is_cornered": 0.06,
+        "should_chase": 0.57
+      },
+      "cost": 0.000024528,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 103,
+      "length": 15,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 130,
+      "latencyMs": 320,
+      "confidence": 0.7,
+      "nouls": {
+        "is_cornered": 0.06,
+        "should_chase": 0.51
+      },
+      "cost": 0.000022932,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 104,
+      "length": 15,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 130,
+      "latencyMs": 394,
+      "confidence": 0.91,
+      "nouls": {
+        "is_cornered": 0.08,
+        "should_chase": 0.54
+      },
+      "cost": 0.000024402,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 105,
+      "length": 15,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 130,
+      "latencyMs": 382,
+      "confidence": 0.42,
+      "nouls": {
+        "is_cornered": 0.07,
+        "should_chase": 0.47
+      },
+      "cost": 0.000024402,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 106,
+      "length": 15,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "right",
+      "roomAfter": 130,
+      "latencyMs": 412,
+      "confidence": 0.88,
+      "nouls": {
+        "is_cornered": 0.07,
+        "should_chase": 0.48
+      },
+      "cost": 0.000024444,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 107,
+      "length": 16,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 129,
+      "latencyMs": 347,
+      "confidence": 0.34,
+      "nouls": {
+        "is_cornered": 0.06,
+        "should_chase": 0.55
+      },
+      "cost": 0.000024528,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 108,
+      "length": 16,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 129,
+      "latencyMs": 377,
+      "confidence": 0.4,
+      "nouls": {
+        "is_cornered": 0.06,
+        "should_chase": 0.57
+      },
+      "cost": 0.000024528,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 109,
+      "length": 16,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 129,
+      "latencyMs": 338,
+      "confidence": 0.36,
+      "nouls": {
+        "is_cornered": 0.06,
+        "should_chase": 0.56
+      },
+      "cost": 0.000024528,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 110,
+      "length": 16,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 129,
+      "latencyMs": 355,
+      "confidence": 0.46,
+      "nouls": {
+        "is_cornered": 0.06,
+        "should_chase": 0.55
+      },
+      "cost": 0.000024528,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 111,
+      "length": 16,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 129,
+      "latencyMs": 364,
+      "confidence": 0.74,
+      "nouls": {
+        "is_cornered": 0.07,
+        "should_chase": 0.48
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 112,
+      "length": 16,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 129,
+      "latencyMs": 354,
+      "confidence": 0.98,
+      "nouls": {
+        "is_cornered": 0.07,
+        "should_chase": 0.53
+      },
+      "cost": 0.000024444,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 113,
+      "length": 16,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 129,
+      "latencyMs": 403,
+      "confidence": 0.87,
+      "nouls": {
+        "is_cornered": 0.07,
+        "should_chase": 0.47
+      },
+      "cost": 0.000024444,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 114,
+      "length": 17,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "left",
+      "roomAfter": 128,
+      "latencyMs": 401,
+      "confidence": 0.59,
+      "nouls": {
+        "is_cornered": 0.06,
+        "should_chase": 0.55
+      },
+      "cost": 0.00002457,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 115,
+      "length": 17,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "up",
+      "roomAfter": 128,
+      "latencyMs": 322,
+      "confidence": 0.62,
+      "nouls": {
+        "is_cornered": 0.07,
+        "should_chase": 0.59
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 116,
+      "length": 17,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "up",
+      "roomAfter": 128,
+      "latencyMs": 457,
+      "confidence": 0.63,
+      "nouls": {
+        "is_cornered": 0.07,
+        "should_chase": 0.59
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 117,
+      "length": 17,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "up",
+      "roomAfter": 128,
+      "latencyMs": 327,
+      "confidence": 0.69,
+      "nouls": {
+        "is_cornered": 0.07,
+        "should_chase": 0.59
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 118,
+      "length": 17,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 120,
+      "latencyMs": 380,
+      "confidence": 0.72,
+      "nouls": {
+        "is_cornered": 0.08,
+        "should_chase": 0.53
+      },
+      "cost": 0.000022932,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 119,
+      "length": 17,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "left",
+      "roomAfter": 120,
+      "latencyMs": 338,
+      "confidence": 0.79,
+      "nouls": {
+        "is_cornered": 0.07,
+        "should_chase": 0.5
+      },
+      "cost": 0.000024528,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 120,
+      "length": 17,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 128,
+      "latencyMs": 328,
+      "confidence": 0.39,
+      "nouls": {
+        "is_cornered": 0.07,
+        "should_chase": 0.5
+      },
+      "cost": 0.000024444,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 121,
+      "length": 17,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 128,
+      "latencyMs": 383,
+      "confidence": 0.27,
+      "nouls": {
+        "is_cornered": 0.08,
+        "should_chase": 0.45
+      },
+      "cost": 0.000022806,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 122,
+      "length": 17,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "left",
+      "roomAfter": 128,
+      "latencyMs": 340,
+      "confidence": 0.84,
+      "nouls": {
+        "is_cornered": 0.08,
+        "should_chase": 0.46
+      },
+      "cost": 0.000024444,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 123,
+      "length": 18,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "up",
+      "roomAfter": 127,
+      "latencyMs": 360,
+      "confidence": 0.65,
+      "nouls": {
+        "is_cornered": 0.15,
+        "should_chase": 0.49
+      },
+      "cost": 0.000024444,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 124,
+      "length": 18,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "up",
+      "roomAfter": 127,
+      "latencyMs": 442,
+      "confidence": 0.73,
+      "nouls": {
+        "is_cornered": 0.12,
+        "should_chase": 0.49
+      },
+      "cost": 0.000024444,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 125,
+      "length": 18,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 127,
+      "latencyMs": 321,
+      "confidence": 0.59,
+      "nouls": {
+        "is_cornered": 0.15,
+        "should_chase": 0.46
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 126,
+      "length": 19,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "right",
+      "roomAfter": 126,
+      "latencyMs": 361,
+      "confidence": 0.93,
+      "nouls": {
+        "is_cornered": 0.14,
+        "should_chase": 0.42
+      },
+      "cost": 0.00002457,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 127,
+      "length": 19,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "right",
+      "roomAfter": 126,
+      "latencyMs": 330,
+      "confidence": 0.88,
+      "nouls": {
+        "is_cornered": 0.2,
+        "should_chase": 0.43
+      },
+      "cost": 0.000023016,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 128,
+      "length": 19,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "right",
+      "roomAfter": 126,
+      "latencyMs": 356,
+      "confidence": 0.89,
+      "nouls": {
+        "is_cornered": 0.18,
+        "should_chase": 0.46
+      },
+      "cost": 0.000023016,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 129,
+      "length": 19,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "right",
+      "roomAfter": 126,
+      "latencyMs": 385,
+      "confidence": 0.92,
+      "nouls": {
+        "is_cornered": 0.17,
+        "should_chase": 0.43
+      },
+      "cost": 0.000023016,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 130,
+      "length": 19,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 126,
+      "latencyMs": 371,
+      "confidence": 0.43,
+      "nouls": {
+        "is_cornered": 0.16,
+        "should_chase": 0.47
+      },
+      "cost": 0.00002457,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 131,
+      "length": 19,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 126,
+      "latencyMs": 459,
+      "confidence": 0.44,
+      "nouls": {
+        "is_cornered": 0.15,
+        "should_chase": 0.48
+      },
+      "cost": 0.00002457,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 132,
+      "length": 19,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 126,
+      "latencyMs": 359,
+      "confidence": 0.49,
+      "nouls": {
+        "is_cornered": 0.14,
+        "should_chase": 0.51
+      },
+      "cost": 0.00002457,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 133,
+      "length": 19,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 126,
+      "latencyMs": 360,
+      "confidence": 0.72,
+      "nouls": {
+        "is_cornered": 0.13,
+        "should_chase": 0.51
+      },
+      "cost": 0.000024612,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 134,
+      "length": 19,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 126,
+      "latencyMs": 357,
+      "confidence": 0.98,
+      "nouls": {
+        "is_cornered": 0.15,
+        "should_chase": 0.48
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 135,
+      "length": 19,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 126,
+      "latencyMs": 398,
+      "confidence": 0.97,
+      "nouls": {
+        "is_cornered": 0.16,
+        "should_chase": 0.47
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 136,
+      "length": 19,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 126,
+      "latencyMs": 363,
+      "confidence": 0.9,
+      "nouls": {
+        "is_cornered": 0.15,
+        "should_chase": 0.46
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 137,
+      "length": 20,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 125,
+      "latencyMs": 328,
+      "confidence": 0.11,
+      "nouls": {
+        "is_cornered": 0.14,
+        "should_chase": 0.45
+      },
+      "cost": 0.00002457,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 138,
+      "length": 20,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 125,
+      "latencyMs": 333,
+      "confidence": 0.09,
+      "nouls": {
+        "is_cornered": 0.14,
+        "should_chase": 0.46
+      },
+      "cost": 0.00002457,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 139,
+      "length": 20,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 125,
+      "latencyMs": 342,
+      "confidence": 0.03,
+      "nouls": {
+        "is_cornered": 0.15,
+        "should_chase": 0.39
+      },
+      "cost": 0.00002457,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 140,
+      "length": 20,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 125,
+      "latencyMs": 332,
+      "confidence": 0.88,
+      "nouls": {
+        "is_cornered": 0.13,
+        "should_chase": 0.48
+      },
+      "cost": 0.000024612,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 141,
+      "length": 20,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 125,
+      "latencyMs": 319,
+      "confidence": 0.93,
+      "nouls": {
+        "is_cornered": 0.17,
+        "should_chase": 0.41
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 142,
+      "length": 20,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 125,
+      "latencyMs": 343,
+      "confidence": 0.96,
+      "nouls": {
+        "is_cornered": 0.14,
+        "should_chase": 0.47
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 143,
+      "length": 20,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 125,
+      "latencyMs": 332,
+      "confidence": 0.96,
+      "nouls": {
+        "is_cornered": 0.16,
+        "should_chase": 0.48
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 144,
+      "length": 20,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 125,
+      "latencyMs": 372,
+      "confidence": 0.96,
+      "nouls": {
+        "is_cornered": 0.17,
+        "should_chase": 0.49
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 145,
+      "length": 20,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 125,
+      "latencyMs": 309,
+      "confidence": 0.96,
+      "nouls": {
+        "is_cornered": 0.17,
+        "should_chase": 0.45
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 146,
+      "length": 20,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 125,
+      "latencyMs": 325,
+      "confidence": 0.95,
+      "nouls": {
+        "is_cornered": 0.16,
+        "should_chase": 0.51
+      },
+      "cost": 0.00002289,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 147,
+      "length": 20,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 125,
+      "latencyMs": 322,
+      "confidence": 0.42,
+      "nouls": {
+        "is_cornered": 0.14,
+        "should_chase": 0.45
+      },
+      "cost": 0.000024444,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 148,
+      "length": 20,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "left",
+      "roomAfter": 125,
+      "latencyMs": 360,
+      "confidence": 0.86,
+      "nouls": {
+        "is_cornered": 0.12,
+        "should_chase": 0.47
+      },
+      "cost": 0.000022932,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 149,
+      "length": 21,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "down",
+      "roomAfter": 124,
+      "latencyMs": 373,
+      "confidence": 0.26,
+      "nouls": {
+        "is_cornered": 0.15,
+        "should_chase": 0.44
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 150,
+      "length": 21,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "down",
+      "roomAfter": 124,
+      "latencyMs": 326,
+      "confidence": 0.23,
+      "nouls": {
+        "is_cornered": 0.17,
+        "should_chase": 0.43
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 151,
+      "length": 21,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "down",
+      "roomAfter": 124,
+      "latencyMs": 334,
+      "confidence": 0.26,
+      "nouls": {
+        "is_cornered": 0.16,
+        "should_chase": 0.43
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 152,
+      "length": 21,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "down",
+      "roomAfter": 124,
+      "latencyMs": 455,
+      "confidence": 0.25,
+      "nouls": {
+        "is_cornered": 0.17,
+        "should_chase": 0.46
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 153,
+      "length": 21,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "down",
+      "roomAfter": 124,
+      "latencyMs": 387,
+      "confidence": 0.32,
+      "nouls": {
+        "is_cornered": 0.15,
+        "should_chase": 0.45
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 154,
+      "length": 21,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "down",
+      "roomAfter": 124,
+      "latencyMs": 347,
+      "confidence": 0.37,
+      "nouls": {
+        "is_cornered": 0.12,
+        "should_chase": 0.51
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 155,
+      "length": 21,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "down",
+      "roomAfter": 124,
+      "latencyMs": 312,
+      "confidence": 0.58,
+      "nouls": {
+        "is_cornered": 0.13,
+        "should_chase": 0.49
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 156,
+      "length": 21,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 124,
+      "latencyMs": 347,
+      "confidence": 0.53,
+      "nouls": {
+        "is_cornered": 0.14,
+        "should_chase": 0.46
+      },
+      "cost": 0.000023016,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 157,
+      "length": 21,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 124,
+      "latencyMs": 342,
+      "confidence": 0.98,
+      "nouls": {
+        "is_cornered": 0.15,
+        "should_chase": 0.48
+      },
+      "cost": 0.00002457,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 158,
+      "length": 21,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 124,
+      "latencyMs": 366,
+      "confidence": 0.97,
+      "nouls": {
+        "is_cornered": 0.15,
+        "should_chase": 0.45
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 159,
+      "length": 21,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 124,
+      "latencyMs": 325,
+      "confidence": 0.97,
+      "nouls": {
+        "is_cornered": 0.15,
+        "should_chase": 0.48
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 160,
+      "length": 21,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 124,
+      "latencyMs": 384,
+      "confidence": 0.91,
+      "nouls": {
+        "is_cornered": 0.14,
+        "should_chase": 0.46
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 161,
+      "length": 22,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 123,
+      "latencyMs": 338,
+      "confidence": 0.76,
+      "nouls": {
+        "is_cornered": 0.15,
+        "should_chase": 0.46
+      },
+      "cost": 0.00002457,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 162,
+      "length": 22,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 123,
+      "latencyMs": 376,
+      "confidence": 0.36,
+      "nouls": {
+        "is_cornered": 0.18,
+        "should_chase": 0.42
+      },
+      "cost": 0.00002457,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 163,
+      "length": 22,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 123,
+      "latencyMs": 386,
+      "confidence": 0.34,
+      "nouls": {
+        "is_cornered": 0.19,
+        "should_chase": 0.44
+      },
+      "cost": 0.00002457,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 164,
+      "length": 22,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 123,
+      "latencyMs": 335,
+      "confidence": 0.29,
+      "nouls": {
+        "is_cornered": 0.14,
+        "should_chase": 0.48
+      },
+      "cost": 0.00002457,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 165,
+      "length": 22,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 123,
+      "latencyMs": 382,
+      "confidence": 0.4,
+      "nouls": {
+        "is_cornered": 0.16,
+        "should_chase": 0.46
+      },
+      "cost": 0.00002457,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 166,
+      "length": 22,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 123,
+      "latencyMs": 310,
+      "confidence": 0.43,
+      "nouls": {
+        "is_cornered": 0.14,
+        "should_chase": 0.49
+      },
+      "cost": 0.00002457,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 167,
+      "length": 22,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 123,
+      "latencyMs": 311,
+      "confidence": 0.73,
+      "nouls": {
+        "is_cornered": 0.15,
+        "should_chase": 0.48
+      },
+      "cost": 0.000024612,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 168,
+      "length": 22,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 123,
+      "latencyMs": 308,
+      "confidence": 0.98,
+      "nouls": {
+        "is_cornered": 0.17,
+        "should_chase": 0.46
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 169,
+      "length": 22,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 123,
+      "latencyMs": 336,
+      "confidence": 0.98,
+      "nouls": {
+        "is_cornered": 0.15,
+        "should_chase": 0.47
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 170,
+      "length": 22,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 123,
+      "latencyMs": 313,
+      "confidence": 0.9,
+      "nouls": {
+        "is_cornered": 0.15,
+        "should_chase": 0.45
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 171,
+      "length": 23,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "right",
+      "roomAfter": 122,
+      "latencyMs": 360,
+      "confidence": 0.84,
+      "nouls": {
+        "is_cornered": 0.13,
+        "should_chase": 0.43
+      },
+      "cost": 0.00002457,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 172,
+      "length": 23,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 122,
+      "latencyMs": 309,
+      "confidence": 0.63,
+      "nouls": {
+        "is_cornered": 0.13,
+        "should_chase": 0.5
+      },
+      "cost": 0.00002457,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 173,
+      "length": 23,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 122,
+      "latencyMs": 342,
+      "confidence": 0.86,
+      "nouls": {
+        "is_cornered": 0.15,
+        "should_chase": 0.49
+      },
+      "cost": 0.000022932,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 174,
+      "length": 23,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 122,
+      "latencyMs": 472,
+      "confidence": 0.85,
+      "nouls": {
+        "is_cornered": 0.15,
+        "should_chase": 0.45
+      },
+      "cost": 0.000022932,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 175,
+      "length": 23,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 122,
+      "latencyMs": 353,
+      "confidence": 0.83,
+      "nouls": {
+        "is_cornered": 0.16,
+        "should_chase": 0.45
+      },
+      "cost": 0.000022932,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 176,
+      "length": 23,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 122,
+      "latencyMs": 408,
+      "confidence": 0.72,
+      "nouls": {
+        "is_cornered": 0.15,
+        "should_chase": 0.51
+      },
+      "cost": 0.000022848,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 177,
+      "length": 23,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 122,
+      "latencyMs": 328,
+      "confidence": 0.42,
+      "nouls": {
+        "is_cornered": 0.14,
+        "should_chase": 0.46
+      },
+      "cost": 0.000024444,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 178,
+      "length": 23,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "right",
+      "roomAfter": 122,
+      "latencyMs": 413,
+      "confidence": 0.9,
+      "nouls": {
+        "is_cornered": 0.17,
+        "should_chase": 0.45
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 179,
+      "length": 24,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 121,
+      "latencyMs": 352,
+      "confidence": 0.62,
+      "nouls": {
+        "is_cornered": 0.18,
+        "should_chase": 0.39
+      },
+      "cost": 0.000024528,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 180,
+      "length": 24,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "left",
+      "roomAfter": 121,
+      "latencyMs": 362,
+      "confidence": 0.89,
+      "nouls": {
+        "is_cornered": 0.14,
+        "should_chase": 0.48
+      },
+      "cost": 0.000024612,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 181,
+      "length": 24,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "left",
+      "roomAfter": 121,
+      "latencyMs": 394,
+      "confidence": 0.66,
+      "nouls": {
+        "is_cornered": 0.18,
+        "should_chase": 0.42
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 182,
+      "length": 24,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "left",
+      "roomAfter": 121,
+      "latencyMs": 355,
+      "confidence": 0.98,
+      "nouls": {
+        "is_cornered": 0.17,
+        "should_chase": 0.49
+      },
+      "cost": 0.00002457,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 183,
+      "length": 24,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "left",
+      "roomAfter": 121,
+      "latencyMs": 365,
+      "confidence": 0.98,
+      "nouls": {
+        "is_cornered": 0.17,
+        "should_chase": 0.46
+      },
+      "cost": 0.00002457,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 184,
+      "length": 24,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "left",
+      "roomAfter": 121,
+      "latencyMs": 352,
+      "confidence": 0.97,
+      "nouls": {
+        "is_cornered": 0.15,
+        "should_chase": 0.46
+      },
+      "cost": 0.00002457,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 185,
+      "length": 24,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "left",
+      "roomAfter": 121,
+      "latencyMs": 349,
+      "confidence": 0.97,
+      "nouls": {
+        "is_cornered": 0.15,
+        "should_chase": 0.48
+      },
+      "cost": 0.00002457,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 186,
+      "length": 24,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "left",
+      "roomAfter": 121,
+      "latencyMs": 336,
+      "confidence": 0.96,
+      "nouls": {
+        "is_cornered": 0.16,
+        "should_chase": 0.47
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 187,
+      "length": 24,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "left",
+      "roomAfter": 121,
+      "latencyMs": 307,
+      "confidence": 0.96,
+      "nouls": {
+        "is_cornered": 0.16,
+        "should_chase": 0.48
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 188,
+      "length": 24,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "left",
+      "roomAfter": 121,
+      "latencyMs": 314,
+      "confidence": 0.96,
+      "nouls": {
+        "is_cornered": 0.14,
+        "should_chase": 0.48
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 189,
+      "length": 25,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 120,
+      "latencyMs": 342,
+      "confidence": 0.83,
+      "nouls": {
+        "is_cornered": 0.12,
+        "should_chase": 0.48
+      },
+      "cost": 0.000023016,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 190,
+      "length": 25,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "up",
+      "roomAfter": 120,
+      "latencyMs": 333,
+      "confidence": 0.75,
+      "nouls": {
+        "is_cornered": 0.15,
+        "should_chase": 0.47
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 191,
+      "length": 25,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "up",
+      "roomAfter": 120,
+      "latencyMs": 349,
+      "confidence": 0.36,
+      "nouls": {
+        "is_cornered": 0.17,
+        "should_chase": 0.46
+      },
+      "cost": 0.000022932,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 192,
+      "length": 25,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "up",
+      "roomAfter": 120,
+      "latencyMs": 347,
+      "confidence": 0.34,
+      "nouls": {
+        "is_cornered": 0.17,
+        "should_chase": 0.46
+      },
+      "cost": 0.000022932,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 193,
+      "length": 25,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "up",
+      "roomAfter": 120,
+      "latencyMs": 359,
+      "confidence": 0.57,
+      "nouls": {
+        "is_cornered": 0.15,
+        "should_chase": 0.48
+      },
+      "cost": 0.000022848,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 194,
+      "length": 25,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "up",
+      "roomAfter": 120,
+      "latencyMs": 384,
+      "confidence": 0.56,
+      "nouls": {
+        "is_cornered": 0.15,
+        "should_chase": 0.44
+      },
+      "cost": 0.000022848,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 195,
+      "length": 25,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 120,
+      "latencyMs": 328,
+      "confidence": 0.74,
+      "nouls": {
+        "is_cornered": 0.13,
+        "should_chase": 0.45
+      },
+      "cost": 0.00002289,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 196,
+      "length": 26,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "right",
+      "roomAfter": 114,
+      "latencyMs": 411,
+      "confidence": 0.95,
+      "nouls": {
+        "is_cornered": 0.15,
+        "should_chase": 0.42
+      },
+      "cost": 0.000023058,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 197,
+      "length": 26,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 114,
+      "latencyMs": 328,
+      "confidence": 0.32,
+      "nouls": {
+        "is_cornered": 0.17,
+        "should_chase": 0.44
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 198,
+      "length": 26,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 114,
+      "latencyMs": 319,
+      "confidence": 0.27,
+      "nouls": {
+        "is_cornered": 0.21,
+        "should_chase": 0.44
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 199,
+      "length": 26,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 114,
+      "latencyMs": 321,
+      "confidence": 0.31,
+      "nouls": {
+        "is_cornered": 0.17,
+        "should_chase": 0.46
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 200,
+      "length": 26,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 114,
+      "latencyMs": 326,
+      "confidence": 0.37,
+      "nouls": {
+        "is_cornered": 0.14,
+        "should_chase": 0.5
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 201,
+      "length": 26,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 114,
+      "latencyMs": 418,
+      "confidence": 0.43,
+      "nouls": {
+        "is_cornered": 0.16,
+        "should_chase": 0.49
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 202,
+      "length": 26,
+      "legal": 1,
+      "outcome": "forced",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 114,
+      "latencyMs": null,
+      "confidence": null,
+      "nouls": null,
+      "cost": 0,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 203,
+      "length": 26,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 114,
+      "latencyMs": 346,
+      "confidence": 0.94,
+      "nouls": {
+        "is_cornered": 0.15,
+        "should_chase": 0.49
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 204,
+      "length": 26,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 114,
+      "latencyMs": 358,
+      "confidence": 0.93,
+      "nouls": {
+        "is_cornered": 0.16,
+        "should_chase": 0.49
+      },
+      "cost": 0.00002289,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 205,
+      "length": 26,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 114,
+      "latencyMs": 392,
+      "confidence": 0.93,
+      "nouls": {
+        "is_cornered": 0.17,
+        "should_chase": 0.48
+      },
+      "cost": 0.00002289,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 206,
+      "length": 26,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 114,
+      "latencyMs": 348,
+      "confidence": 0.77,
+      "nouls": {
+        "is_cornered": 0.14,
+        "should_chase": 0.47
+      },
+      "cost": 0.00002289,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 207,
+      "length": 27,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "down",
+      "roomAfter": 113,
+      "latencyMs": 413,
+      "confidence": 0.37,
+      "nouls": {
+        "is_cornered": 0.17,
+        "should_chase": 0.44
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 208,
+      "length": 27,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "down",
+      "roomAfter": 113,
+      "latencyMs": 415,
+      "confidence": 0.31,
+      "nouls": {
+        "is_cornered": 0.15,
+        "should_chase": 0.45
+      },
+      "cost": 0.00002457,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 209,
+      "length": 27,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "down",
+      "roomAfter": 113,
+      "latencyMs": 340,
+      "confidence": 0.3,
+      "nouls": {
+        "is_cornered": 0.15,
+        "should_chase": 0.45
+      },
+      "cost": 0.00002457,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 210,
+      "length": 27,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "down",
+      "roomAfter": 113,
+      "latencyMs": 330,
+      "confidence": 0.4,
+      "nouls": {
+        "is_cornered": 0.14,
+        "should_chase": 0.44
+      },
+      "cost": 0.00002457,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 211,
+      "length": 27,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "down",
+      "roomAfter": 113,
+      "latencyMs": 360,
+      "confidence": 0.26,
+      "nouls": {
+        "is_cornered": 0.15,
+        "should_chase": 0.45
+      },
+      "cost": 0.00002457,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 212,
+      "length": 27,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "down",
+      "roomAfter": 113,
+      "latencyMs": 423,
+      "confidence": 0.31,
+      "nouls": {
+        "is_cornered": 0.18,
+        "should_chase": 0.45
+      },
+      "cost": 0.00002457,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 213,
+      "length": 27,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "down",
+      "roomAfter": 113,
+      "latencyMs": 357,
+      "confidence": 0.34,
+      "nouls": {
+        "is_cornered": 0.16,
+        "should_chase": 0.45
+      },
+      "cost": 0.00002457,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 214,
+      "length": 27,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "down",
+      "roomAfter": 113,
+      "latencyMs": 308,
+      "confidence": 0.47,
+      "nouls": {
+        "is_cornered": 0.14,
+        "should_chase": 0.46
+      },
+      "cost": 0.00002457,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 215,
+      "length": 27,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "down",
+      "roomAfter": 113,
+      "latencyMs": 322,
+      "confidence": 0.47,
+      "nouls": {
+        "is_cornered": 0.14,
+        "should_chase": 0.47
+      },
+      "cost": 0.00002457,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 216,
+      "length": 27,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "down",
+      "roomAfter": 118,
+      "latencyMs": 348,
+      "confidence": 0.48,
+      "nouls": {
+        "is_cornered": 0.13,
+        "should_chase": 0.47
+      },
+      "cost": 0.00002457,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 217,
+      "length": 27,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "down",
+      "roomAfter": 118,
+      "latencyMs": 396,
+      "confidence": 0.53,
+      "nouls": {
+        "is_cornered": 0.12,
+        "should_chase": 0.5
+      },
+      "cost": 0.00002457,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 218,
+      "length": 27,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 72,
+      "latencyMs": 357,
+      "confidence": 0.74,
+      "nouls": {
+        "is_cornered": 0.71,
+        "should_chase": 0.29
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 219,
+      "length": 27,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 71,
+      "latencyMs": 415,
+      "confidence": 0.89,
+      "nouls": {
+        "is_cornered": 0.77,
+        "should_chase": 0.32
+      },
+      "cost": 0.00002289,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 220,
+      "length": 27,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 70,
+      "latencyMs": 358,
+      "confidence": 0.59,
+      "nouls": {
+        "is_cornered": 0.78,
+        "should_chase": 0.29
+      },
+      "cost": 0.00002289,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 221,
+      "length": 28,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 69,
+      "latencyMs": 342,
+      "confidence": 0.86,
+      "nouls": {
+        "is_cornered": 0.79,
+        "should_chase": 0.34
+      },
+      "cost": 0.00002289,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 222,
+      "length": 28,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 68,
+      "latencyMs": 340,
+      "confidence": 0.73,
+      "nouls": {
+        "is_cornered": 0.77,
+        "should_chase": 0.32
+      },
+      "cost": 0.00002289,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 223,
+      "length": 29,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "right",
+      "roomAfter": 67,
+      "latencyMs": 394,
+      "confidence": 0.92,
+      "nouls": {
+        "is_cornered": 0.73,
+        "should_chase": 0.28
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 224,
+      "length": 29,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 66,
+      "latencyMs": 319,
+      "confidence": 0.76,
+      "nouls": {
+        "is_cornered": 0.71,
+        "should_chase": 0.3
+      },
+      "cost": 0.000024612,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 225,
+      "length": 29,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "up",
+      "roomAfter": 65,
+      "latencyMs": 361,
+      "confidence": 0.23,
+      "nouls": {
+        "is_cornered": 0.72,
+        "should_chase": 0.3
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 226,
+      "length": 29,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 64,
+      "latencyMs": 357,
+      "confidence": 0.71,
+      "nouls": {
+        "is_cornered": 0.69,
+        "should_chase": 0.31
+      },
+      "cost": 0.000024612,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 227,
+      "length": 29,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "up",
+      "roomAfter": 63,
+      "latencyMs": 380,
+      "confidence": 0.73,
+      "nouls": {
+        "is_cornered": 0.71,
+        "should_chase": 0.29
+      },
+      "cost": 0.000024612,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 228,
+      "length": 29,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 62,
+      "latencyMs": 323,
+      "confidence": 0.75,
+      "nouls": {
+        "is_cornered": 0.71,
+        "should_chase": 0.31
+      },
+      "cost": 0.000024612,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 229,
+      "length": 29,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "up",
+      "roomAfter": 61,
+      "latencyMs": 310,
+      "confidence": 0.73,
+      "nouls": {
+        "is_cornered": 0.73,
+        "should_chase": 0.3
+      },
+      "cost": 0.000024612,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 230,
+      "length": 29,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 60,
+      "latencyMs": 325,
+      "confidence": 0.78,
+      "nouls": {
+        "is_cornered": 0.68,
+        "should_chase": 0.32
+      },
+      "cost": 0.000024612,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 231,
+      "length": 29,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "right",
+      "roomAfter": 53,
+      "latencyMs": 318,
+      "confidence": 0.98,
+      "nouls": {
+        "is_cornered": 0.73,
+        "should_chase": 0.31
+      },
+      "cost": 0.000023058,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 232,
+      "length": 29,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "right",
+      "roomAfter": 52,
+      "latencyMs": 504,
+      "confidence": 0.82,
+      "nouls": {
+        "is_cornered": 0.7,
+        "should_chase": 0.32
+      },
+      "cost": 0.000023016,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 233,
+      "length": 29,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "right",
+      "roomAfter": 51,
+      "latencyMs": 349,
+      "confidence": 0.82,
+      "nouls": {
+        "is_cornered": 0.67,
+        "should_chase": 0.3
+      },
+      "cost": 0.000023016,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 234,
+      "length": 29,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 50,
+      "latencyMs": 361,
+      "confidence": 0.15,
+      "nouls": {
+        "is_cornered": 0.7,
+        "should_chase": 0.29
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 235,
+      "length": 29,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 110,
+      "latencyMs": 396,
+      "confidence": 0.22,
+      "nouls": {
+        "is_cornered": 0.13,
+        "should_chase": 0.51
+      },
+      "cost": 0.000023058,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 236,
+      "length": 29,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "down",
+      "roomAfter": 110,
+      "latencyMs": 363,
+      "confidence": 0.27,
+      "nouls": {
+        "is_cornered": 0.12,
+        "should_chase": 0.44
+      },
+      "cost": 0.000023016,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 237,
+      "length": 29,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 110,
+      "latencyMs": 390,
+      "confidence": 0.78,
+      "nouls": {
+        "is_cornered": 0.14,
+        "should_chase": 0.46
+      },
+      "cost": 0.00002457,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 238,
+      "length": 29,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "up",
+      "roomAfter": 110,
+      "latencyMs": 387,
+      "confidence": 0.79,
+      "nouls": {
+        "is_cornered": 0.14,
+        "should_chase": 0.5
+      },
+      "cost": 0.00002457,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 239,
+      "length": 29,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 110,
+      "latencyMs": 394,
+      "confidence": 0.71,
+      "nouls": {
+        "is_cornered": 0.16,
+        "should_chase": 0.45
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 240,
+      "length": 29,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "up",
+      "roomAfter": 110,
+      "latencyMs": 383,
+      "confidence": 0.81,
+      "nouls": {
+        "is_cornered": 0.11,
+        "should_chase": 0.51
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 241,
+      "length": 29,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "up",
+      "roomAfter": 110,
+      "latencyMs": 350,
+      "confidence": 0.73,
+      "nouls": {
+        "is_cornered": 0.14,
+        "should_chase": 0.42
+      },
+      "cost": 0.000024444,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 242,
+      "length": 29,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 110,
+      "latencyMs": 362,
+      "confidence": 0.6,
+      "nouls": {
+        "is_cornered": 0.12,
+        "should_chase": 0.46
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 243,
+      "length": 30,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "up",
+      "roomAfter": 109,
+      "latencyMs": 343,
+      "confidence": 0.87,
+      "nouls": {
+        "is_cornered": 0.14,
+        "should_chase": 0.47
+      },
+      "cost": 0.00002457,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 244,
+      "length": 30,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 115,
+      "latencyMs": 330,
+      "confidence": 0.86,
+      "nouls": {
+        "is_cornered": 0.13,
+        "should_chase": 0.49
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 245,
+      "length": 30,
+      "legal": 3,
+      "outcome": "late",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 115,
+      "latencyMs": 1003,
+      "confidence": null,
+      "nouls": null,
+      "cost": 0,
+      "error": "deadline"
+    },
+    {
+      "seed": 1,
+      "move": 246,
+      "length": 30,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "right",
+      "roomAfter": 115,
+      "latencyMs": 380,
+      "confidence": 0.96,
+      "nouls": {
+        "is_cornered": 0.13,
+        "should_chase": 0.49
+      },
+      "cost": 0.000024528,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 247,
+      "length": 30,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "right",
+      "roomAfter": 115,
+      "latencyMs": 318,
+      "confidence": 0.98,
+      "nouls": {
+        "is_cornered": 0.14,
+        "should_chase": 0.48
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 248,
+      "length": 30,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "right",
+      "roomAfter": 115,
+      "latencyMs": 350,
+      "confidence": 0.96,
+      "nouls": {
+        "is_cornered": 0.13,
+        "should_chase": 0.47
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 249,
+      "length": 31,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 56,
+      "latencyMs": 360,
+      "confidence": 0.85,
+      "nouls": {
+        "is_cornered": 0.74,
+        "should_chase": 0.25
+      },
+      "cost": 0.000023016,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 250,
+      "length": 31,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "down",
+      "roomAfter": 55,
+      "latencyMs": 350,
+      "confidence": 0.51,
+      "nouls": {
+        "is_cornered": 0.71,
+        "should_chase": 0.32
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 251,
+      "length": 31,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "down",
+      "roomAfter": 54,
+      "latencyMs": 339,
+      "confidence": 0.34,
+      "nouls": {
+        "is_cornered": 0.73,
+        "should_chase": 0.28
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 252,
+      "length": 31,
+      "legal": 1,
+      "outcome": "forced",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 53,
+      "latencyMs": null,
+      "confidence": null,
+      "nouls": null,
+      "cost": 0,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 253,
+      "length": 31,
+      "legal": 1,
+      "outcome": "forced",
+      "chosen": "right",
+      "codePick": "right",
+      "roomAfter": 114,
+      "latencyMs": null,
+      "confidence": null,
+      "nouls": null,
+      "cost": 0,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 254,
+      "length": 31,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 114,
+      "latencyMs": 329,
+      "confidence": 0.74,
+      "nouls": {
+        "is_cornered": 0.14,
+        "should_chase": 0.42
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 255,
+      "length": 31,
+      "legal": 1,
+      "outcome": "forced",
+      "chosen": "right",
+      "codePick": "right",
+      "roomAfter": 114,
+      "latencyMs": null,
+      "confidence": null,
+      "nouls": null,
+      "cost": 0,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 256,
+      "length": 31,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 113,
+      "latencyMs": 413,
+      "confidence": 0.97,
+      "nouls": {
+        "is_cornered": 0.14,
+        "should_chase": 0.43
+      },
+      "cost": 0.000023058,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 257,
+      "length": 31,
+      "legal": 1,
+      "outcome": "forced",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 113,
+      "latencyMs": null,
+      "confidence": null,
+      "nouls": null,
+      "cost": 0,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 258,
+      "length": 31,
+      "legal": 1,
+      "outcome": "forced",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 113,
+      "latencyMs": null,
+      "confidence": null,
+      "nouls": null,
+      "cost": 0,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 259,
+      "length": 31,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "down",
+      "roomAfter": 113,
+      "latencyMs": 402,
+      "confidence": 0.56,
+      "nouls": {
+        "is_cornered": 0.16,
+        "should_chase": 0.47
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 260,
+      "length": 31,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "down",
+      "roomAfter": 113,
+      "latencyMs": 429,
+      "confidence": 0.75,
+      "nouls": {
+        "is_cornered": 0.17,
+        "should_chase": 0.45
+      },
+      "cost": 0.000022932,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 261,
+      "length": 31,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "down",
+      "roomAfter": 113,
+      "latencyMs": 334,
+      "confidence": 0.76,
+      "nouls": {
+        "is_cornered": 0.16,
+        "should_chase": 0.48
+      },
+      "cost": 0.000022932,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 262,
+      "length": 31,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "down",
+      "roomAfter": 113,
+      "latencyMs": 387,
+      "confidence": 0.75,
+      "nouls": {
+        "is_cornered": 0.18,
+        "should_chase": 0.44
+      },
+      "cost": 0.000022932,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 263,
+      "length": 31,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "down",
+      "roomAfter": 113,
+      "latencyMs": 363,
+      "confidence": 0.69,
+      "nouls": {
+        "is_cornered": 0.15,
+        "should_chase": 0.47
+      },
+      "cost": 0.000022932,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 264,
+      "length": 31,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "down",
+      "roomAfter": 113,
+      "latencyMs": 332,
+      "confidence": 0.86,
+      "nouls": {
+        "is_cornered": 0.15,
+        "should_chase": 0.52
+      },
+      "cost": 0.000024444,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 265,
+      "length": 31,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "down",
+      "roomAfter": 113,
+      "latencyMs": 373,
+      "confidence": 0.75,
+      "nouls": {
+        "is_cornered": 0.14,
+        "should_chase": 0.43
+      },
+      "cost": 0.000024444,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 266,
+      "length": 31,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 113,
+      "latencyMs": 340,
+      "confidence": 0.79,
+      "nouls": {
+        "is_cornered": 0.15,
+        "should_chase": 0.45
+      },
+      "cost": 0.000024486,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 267,
+      "length": 32,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "left",
+      "roomAfter": 112,
+      "latencyMs": 347,
+      "confidence": 0.68,
+      "nouls": {
+        "is_cornered": 0.15,
+        "should_chase": 0.51
+      },
+      "cost": 0.000024612,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 268,
+      "length": 32,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "up",
+      "roomAfter": 112,
+      "latencyMs": 344,
+      "confidence": 0.62,
+      "nouls": {
+        "is_cornered": 0.16,
+        "should_chase": 0.48
+      },
+      "cost": 0.000024528,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 269,
+      "length": 32,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "up",
+      "roomAfter": 112,
+      "latencyMs": 361,
+      "confidence": 0.71,
+      "nouls": {
+        "is_cornered": 0.15,
+        "should_chase": 0.47
+      },
+      "cost": 0.000024444,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 270,
+      "length": 32,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "up",
+      "roomAfter": 112,
+      "latencyMs": 391,
+      "confidence": 0.72,
+      "nouls": {
+        "is_cornered": 0.16,
+        "should_chase": 0.45
+      },
+      "cost": 0.000024444,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 271,
+      "length": 32,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 69,
+      "latencyMs": 352,
+      "confidence": 0.81,
+      "nouls": {
+        "is_cornered": 0.79,
+        "should_chase": 0.27
+      },
+      "cost": 0.000022932,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 272,
+      "length": 33,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "right",
+      "roomAfter": 68,
+      "latencyMs": 312,
+      "confidence": 0.84,
+      "nouls": {
+        "is_cornered": 0.74,
+        "should_chase": 0.27
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 273,
+      "length": 33,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "right",
+      "roomAfter": 68,
+      "latencyMs": 407,
+      "confidence": 0.89,
+      "nouls": {
+        "is_cornered": 0.72,
+        "should_chase": 0.3
+      },
+      "cost": 0.000023016,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 274,
+      "length": 33,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "right",
+      "roomAfter": 68,
+      "latencyMs": 347,
+      "confidence": 0.85,
+      "nouls": {
+        "is_cornered": 0.71,
+        "should_chase": 0.3
+      },
+      "cost": 0.000023016,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 275,
+      "length": 33,
+      "legal": 1,
+      "outcome": "forced",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 68,
+      "latencyMs": null,
+      "confidence": null,
+      "nouls": null,
+      "cost": 0,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 276,
+      "length": 33,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "right",
+      "roomAfter": 68,
+      "latencyMs": 329,
+      "confidence": 0.94,
+      "nouls": {
+        "is_cornered": 0.72,
+        "should_chase": 0.28
+      },
+      "cost": 0.000024612,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 277,
+      "length": 33,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "right",
+      "roomAfter": 68,
+      "latencyMs": 469,
+      "confidence": 0.91,
+      "nouls": {
+        "is_cornered": 0.71,
+        "should_chase": 0.28
+      },
+      "cost": 0.000023016,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 278,
+      "length": 33,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "right",
+      "roomAfter": 68,
+      "latencyMs": 320,
+      "confidence": 0.91,
+      "nouls": {
+        "is_cornered": 0.69,
+        "should_chase": 0.32
+      },
+      "cost": 0.000023016,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 279,
+      "length": 33,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "right",
+      "roomAfter": 68,
+      "latencyMs": 329,
+      "confidence": 0.89,
+      "nouls": {
+        "is_cornered": 0.68,
+        "should_chase": 0.34
+      },
+      "cost": 0.000023016,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 280,
+      "length": 33,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "right",
+      "roomAfter": 68,
+      "latencyMs": 382,
+      "confidence": 0.89,
+      "nouls": {
+        "is_cornered": 0.71,
+        "should_chase": 0.31
+      },
+      "cost": 0.000023016,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 281,
+      "length": 33,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "right",
+      "roomAfter": 68,
+      "latencyMs": 390,
+      "confidence": 0.8,
+      "nouls": {
+        "is_cornered": 0.7,
+        "should_chase": 0.32
+      },
+      "cost": 0.000023016,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 282,
+      "length": 33,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 69,
+      "latencyMs": 399,
+      "confidence": 0.08,
+      "nouls": {
+        "is_cornered": 0.72,
+        "should_chase": 0.3
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 283,
+      "length": 33,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 67,
+      "latencyMs": 307,
+      "confidence": 0.44,
+      "nouls": {
+        "is_cornered": 0.72,
+        "should_chase": 0.32
+      },
+      "cost": 0.000024612,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 284,
+      "length": 33,
+      "legal": 1,
+      "outcome": "forced",
+      "chosen": "left",
+      "codePick": "left",
+      "roomAfter": 67,
+      "latencyMs": null,
+      "confidence": null,
+      "nouls": null,
+      "cost": 0,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 285,
+      "length": 33,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 67,
+      "latencyMs": 348,
+      "confidence": 0.67,
+      "nouls": {
+        "is_cornered": 0.68,
+        "should_chase": 0.29
+      },
+      "cost": 0.000024654,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 286,
+      "length": 33,
+      "legal": 1,
+      "outcome": "forced",
+      "chosen": "left",
+      "codePick": "left",
+      "roomAfter": 67,
+      "latencyMs": null,
+      "confidence": null,
+      "nouls": null,
+      "cost": 0,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 287,
+      "length": 33,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "up",
+      "roomAfter": 69,
+      "latencyMs": 329,
+      "confidence": 0.08,
+      "nouls": {
+        "is_cornered": 0.68,
+        "should_chase": 0.27
+      },
+      "cost": 0.000023016,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 288,
+      "length": 33,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "left",
+      "codePick": "up",
+      "roomAfter": 69,
+      "latencyMs": 337,
+      "confidence": 0.05,
+      "nouls": {
+        "is_cornered": 0.67,
+        "should_chase": 0.3
+      },
+      "cost": 0.000023016,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 289,
+      "length": 33,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 69,
+      "latencyMs": 395,
+      "confidence": 0.09,
+      "nouls": {
+        "is_cornered": 0.73,
+        "should_chase": 0.28
+      },
+      "cost": 0.000023016,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 290,
+      "length": 33,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "right",
+      "roomAfter": 69,
+      "latencyMs": 365,
+      "confidence": 0.94,
+      "nouls": {
+        "is_cornered": 0.74,
+        "should_chase": 0.3
+      },
+      "cost": 0.000024612,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 291,
+      "length": 33,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "right",
+      "roomAfter": 112,
+      "latencyMs": 303,
+      "confidence": 0.91,
+      "nouls": {
+        "is_cornered": 0.18,
+        "should_chase": 0.46
+      },
+      "cost": 0.000023016,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 292,
+      "length": 33,
+      "legal": 1,
+      "outcome": "forced",
+      "chosen": "up",
+      "codePick": "up",
+      "roomAfter": 112,
+      "latencyMs": null,
+      "confidence": null,
+      "nouls": null,
+      "cost": 0,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 293,
+      "length": 33,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "right",
+      "roomAfter": 112,
+      "latencyMs": 309,
+      "confidence": 0.94,
+      "nouls": {
+        "is_cornered": 0.14,
+        "should_chase": 0.42
+      },
+      "cost": 0.00002457,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 294,
+      "length": 33,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "right",
+      "roomAfter": 112,
+      "latencyMs": 359,
+      "confidence": 0.91,
+      "nouls": {
+        "is_cornered": 0.14,
+        "should_chase": 0.5
+      },
+      "cost": 0.000023016,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 295,
+      "length": 33,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "right",
+      "codePick": "up",
+      "roomAfter": 112,
+      "latencyMs": 324,
+      "confidence": 0.25,
+      "nouls": {
+        "is_cornered": 0.13,
+        "should_chase": 0.5
+      },
+      "cost": 0.000023058,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 296,
+      "length": 33,
+      "legal": 3,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 112,
+      "latencyMs": 337,
+      "confidence": 0.74,
+      "nouls": {
+        "is_cornered": 0.16,
+        "should_chase": 0.46
+      },
+      "cost": 0.000024612,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 297,
+      "length": 33,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 112,
+      "latencyMs": 461,
+      "confidence": 0.89,
+      "nouls": {
+        "is_cornered": 0.16,
+        "should_chase": 0.47
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 298,
+      "length": 33,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 112,
+      "latencyMs": 361,
+      "confidence": 0.88,
+      "nouls": {
+        "is_cornered": 0.17,
+        "should_chase": 0.45
+      },
+      "cost": 0.000022974,
+      "error": null
+    },
+    {
+      "seed": 1,
+      "move": 299,
+      "length": 33,
+      "legal": 2,
+      "outcome": "applied",
+      "chosen": "down",
+      "codePick": "down",
+      "roomAfter": 112,
+      "latencyMs": 313,
+      "confidence": 0.89,
+      "nouls": {
+        "is_cornered": 0.16,
+        "should_chase": 0.46
+      },
+      "cost": 0.000022974,
+      "error": null
+    }
+  ]
+}
