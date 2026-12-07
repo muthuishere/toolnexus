@@ -266,7 +266,10 @@
         ;; relative sort ('-' 0x2D < '/' 0x2F) from a per-level walk (dir `alpha`
         ;; before file `alpha-b.txt`). Between them the two host walk orders are
         ;; both distinguished from the sorted order.
-        (doseq [r ["n.txt" "mß.txt" "alpha-b.txt" "alpha/f.txt" "a-dir/zz.txt"]]
+        ;; Filler files make walk order == sort order (first-2) astronomically unlikely on any
+        ;; filesystem (#265: a 5-file fixture was vacuous on the ubuntu runner).
+        (doseq [r (concat ["n.txt" "mß.txt" "alpha-b.txt" "alpha/f.txt" "a-dir/zz.txt"]
+                          (map #(str "fill" % ".txt") (range 40)))]
           (run "write" {:path (str cap "/" r) :content "x\n"}))
         (let [walk   (->> (fs/list-tree cap)
                           (map str)
