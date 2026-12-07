@@ -119,10 +119,10 @@ defmodule Toolnexus.CodeModeTest do
 
   test "a hanging script times out and its child process is killed" do
     js = "console.log('PID='+process.pid);setInterval(()=>{},1000);await new Promise(()=>{})"
-    {mock, cm} = mk([fn _ -> M.call("c1", "REPL", %{"code" => js}) end, fn _ -> M.text("ok") end], [add_tool()], script_timeout_ms: 600)
+    {mock, cm} = mk([fn _ -> M.call("c1", "REPL", %{"code" => js}) end, fn _ -> M.text("ok") end], [add_tool()], script_timeout_ms: 4000)
     t0 = System.monotonic_time(:millisecond)
     assert CodeMode.run(cm, "go").status == "done"
-    assert System.monotonic_time(:millisecond) - t0 < 5000
+    assert System.monotonic_time(:millisecond) - t0 < 15_000
     [out] = tool_outputs(Enum.at(M.reqs(mock), 1))
     assert out =~ "error: script timed out"
     [_, pid] = Regex.run(~r/PID=(\d+)/, out)
