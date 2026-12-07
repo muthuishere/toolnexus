@@ -82,6 +82,7 @@ class MetricCacheTokensTest {
         assertEquals(40, o.llm().cacheWriteTokens());
         assertTrue(o.prom().contains("type=\"cache_read\"} 900"), o.prom());
         assertTrue(o.prom().contains("type=\"cache_write\"} 40"), o.prom());
+        assertEquals(900.0 / 1040.0, o.llm().cacheHitShare(), 1e-9);
     }
 
     @Test
@@ -92,6 +93,7 @@ class MetricCacheTokensTest {
         assertEquals(0, o.llm().cacheWriteTokens());
         assertTrue(o.prom().contains("type=\"cache_read\"} 900"), o.prom());
         assertFalse(o.prom().contains("cache_write"), o.prom());
+        assertEquals(0.9, o.llm().cacheHitShare(), 1e-9);
     }
 
     @Test
@@ -100,6 +102,7 @@ class MetricCacheTokensTest {
         assertEquals(0, o.llm().cacheReadTokens());
         assertEquals(0, o.llm().cacheWriteTokens());
         assertFalse(o.prom().contains("cache_"), o.prom());
+        assertEquals(0.0, o.llm().cacheHitShare());
     }
 
     @Test
@@ -107,6 +110,7 @@ class MetricCacheTokensTest {
         Out o = run("anthropic", ANTHROPIC, true);
         assertEquals(900, o.llm().cacheReadTokens());
         assertEquals(40, o.llm().cacheWriteTokens());
+        assertEquals(900.0 / 1040.0, o.llm().cacheHitShare(), 1e-9);
     }
 
     @Test

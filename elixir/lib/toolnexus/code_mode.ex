@@ -129,7 +129,8 @@ defmodule Toolnexus.CodeMode do
   end
 
   @doc "Run a prompt. Extra `opts` go to `Toolnexus.Client.run/4`."
-  def run(%__MODULE__{client: c, front: f}, prompt, opts \\ []), do: Client.run(c, prompt, f, opts)
+  def run(%__MODULE__{client: c, front: f}, prompt, opts \\ []),
+    do: Client.run(c, prompt, f, opts)
 
   @doc false
   def reset_warning, do: :persistent_term.erase(@warned_key)
@@ -156,7 +157,11 @@ defmodule Toolnexus.CodeMode do
   # ---- one script = one node child ----
 
   defp run_script(node, code, limit, tools) do
-    src = @prelude <> "(async()=>{" <> code <> "\n})().then(()=>process.exit(0)).catch(e=>{console.log('error: '+(e&&e.message||e));process.exit(1)})"
+    src =
+      @prelude <>
+        "(async()=>{" <>
+        code <>
+        "\n})().then(()=>process.exit(0)).catch(e=>{console.log('error: '+(e&&e.message||e));process.exit(1)})"
 
     try do
       port =

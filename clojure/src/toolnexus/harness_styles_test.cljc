@@ -7,7 +7,9 @@
             [koine.json :as json]
             [koine.process :as proc]
             [koine.time :as ktime]
+            [toolnexus.agents.compaction :as compaction]
             [toolnexus.client :as client]
+            [toolnexus.core :as core]
             [toolnexus.harness.codemode :as codemode]
             [toolnexus.harness.freehand :as freehand]
             [toolnexus.tool :as tool]))
@@ -196,3 +198,160 @@
                (catch Throwable e e))]
     (is (some? e))
     (is (str/includes? (ex-message e) "codemode: runtime \"no-such-node-runtime-xyz\" not found"))))
+
+
+;; ---------------------------------------------------------------- SPEC §8E
+;; Long autonomous runs: verify-and-retry, resume after a limit stop,
+;; turn-atomic history, cache-hit share, stable compaction prefix.
+
+(defn- echo-tool []
+  (tool/tool {:name "echo" :description "echo"
+              :input-schema {:type "object" :properties {}}
+              :execute (fn [_] (tool/success "ok"))}))
+
+(defn- tk [] (core/build {:builtins false :tools [(echo-tool)]}))
+
+(defn- verifier
+  "Fails `n` times with 'fix-N', then passes; records every call arg."
+  [n seen]
+  (fn [arg] (let [k (count (swap! seen conj arg))]
+              (if (> k n) {:ok true :output "fine"} {:ok false :output (str "fix-" k)}))))
+
+(deftest verify-retries-then-passes
+  (let [[opts bodies] (scripted [(fn [_] (say "a1")) (fn [_] (say "a2")) (fn [_] (say "a3"))])
+        seen (atom [])
+        c  (client/create-client (assoc opts :verify (verifier 2 seen)))
+        r  (client/run c "go" {:toolkit (tk)})
+        last-req (last (parsed bodies))]
+    (is (= "done" (:status r)))
+    (is (= "a3" (:text r)))
+    (is (= {:passed true :retries 2 :output "fine"} (:verify r)))
+    (is (= [0 1 2] (mapv :turn @seen)))
+    (is (= "a1" (:text (first @seen))))
+    (is (= ["fix-1" "fix-2"] (->> (:messages last-req) (filter #(= "user" (:role %))) (map :content) rest)))
+    (is (false? (:resumable r)))))
+
+(deftest verify-exhausted-and-last-turn-are-incomplete-never-silent-done
+  (testing "retries exhausted"
+    (let [[opts _] (scripted [(fn [_] (say "x"))])
+          c (client/create-client (assoc opts :max-verify-retries 1 :verify (fn [_] {:ok false :output "no"})))
+          r (client/run c "go" {:toolkit (tk)})]
+      (is (= "incomplete" (:status r)))
+      (is (= "verify" (:limit r)))
+      (is (= {:passed false :retries 1 :output "no"} (:verify r)))
+      (is (true? (:resumable r)))))
+  (testing "no turn remains: verify still runs on the last allowed turn"
+    (let [[opts _] (scripted [(fn [_] (say "x"))])
+          seen (atom [])
+          c (client/create-client (assoc opts :max-turns 1 :verify (verifier 5 seen)))
+          r (client/run c "go" {:toolkit (tk)})]
+      (is (= 1 (count @seen)))
+      (is (= ["incomplete" "verify"] [(:status r) (:limit r)]))
+      (is (= 0 (get-in r [:verify :retries])))))
+  (testing "passing on the last allowed turn is a normal done"
+    (let [[opts _] (scripted [(fn [_] (say "x"))])
+          c (client/create-client (assoc opts :max-turns 1 :verify (fn [_] {:ok true :output ""})))
+          r (client/run c "go" {:toolkit (tk)})]
+      (is (= "done" (:status r)))
+      (is (true? (get-in r [:verify :passed]))))))
+
+(deftest verify-throw-counts-as-failure-with-error-text
+  (let [[opts bodies] (scripted [(fn [_] (say "a")) (fn [_] (say "b"))])
+        n (atom 0)
+        c (client/create-client (assoc opts :verify (fn [_] (if (= 1 (swap! n inc))
+                                                             (throw (ex-info "boom" {}))
+                                                             {:ok true :output ""}))))
+        r (client/run c "go" {:toolkit (tk)})]
+    (is (= "done" (:status r)))
+    (is (= 1 (get-in r [:verify :retries])))
+    (is (= "boom" (:content (last (:messages (first (rest (parsed bodies))))))))))
+
+(deftest absent-options-leave-run-unchanged
+  (let [run! (fn [extra]
+               (let [[opts bodies] (scripted [(fn [_] (call "c1" "echo" {})) (fn [_] (say "done"))])
+                     r (client/run (client/create-client (merge opts extra)) "go" {:toolkit (tk)})]
+                 [r @bodies]))
+        [r1 b1] (run! {})
+        [r2 b2] (run! {:verify nil})]
+    (is (= b1 b2) "request bytes identical")
+    (is (= (dissoc r1 :resumable) (dissoc r2 :resumable)))
+    (is (not (contains? r1 :verify)))
+    (is (not (contains? r1 :conversation-id)))
+    (is (false? (:resumable r1)))))
+
+(deftest incomplete-run-persists-and-resumes-by-id
+  (let [st (client/in-memory-store)
+        n  (atom 0)
+        [opts bodies] (scripted [(fn [_] (call (str "c" (swap! n inc)) "echo" {}))
+                                 (fn [_] (call (str "c" (swap! n inc)) "echo" {}))
+                                 (fn [_] (say "finished"))])
+        c  (client/create-client (assoc opts :max-turns 2 :store st))
+        r1 (client/ask c "start" {:toolkit (tk) :id "long"})
+        saved ((:get st) "long")]
+    (is (= ["incomplete" "maxTurns" "long" true] [(:status r1) (:limit r1) (:conversation-id r1) (:resumable r1)]))
+    (is (= (:messages r1) saved) "history persisted at the limit stop")
+    (let [r2 (client/ask c "continue" {:toolkit (tk) :id "long"})
+          req (last (parsed bodies))]
+      (is (= "done" (:status r2)))
+      (is (= "finished" (:text r2)))
+      (is (some #(= "start" (:content %)) (:messages req)) "the stored history was the base")
+      (is (false? (:resumable r2))))))
+
+(deftest stored-history-never-holds-a-tool-call-without-its-results
+  (let [st (client/in-memory-store)
+        [opts _] (scripted [(fn [_] {:role "assistant" :content nil
+                                     :tool_calls (mapv (fn [id] {:id id :type "function"
+                                                                 :function {:name "echo" :arguments "{}"}})
+                                                       ["c1" "c2"])})
+                            (fn [_] (say "never"))])
+        c  (client/create-client
+            (assoc opts :store st
+                   :hooks {:before-tool (fn [ev] (when (= "c2" (:id ev)) (throw (ex-info "cancelled" {}))))}))
+        out (try (client/ask c "go" {:toolkit (tk) :id "t"}) (catch Throwable e (ex-message e)))
+        saved ((:get st) "t")
+        call-ids (set (for [m saved c (:tool_calls m)] (:id c)))
+        result-ids (set (for [m saved :when (= "tool" (:role m))] (:tool_call_id m)))]
+    (is (= "cancelled" out))
+    (is (= #{"c1" "c2"} call-ids))
+    (is (= call-ids result-ids))))
+
+(defn- usage-client [style usage]
+  (let [seen (atom [])
+        c (client/create-client
+           {:base-url "http://127.0.0.1:1" :style style :model "m" :api-key "YOUR_KEY_HERE" :retries 0
+            :on-metric #(swap! seen conj %)
+            :http-client (fn [_u _h _b]
+                           {:status 200
+                            :body (json/write-str
+                                   (if (= "anthropic" style)
+                                     {:type "message" :role "assistant" :stop_reason "end_turn"
+                                      :content [{:type "text" :text "hi"}] :usage usage}
+                                     {:choices [{:index 0 :finish_reason "stop"
+                                                 :message {:role "assistant" :content "hi"}}]
+                                      :usage usage}))})})]
+    (client/run c "go" {:toolkit (tk)})
+    (first (filter #(= "llm" (:event %)) @seen))))
+
+(deftest llm-metric-carries-cache-hit-share
+  (is (= 0.4 (:cache_hit_share (usage-client "openai" {:prompt_tokens 100 :completion_tokens 1 :total_tokens 101
+                                                       :prompt_tokens_details {:cached_tokens 40}}))))
+  (is (= 0.4 (:cache_hit_share (usage-client "anthropic" {:input_tokens 50 :output_tokens 1
+                                                          :cache_read_input_tokens 40
+                                                          :cache_creation_input_tokens 10}))))
+  (is (= 0.0 (:cache_hit_share (usage-client "openai" {:prompt_tokens 5 :completion_tokens 1 :total_tokens 6}))))
+  (is (= 0.0 (:cache_hit_share (usage-client "anthropic" {:input_tokens 5 :output_tokens 1})))))
+
+(deftest compaction-keeps-system-and-tools-prefix-byte-identical
+  (let [[opts bodies] (scripted (conj (vec (for [i (range 5)] (fn [_] (call (str "c" i) "echo" {}))))
+                                      (fn [_] (say "done"))))
+        f (compaction/compactor {:max-tokens 6 :keep-tail 3
+                                 :count-tokens count
+                                 :summarize (fn [_] "SUMMARY")})
+        c (client/create-client (assoc opts :system-prompt "SYS" :hooks {:before-llm f}))
+        r (client/run c "go" {:toolkit (tk)})
+        reqs (parsed bodies)]
+    (is (= "done" (:status r)))
+    (is (some #(str/includes? (json/write-str (:messages %)) "SUMMARY") reqs) "compaction really happened")
+    (is (apply = (map #(first (:messages %)) reqs)) "system message byte-identical every turn")
+    (is (apply = (map #(json/write-str (:tools %)) reqs)) "tools prefix byte-identical every turn")
+    (is (= "SYS" (:content (first (:messages (last reqs))))))))

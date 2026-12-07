@@ -27,6 +27,9 @@ pub struct MetricEvent {
     /// cached part in `prompt_tokens` (do not add `cache_read_tokens` again).
     pub cache_read_tokens: i64,
     pub cache_write_tokens: i64,
+    /// §8E "llm": cache_read / total input, 0..1 (0 with no cache data). Total input is
+    /// prompt + read + write for anthropic and prompt for openai (which includes cached).
+    pub cache_hit_share: f64,
     pub error: String,
     /// The question key a `classifier.warning` names (SPEC §8B).
     pub question: String,

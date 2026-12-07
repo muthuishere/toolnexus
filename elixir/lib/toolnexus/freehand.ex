@@ -42,10 +42,13 @@ defmodule Toolnexus.Freehand do
   @spec create(keyword()) :: {:ok, t()}
   def create(opts \\ []) do
     warn_once(Keyword.get(opts, :acknowledge_trusted, false))
-    shell = case Keyword.get(opts, :shell) do
-      s when is_list(s) and s != [] -> s
-      _ -> ["bash", "-lc"]
-    end
+
+    shell =
+      case Keyword.get(opts, :shell) do
+        s when is_list(s) and s != [] -> s
+        _ -> ["bash", "-lc"]
+      end
+
     dir = Keyword.get(opts, :dir)
     pruned = :atomics.new(1, [])
 
@@ -62,10 +65,12 @@ defmodule Toolnexus.Freehand do
         }
       },
       execute: fn args, _ctx ->
-        secs = case args["timeout_seconds"] do
-          v when is_number(v) and v > 0 -> v
-          _ -> 120
-        end
+        secs =
+          case args["timeout_seconds"] do
+            v when is_number(v) and v > 0 -> v
+            _ -> 120
+          end
+
         ToolResult.ok(run_shell(shell, to_string(args["command"]), dir, round(secs * 1000)))
       end
     }
@@ -93,8 +98,11 @@ defmodule Toolnexus.Freehand do
           ev.messages
           |> Enum.with_index()
           |> Enum.map(fn
-            {%{"role" => "tool"} = m, i} when i < n - 2 -> Map.put(m, "content", "[pruned by model]")
-            {m, _} -> m
+            {%{"role" => "tool"} = m, i} when i < n - 2 ->
+              Map.put(m, "content", "[pruned by model]")
+
+            {m, _} ->
+              m
           end)
 
         %{messages: msgs}
@@ -111,7 +119,8 @@ defmodule Toolnexus.Freehand do
   end
 
   @doc "Run a prompt. Extra `opts` go to `Toolnexus.Client.run/4`."
-  def run(%__MODULE__{client: c, toolkit: tk}, prompt, opts \\ []), do: Client.run(c, prompt, tk, opts)
+  def run(%__MODULE__{client: c, toolkit: tk}, prompt, opts \\ []),
+    do: Client.run(c, prompt, tk, opts)
 
   @doc false
   def reset_warning, do: :persistent_term.erase(@warned_key)

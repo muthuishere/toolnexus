@@ -53,6 +53,13 @@ export interface ClientOptions {
    * Unsafe calls (anything not read-only) always run alone. */
   maxToolConcurrency?: number
   hooks?: Hooks
+  /** SPEC §8E verify-and-retry. Runs when the model finishes WITHOUT tool calls (also on the last
+   * allowed turn). `{ok:false, output}` appends `output` as one user message and continues; a throw
+   * counts as `ok:false` with the error text. Retries exhausted, or no turn left ⇒
+   * `status:"incomplete"`, `limit:"verify"`. `RunResult.verify` is present iff this is set. */
+  verify?: VerifyFn
+  /** Cap on verify retries (§8E). Default 3. */
+  maxVerifyRetries?: number
   /** SPEC §7F.1 reactive compaction. Called (with the `beforeLLM` signature) when the provider
    * rejects a call as a context overflow (`isContextOverflow`); strictly fewer `messages` replace
    * the transcript and the same turn is re-sent. Breaker: 3 rapid compactions ⇒ `ContextOverflowError`.
@@ -273,6 +280,9 @@ export type MetricEvent =
       cacheReadTokens: number
       /** Tokens written to the provider cache for this call (anthropic only; 0 otherwise). */
       cacheWriteTokens: number
+      /** §8E: share of this call's input served from the cache, 0..1 (0 when no cache data).
+       *  anthropic: cacheRead / (promptTokens + cacheRead + cacheWrite); openai: cacheRead / promptTokens. */
+      cacheHitShare: number
     }
   | { event: "tool"; tool: string; source: string; isError: boolean; ms: number; pending?: boolean }
   | { event: "run"; model: string; turns: number; toolCalls: number; totalTokens: number; ms: number; error?: string }
@@ -444,6 +454,36 @@ export interface Usage {
   cacheWriteTokens?: number
 }
 
+/** §8E: what the caller's `verify` function receives. */
+export interface VerifyEvent {
+  text: string
+  messages: any[]
+  turn: number
+}
+
+/** §8E: a verify verdict. `output` is fed back to the model as a user message when `ok` is false. */
+export interface VerifyResult {
+  ok: boolean
+  output?: string
+}
+
+export type VerifyFn = (ev: VerifyEvent) => VerifyResult | Promise<VerifyResult>
+
+/** §8E RunResult.verify — present iff `verify` was configured. */
+export interface VerifyOutcome {
+  passed: boolean
+  retries: number
+  output: string
+}
+
+interface VerifyState extends VerifyOutcome {
+  failed: boolean
+}
+
+function verifyOf(vs: VerifyState): VerifyOutcome {
+  return { passed: vs.passed, retries: vs.retries, output: vs.output }
+}
+
 export interface RunResult {
   text: string
   messages: any[]
@@ -467,6 +507,12 @@ export interface RunResult {
   pending?: Request
   /** The limit that stopped the run (e.g. "maxTurns") — present iff status === "incomplete". */
   limit?: string
+  /** §8E: present iff `verify` was configured. */
+  verify?: VerifyOutcome
+  /** §8E: the id passed to ask()/stream(); absent for run() without an id. */
+  conversationId?: string
+  /** §8E: true iff status is "incomplete" — calling ask() again with the same id continues it. */
+  resumable?: boolean
 }
 
 /** Events yielded by client.stream(). */
@@ -512,6 +558,13 @@ function addUsage(acc: Usage, raw: any, style: ClientStyle): void {
 }
 
 /** Per-call token counts from one raw usage payload (not summed). */
+/** §8E: share of one call's input served from cache, 0..1. anthropic prompt EXCLUDES cache tokens; openai INCLUDES cached. */
+export function cacheHitShare(style: ClientStyle, prompt: number, cacheRead: number, cacheWrite: number): number {
+  const total = style === "anthropic" ? prompt + cacheRead + cacheWrite : prompt
+  if (cacheRead <= 0 || total <= 0) return 0
+  return Math.min(1, cacheRead / total)
+}
+
 function perCall(raw: any, style: ClientStyle): { prompt: number; completion: number; cacheRead: number; cacheWrite: number } {
   if (!raw) return { prompt: 0, completion: 0, cacheRead: 0, cacheWrite: 0 }
   const n = (v: unknown) => (typeof v === "number" && v > 0 ? v : 0)
@@ -747,9 +800,9 @@ export class Client {
 
   /** Emit the terminal `run` metric event and build the RunResult. `exhausted` marks a
    * maxTurns loop exit — with no final text that is a LOUD "incomplete", never "done" (§7D). */
-  private endRun(runStart: number, model: string, text: string, messages: any[], toolCalls: ToolCallRecord[], turns: number, usage: Usage, exhausted = false): RunResult {
+  private endRun(runStart: number, model: string, text: string, messages: any[], toolCalls: ToolCallRecord[], turns: number, usage: Usage, exhausted = false, vs?: VerifyState): RunResult {
     this.emit({ event: "run", model, turns, toolCalls: toolCalls.length, totalTokens: usage.totalTokens, ms: Date.now() - runStart })
-    return this.result(model, text, messages, toolCalls, turns, usage, exhausted)
+    return this.result(model, text, messages, toolCalls, turns, usage, exhausted, vs)
   }
 
   /** Emit a `run` error metric event (once, on a thrown run). */
@@ -973,6 +1026,7 @@ export class Client {
       throw e
     }
     await this.store.save(id, result.messages)
+    result.conversationId = id
     return result
   }
 
@@ -997,7 +1051,7 @@ export class Client {
       : this.streamOpenAI(prompt, ctx?.toolkit, ctx?.signal, history, onInterrupt)
     try {
       for await (const ev of gen) {
-        if (ev.type === "done" && ctx?.id) await this.store.save(ctx.id, ev.result.messages)
+        if (ev.type === "done" && ctx?.id) { ev.result.conversationId = ctx.id; await this.store.save(ctx.id, ev.result.messages) }
         yield ev
       }
     } catch (e) {
@@ -1295,10 +1349,10 @@ export class Client {
       if (!res.ok) throw await llmHttpError(res)
       const data: any = await res.json()
       const tok = perCall(data.usage, style)
-      this.emit({ event: "llm", model, status: "ok", ms: Date.now() - t0, promptTokens: tok.prompt, completionTokens: tok.completion, cacheReadTokens: tok.cacheRead, cacheWriteTokens: tok.cacheWrite })
+      this.emit({ event: "llm", model, status: "ok", ms: Date.now() - t0, promptTokens: tok.prompt, completionTokens: tok.completion, cacheReadTokens: tok.cacheRead, cacheWriteTokens: tok.cacheWrite, cacheHitShare: cacheHitShare(this.opts.style, tok.prompt, tok.cacheRead, tok.cacheWrite) })
       return { data, model }
     } catch (e) {
-      this.emit({ event: "llm", model, status: "error", ms: Date.now() - t0, promptTokens: 0, completionTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 })
+      this.emit({ event: "llm", model, status: "error", ms: Date.now() - t0, promptTokens: 0, completionTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheHitShare: 0 })
       throw e
     }
   }
@@ -1429,6 +1483,7 @@ export class Client {
     // Results finished in the current tool phase, by call id — what an interrupted save keeps.
     const done = new Map<string, ToolResult>()
     const rs = this.newRecovery()
+    const vs = this.newVerify()
     const overflow: OverflowState = { okSince: 0, streak: 0 }
 
     try {
@@ -1459,8 +1514,8 @@ export class Client {
           data.choices[0].finish_reason === "length", typeof msg.content === "string" ? msg.content : "")) continue
         if (calls.length === 0) {
           const text = (rs?.carry ?? "") + (msg.content ?? "")
-          if (await this.roundEnd(messages, turn, true, text)) { if (rs) rs.carry = ""; continue }
-          return this.endRun(runStart, lastModel, text, messages, toolCalls, turns, usage)
+          if (await this.finalRound(vs, messages, turn, text) === "continue") { if (rs) rs.carry = ""; continue }
+          return this.endRun(runStart, lastModel, text, messages, toolCalls, turns, usage, false, vs)
         }
         if (rs) rs.carry = ""
         // execute all tool calls in this turn concurrently (true parallel tool calling)
@@ -1485,16 +1540,46 @@ export class Client {
         for (const s of settled) {
           toolCalls.push(this.toolCallRecord(s.call.function.name, s.args, s.result, s.call.id))
           messages.push(toolMessage(s.call.id, s.call.function.name, s.result))
-          if (s.halted) return this.pendingRun(runStart, lastModel, s.halted, messages, toolCalls, turns, usage)
+          if (s.halted) return this.pendingRun(runStart, lastModel, s.halted, messages, toolCalls, turns, usage, vs)
         }
         await this.roundEnd(messages, turn, false, "")
       }
-      return this.endRun(runStart, lastModel, lastText(messages), messages, toolCalls, turns, usage, true)
+      return this.endRun(runStart, lastModel, lastText(messages), messages, toolCalls, turns, usage, true, vs)
     } catch (e) {
       this.emitRunError(runStart, lastModel, toolCalls, turns, usage, e)
       onInterrupt?.(interruptedTranscript(messages, this.opts.style === "anthropic", done))
       throw e
     }
+  }
+
+  private newVerify(): VerifyState | undefined {
+    return this.opts.verify ? { passed: false, retries: 0, output: "", failed: false } : undefined
+  }
+
+  /**
+   * §8E: the model stopped without tool calls. Fire afterRound first (an injection continues);
+   * then, with `verify` configured, run it: ok ends the run, a failure appends its output as a user
+   * message and continues while retries and a turn remain, else the run ends incomplete/"verify".
+   */
+  private async finalRound(vs: VerifyState | undefined, messages: any[], turn: number, text: string): Promise<"continue" | "end"> {
+    if (await this.roundEnd(messages, turn, true, text)) return "continue"
+    if (!vs) return "end"
+    let ok = false
+    let output = ""
+    try {
+      const r = await this.opts.verify!({ text, messages, turn })
+      ok = r?.ok === true
+      output = typeof r?.output === "string" ? r.output : r?.output == null ? "" : String(r.output)
+    } catch (e) {
+      output = e instanceof Error ? e.message : String(e)
+    }
+    vs.output = output
+    if (ok) { vs.passed = true; return "end" }
+    vs.passed = false
+    if (vs.retries >= (this.opts.maxVerifyRetries ?? 3) || turn + 1 >= (this.opts.maxTurns ?? 10)) { vs.failed = true; return "end" }
+    vs.retries++
+    messages.push({ role: "user", content: output !== "" ? output : "verification failed" })
+    return "continue"
   }
 
   /** §8 afterRound: fire the round-boundary hook and append its injections as user messages.
@@ -1511,17 +1596,21 @@ export class Client {
     return added
   }
 
-  private result(model: string, text: string, messages: any[], toolCalls: ToolCallRecord[], turns: number, usage: Usage, exhausted = false): RunResult {
-    const incomplete = exhausted && text === ""
+  private result(model: string, text: string, messages: any[], toolCalls: ToolCallRecord[], turns: number, usage: Usage, exhausted = false, vs?: VerifyState): RunResult {
+    const incomplete = (exhausted && text === "") || vs?.failed === true
     const r: RunResult = { text, messages, toolCalls, files: runFiles(toolCalls), toolCallCount: toolCalls.length, turns, usage, model, status: incomplete ? "incomplete" : "done" }
-    if (incomplete) r.limit = "maxTurns"
+    if (incomplete) r.limit = vs?.failed ? "verify" : "maxTurns"
+    r.resumable = incomplete
+    if (vs) r.verify = verifyOf(vs)
     return r
   }
 
   /** §10: a run halted because a tool suspended and no `waitFor` was configured. */
-  private pendingRun(runStart: number, model: string, request: Request, messages: any[], toolCalls: ToolCallRecord[], turns: number, usage: Usage): RunResult {
+  private pendingRun(runStart: number, model: string, request: Request, messages: any[], toolCalls: ToolCallRecord[], turns: number, usage: Usage, vs?: VerifyState): RunResult {
     this.emit({ event: "run", model, turns, toolCalls: toolCalls.length, totalTokens: usage.totalTokens, ms: Date.now() - runStart })
-    return { text: request.prompt, messages, toolCalls, files: runFiles(toolCalls), toolCallCount: toolCalls.length, turns, usage, model, status: "pending", pending: request }
+    const r: RunResult = { text: request.prompt, messages, toolCalls, files: runFiles(toolCalls), toolCallCount: toolCalls.length, turns, usage, model, status: "pending", pending: request, resumable: false }
+    if (vs) r.verify = verifyOf(vs)
+    return r
   }
 
   /**
@@ -1567,6 +1656,7 @@ export class Client {
     // Results finished in the current tool phase, by call id — what an interrupted save keeps.
     const done = new Map<string, ToolResult>()
     const rs = this.newRecovery()
+    const vs = this.newVerify()
     const overflow: OverflowState = { okSince: 0, streak: 0 }
 
     try {
@@ -1605,8 +1695,8 @@ export class Client {
           data.stop_reason === "max_tokens", text, appended)) continue
         if (uses.length === 0) {
           const full = (rs?.carry ?? "") + text
-          if (await this.roundEnd(messages, turn, true, full)) { if (rs) rs.carry = ""; continue }
-          return this.endRun(runStart, lastModel, full, messages, toolCalls, turns, usage)
+          if (await this.finalRound(vs, messages, turn, full) === "continue") { if (rs) rs.carry = ""; continue }
+          return this.endRun(runStart, lastModel, full, messages, toolCalls, turns, usage, false, vs)
         }
         if (rs) rs.carry = ""
         // execute all tool_use blocks in this turn concurrently (true parallel tool calling)
@@ -1636,10 +1726,10 @@ export class Client {
           if (s.halted) { halted = s.halted; break }
         }
         messages.push({ role: "user", content })
-        if (halted) return this.pendingRun(runStart, lastModel, halted, messages, toolCalls, turns, usage)
+        if (halted) return this.pendingRun(runStart, lastModel, halted, messages, toolCalls, turns, usage, vs)
         await this.roundEnd(messages, turn, false, "")
       }
-      return this.endRun(runStart, lastModel, "", messages, toolCalls, turns, usage, true)
+      return this.endRun(runStart, lastModel, "", messages, toolCalls, turns, usage, true, vs)
     } catch (e) {
       this.emitRunError(runStart, lastModel, toolCalls, turns, usage, e)
       onInterrupt?.(interruptedTranscript(messages, this.opts.style === "anthropic", done))
@@ -1669,6 +1759,7 @@ export class Client {
     // Results finished in the current tool phase, by call id — what an interrupted save keeps.
     const done = new Map<string, ToolResult>()
     const rs = this.newRecovery()
+    const vs = this.newVerify()
     const overflow: OverflowState = { okSince: 0, streak: 0 }
 
     try {
@@ -1732,10 +1823,10 @@ export class Client {
             }
           }
         } catch (e) {
-          this.emit({ event: "llm", model: turnModel, status: "error", ms: Date.now() - t0, promptTokens: 0, completionTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 })
+          this.emit({ event: "llm", model: turnModel, status: "error", ms: Date.now() - t0, promptTokens: 0, completionTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheHitShare: 0 })
           throw e
         }
-        this.emit({ event: "llm", model: turnModel, status: "ok", ms: Date.now() - t0, promptTokens: usage.promptTokens - beforeP, completionTokens: usage.completionTokens - beforeC, cacheReadTokens: (usage.cacheReadTokens ?? 0) - beforeCR, cacheWriteTokens: (usage.cacheWriteTokens ?? 0) - beforeCW })
+        this.emit({ event: "llm", model: turnModel, status: "ok", ms: Date.now() - t0, promptTokens: usage.promptTokens - beforeP, completionTokens: usage.completionTokens - beforeC, cacheReadTokens: (usage.cacheReadTokens ?? 0) - beforeCR, cacheWriteTokens: (usage.cacheWriteTokens ?? 0) - beforeCW, cacheHitShare: cacheHitShare(this.opts.style, usage.promptTokens - beforeP, (usage.cacheReadTokens ?? 0) - beforeCR, (usage.cacheWriteTokens ?? 0) - beforeCW) })
         if (this.opts.hooks?.afterLLM) await this.opts.hooks.afterLLM({ response: { streamed: true, usage }, model: turnModel, turn })
 
         const calls = [...acc.values()]
@@ -1744,9 +1835,9 @@ export class Client {
           : { role: "assistant", content: content || null, tool_calls: calls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: c.args } })) })
         if (this.recover(rs, turn, messages, calls.length > 0, calls.some((c) => malformedArgs(c.args)), finish === "length", content)) continue
         if (calls.length === 0) {
-          if (await this.roundEnd(messages, turn, true, (rs?.carry ?? "") + content)) { if (rs) rs.carry = ""; continue }
+          if (await this.finalRound(vs, messages, turn, (rs?.carry ?? "") + content) === "continue") { if (rs) rs.carry = ""; continue }
           yield { type: "usage", usage }
-          yield { type: "done", result: withAgentFiles(this.endRun(runStart, lastModel, (rs?.carry ?? "") + content, messages, toolCalls, turns, usage)) }
+          yield { type: "done", result: withAgentFiles(this.endRun(runStart, lastModel, (rs?.carry ?? "") + content, messages, toolCalls, turns, usage, false, vs)) }
           return
         }
         if (rs) rs.carry = ""
@@ -1768,7 +1859,7 @@ export class Client {
             if (r.halted) {
               toolCalls.push(this.toolCallRecord(c.name, args, result, c.id))
               messages.push(toolMessage(c.id, c.name, result))
-              yield { type: "done", result: withAgentFiles(this.pendingRun(runStart, lastModel, r.halted, messages, toolCalls, turns, usage)) }
+              yield { type: "done", result: withAgentFiles(this.pendingRun(runStart, lastModel, r.halted, messages, toolCalls, turns, usage, vs)) }
               return
             }
           }
@@ -1778,7 +1869,7 @@ export class Client {
         }
         await this.roundEnd(messages, turn, false, "")
       }
-      yield { type: "done", result: withAgentFiles(this.endRun(runStart, lastModel, lastText(messages), messages, toolCalls, turns, usage, true)) }
+      yield { type: "done", result: withAgentFiles(this.endRun(runStart, lastModel, lastText(messages), messages, toolCalls, turns, usage, true, vs)) }
     } catch (e) {
       this.emitRunError(runStart, lastModel, toolCalls, turns, usage, e)
       onInterrupt?.(interruptedTranscript(messages, this.opts.style === "anthropic", done))
@@ -1803,6 +1894,7 @@ export class Client {
     // Results finished in the current tool phase, by call id — what an interrupted save keeps.
     const done = new Map<string, ToolResult>()
     const rs = this.newRecovery()
+    const vs = this.newVerify()
     const overflow: OverflowState = { okSince: 0, streak: 0 }
 
     try {
@@ -1848,10 +1940,10 @@ export class Client {
             } else if (j.type === "message_delta") { stopReason = j.delta?.stop_reason ?? stopReason; addUsage(usage, j.usage, "anthropic") }
           }
         } catch (e) {
-          this.emit({ event: "llm", model: turnModel, status: "error", ms: Date.now() - t0, promptTokens: 0, completionTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 })
+          this.emit({ event: "llm", model: turnModel, status: "error", ms: Date.now() - t0, promptTokens: 0, completionTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheHitShare: 0 })
           throw e
         }
-        this.emit({ event: "llm", model: turnModel, status: "ok", ms: Date.now() - t0, promptTokens: usage.promptTokens - beforeP, completionTokens: usage.completionTokens - beforeC, cacheReadTokens: (usage.cacheReadTokens ?? 0) - beforeCR, cacheWriteTokens: (usage.cacheWriteTokens ?? 0) - beforeCW })
+        this.emit({ event: "llm", model: turnModel, status: "ok", ms: Date.now() - t0, promptTokens: usage.promptTokens - beforeP, completionTokens: usage.completionTokens - beforeC, cacheReadTokens: (usage.cacheReadTokens ?? 0) - beforeCR, cacheWriteTokens: (usage.cacheWriteTokens ?? 0) - beforeCW, cacheHitShare: cacheHitShare(this.opts.style, usage.promptTokens - beforeP, (usage.cacheReadTokens ?? 0) - beforeCR, (usage.cacheWriteTokens ?? 0) - beforeCW) })
         if (this.opts.hooks?.afterLLM) await this.opts.hooks.afterLLM({ response: { streamed: true, usage }, model: turnModel, turn })
 
         const content = [...blocks.values()]
@@ -1865,9 +1957,9 @@ export class Client {
         if (this.recover(rs, turn, messages, hasCalls, [...blocks.values()].some((b) => b.type === "tool_use" && malformedArgs(b.json)),
           stopReason === "max_tokens", text, appended)) continue
         if (!hasCalls) {
-          if (await this.roundEnd(messages, turn, true, (rs?.carry ?? "") + text)) { if (rs) rs.carry = ""; continue }
+          if (await this.finalRound(vs, messages, turn, (rs?.carry ?? "") + text) === "continue") { if (rs) rs.carry = ""; continue }
           yield { type: "usage", usage }
-          yield { type: "done", result: this.endRun(runStart, lastModel, (rs?.carry ?? "") + text, messages, toolCalls, turns, usage) }
+          yield { type: "done", result: this.endRun(runStart, lastModel, (rs?.carry ?? "") + text, messages, toolCalls, turns, usage, false, vs) }
           return
         }
         if (rs) rs.carry = ""
@@ -1891,7 +1983,7 @@ export class Client {
               toolCalls.push(this.toolCallRecord(u.name, args, result, u.id))
               results.push(toolResultBlock(u.id, result))
               messages.push({ role: "user", content: results })
-              yield { type: "done", result: this.pendingRun(runStart, lastModel, r.halted, messages, toolCalls, turns, usage) }
+              yield { type: "done", result: this.pendingRun(runStart, lastModel, r.halted, messages, toolCalls, turns, usage, vs) }
               return
             }
           }
@@ -1902,7 +1994,7 @@ export class Client {
         messages.push({ role: "user", content: results })
         await this.roundEnd(messages, turn, false, "")
       }
-      yield { type: "done", result: this.endRun(runStart, lastModel, "", messages, toolCalls, turns, usage, true) }
+      yield { type: "done", result: this.endRun(runStart, lastModel, "", messages, toolCalls, turns, usage, true, vs) }
     } catch (e) {
       this.emitRunError(runStart, lastModel, toolCalls, turns, usage, e)
       onInterrupt?.(interruptedTranscript(messages, this.opts.style === "anthropic", done))

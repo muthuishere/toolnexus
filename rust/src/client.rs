@@ -76,7 +76,41 @@ pub type WaitForCtxFn =
 /// §8 `after_round`: the round-boundary hook (#192).
 pub type AfterRoundHook =
     Arc<dyn Fn(AfterRoundEvent) -> BoxFuture<Result<Option<RoundInjection>, String>> + Send + Sync>;
+/// §8E `verify`: runs when the model finishes without tool calls. `Err` counts as
+/// `ok: false` with the error text as the output.
+pub type VerifyHook =
+    Arc<dyn Fn(VerifyEvent) -> BoxFuture<Result<VerifyVerdict, String>> + Send + Sync>;
 pub type OnMetricFn = Arc<dyn Fn(&MetricEvent) + Send + Sync>;
+
+/// The `verify` input (§8E): the model's final text, the transcript and the 0-based turn.
+#[derive(Debug, Clone)]
+pub struct VerifyEvent {
+    pub text: String,
+    pub messages: Vec<Value>,
+    pub turn: usize,
+}
+
+/// The `verify` verdict (§8E). On `ok: false`, `output` is appended as one plain user message.
+#[derive(Debug, Clone, Default)]
+pub struct VerifyVerdict {
+    pub ok: bool,
+    pub output: String,
+}
+
+/// `RunResult.verify` (§8E): present iff `verify` was configured.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct VerifyResult {
+    pub passed: bool,
+    pub retries: usize,
+    pub output: String,
+}
+
+/// What `verify` decided for one final answer.
+enum VerifyStep {
+    Pass,
+    Retry,
+    Fail,
+}
 pub type OnErrorFn = Arc<dyn Fn(&ErrorInfo) -> ErrorTier + Send + Sync>;
 pub type BodyTransformFn = Arc<dyn Fn(Value) -> Option<Value> + Send + Sync>;
 
@@ -194,6 +228,10 @@ pub struct ClientOptions {
     /// corrective message (once), a truncated reply (length/max_tokens) with a continue
     /// message (up to 3 times, text joined) and an empty answer with a nudge (once).
     pub stop_recovery: bool,
+    /// SPEC §8E verify-and-retry: `None` ⇒ off (byte-identical to before).
+    pub verify: Option<VerifyHook>,
+    /// Cap on verify retries (§8E). 0 ⇒ 3; negative ⇒ no retries.
+    pub max_verify_retries: i32,
     /// Cap on concurrency-safe tool calls of one response running at once (SPEC §8
     /// "Tool scheduling"). 0 ⇒ env `TOOLNEXUS_MAX_TOOL_CONCURRENCY` when a positive
     /// integer, else 10. Unsafe calls (anything not read-only) always run alone.
@@ -336,6 +374,19 @@ pub struct RunResult {
     pub limit: String,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub pending: Option<Request>,
+    /// The id used by `ask` / `stream_with_id` (§8E); empty for a run without one.
+    #[serde(
+        rename = "conversationId",
+        skip_serializing_if = "String::is_empty",
+        default
+    )]
+    pub conversation_id: String,
+    /// True iff `status` is `incomplete` (§8E): `ask` again with the same id continues.
+    #[serde(skip_serializing_if = "std::ops::Not::not", default)]
+    pub resumable: bool,
+    /// Present iff `ClientOptions.verify` was configured (§8E).
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub verify: Option<VerifyResult>,
 }
 
 /// A streaming event. `kind`: `text` | `thought` | `tool_call` | `tool_result` |
@@ -740,6 +791,10 @@ struct RunState {
     malformed: bool,
     /// Stop-reason recovery budgets + carried text (per run).
     rec: StopRecovery,
+    /// §8E: the conversation id (empty for none), verify retries used, last verdict.
+    conv_id: String,
+    verify_retries: usize,
+    verify_last: Option<VerifyVerdict>,
 }
 
 /// The three pinned user messages of SPEC §8 "Stop-reason recovery" — byte-exact in every port.
@@ -839,6 +894,19 @@ pub(crate) fn cache_per_call(raw: &Value, style: Style) -> (i64, i64) {
     let mut u = Usage::default();
     add_usage(&mut u, raw, style);
     (u.cache_read_tokens, u.cache_write_tokens)
+}
+
+/// §8E: the share of a call's input served from the prompt cache, 0 when there is no cache data.
+pub(crate) fn cache_hit_share(style: Style, prompt: i64, cache: (i64, i64)) -> f64 {
+    let total = match style {
+        Style::Anthropic => prompt + cache.0 + cache.1,
+        Style::OpenAI => prompt,
+    };
+    if cache.0 <= 0 || total <= 0 {
+        0.0
+    } else {
+        cache.0 as f64 / total as f64
+    }
 }
 
 fn per_call(raw: &Value, style: Style) -> (i64, i64) {
@@ -1071,6 +1139,7 @@ impl Client {
             completion_tokens: c,
             cache_read_tokens: cache.0,
             cache_write_tokens: cache.1,
+            cache_hit_share: cache_hit_share(self.opts().style, p, cache),
             ..Default::default()
         });
     }
@@ -2260,8 +2329,59 @@ impl Client {
             usage: st.usage,
             model: st.last_model.clone(),
             status: "done".into(),
+            conversation_id: st.conv_id.clone(),
+            verify: self.opts().verify.as_ref().map(|_| VerifyResult {
+                passed: st.verify_last.as_ref().is_some_and(|v| v.ok),
+                retries: st.verify_retries,
+                output: st
+                    .verify_last
+                    .as_ref()
+                    .map(|v| v.output.clone())
+                    .unwrap_or_default(),
+            }),
             ..Default::default()
         }
+    }
+
+    fn max_verify_retries(&self) -> usize {
+        match self.opts().max_verify_retries {
+            0 => 3,
+            n if n < 0 => 0,
+            n => n as usize,
+        }
+    }
+
+    /// §8E: judge a final answer. `Retry` appended the verdict as a user message;
+    /// `Fail` means retries are spent or no turn remains.
+    async fn verify_gate(&self, st: &mut RunState, turn: usize, text: &str) -> VerifyStep {
+        let Some(v) = self.opts().verify.clone() else {
+            return VerifyStep::Pass;
+        };
+        let verdict = match v(VerifyEvent {
+            text: text.to_string(),
+            messages: st.messages.clone(),
+            turn,
+        })
+        .await
+        {
+            Ok(x) => x,
+            Err(e) => VerifyVerdict {
+                ok: false,
+                output: e,
+            },
+        };
+        let ok = verdict.ok;
+        let output = verdict.output.clone();
+        st.verify_last = Some(verdict);
+        if ok {
+            return VerifyStep::Pass;
+        }
+        if st.verify_retries >= self.max_verify_retries() || turn + 1 >= self.max_turns() {
+            return VerifyStep::Fail;
+        }
+        st.verify_retries += 1;
+        st.messages.push(json!({"role": "user", "content": output}));
+        VerifyStep::Retry
     }
 
     async fn run_loop(
@@ -2364,6 +2484,11 @@ impl Client {
             let calls = match end {
                 TurnEnd::Empty => {
                     let text = std::mem::take(&mut st.rec.carry);
+                    match self.verify_gate(st, turn, &text).await {
+                        VerifyStep::Retry => continue,
+                        VerifyStep::Fail => return Ok(self.end_run_limit(st, text, tx, "verify")),
+                        VerifyStep::Pass => {}
+                    }
                     if self.round_end(st, turn, true, text.clone()).await? {
                         continue;
                     }
@@ -2371,6 +2496,11 @@ impl Client {
                 }
                 TurnEnd::Final(text) => {
                     let text = std::mem::take(&mut st.rec.carry) + &text;
+                    match self.verify_gate(st, turn, &text).await {
+                        VerifyStep::Retry => continue,
+                        VerifyStep::Fail => return Ok(self.end_run_limit(st, text, tx, "verify")),
+                        VerifyStep::Pass => {}
+                    }
                     if self.round_end(st, turn, true, text.clone()).await? {
                         continue;
                     }
@@ -2502,6 +2632,7 @@ impl Client {
         if text.is_empty() {
             res.status = "incomplete".into();
             res.limit = "maxTurns".into();
+            res.resumable = true;
         }
         if tx.is_some() {
             send(
@@ -2551,6 +2682,17 @@ impl Client {
     }
 
     fn end_run(&self, st: &RunState, text: String, tx: Option<&Tx>) -> RunResult {
+        self.end_run_limit(st, text, tx, "")
+    }
+
+    /// `end_run` that stops `incomplete` with `limit` when it is non-empty (§8E).
+    fn end_run_limit(
+        &self,
+        st: &RunState,
+        text: String,
+        tx: Option<&Tx>,
+        limit: &str,
+    ) -> RunResult {
         if let Some(tx) = tx {
             let _ = tx.send(StreamEvent {
                 usage: Some(st.usage),
@@ -2565,7 +2707,12 @@ impl Client {
             total_tokens: st.usage.total_tokens,
             ..Default::default()
         });
-        let res = self.result(st, text);
+        let mut res = self.result(st, text);
+        if !limit.is_empty() {
+            res.status = "incomplete".into();
+            res.limit = limit.into();
+            res.resumable = true;
+        }
         send(
             tx,
             StreamEvent {
@@ -2608,11 +2755,13 @@ impl Client {
         tk: &Toolkit,
         history: Vec<Value>,
         cancel: CancellationToken,
+        conv_id: &str,
         tx: Option<&Tx>,
     ) -> (Result<RunResult, ClientError>, Option<Vec<Value>>) {
         let run_cancel = cancel.child_token();
         let start = Instant::now();
         let mut st = RunState {
+            conv_id: conv_id.to_owned(),
             last_model: self.opts().model.clone(),
             ..Default::default()
         };
@@ -2660,6 +2809,7 @@ impl Client {
                         let mut res = self.result(&st, String::new());
                         res.status = "incomplete".into();
                         res.limit = "timeout".into();
+                        res.resumable = true;
                         ClientError::RunTimeout {
                             timeout_ms,
                             partial: Box::new(res),
@@ -2711,7 +2861,7 @@ impl Client {
             }
         }
         let (this, tk) = (self.clone(), tk.clone());
-        on_worker(async move { this.drive(&prompt, &tk, history, cancel, None).await.0 }).await
+        on_worker(async move { this.drive(&prompt, &tk, history, cancel, "", None).await.0 }).await
     }
 
     /// Resume a run that halted with status `pending` (§10 durable path,
@@ -2766,9 +2916,10 @@ impl Client {
             .get(id)
             .map_err(ClientError::Store)?
             .unwrap_or_default();
-        let res = self
+        let mut res = self
             .run_with_answer(cancel, tk, history, pending, answer)
             .await?;
+        res.conversation_id = id.to_owned();
         self.inner
             .store
             .save(id, &res.messages)
@@ -2804,7 +2955,9 @@ impl Client {
             .get(id)
             .map_err(ClientError::Store)?
             .unwrap_or_default();
-        let (r, partial) = self.drive(&prompt, tk, history.clone(), cancel, None).await;
+        let (r, partial) = self
+            .drive(&prompt, tk, history.clone(), cancel, id, None)
+            .await;
         match r {
             Ok(res) => {
                 self.inner
@@ -2912,7 +3065,7 @@ impl Client {
         let (this, tk, id) = (self.clone(), tk.clone(), id.to_owned());
         tokio::spawn(async move {
             let (r, partial) = this
-                .drive(&prompt, &tk, history.clone(), cancel, Some(&tx))
+                .drive(&prompt, &tk, history.clone(), cancel, &id, Some(&tx))
                 .await;
             match r {
                 Ok(res) => {

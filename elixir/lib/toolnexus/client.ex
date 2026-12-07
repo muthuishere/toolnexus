@@ -79,9 +79,15 @@ defmodule Toolnexus.Client.RunResult do
             model: nil,
             status: "done",
             limit: nil,
-            pending: nil
+            pending: nil,
+            verify: nil,
+            conversation_id: "",
+            resumable: false
 
   @type t :: %__MODULE__{
+          verify: %{passed: boolean(), retries: non_neg_integer(), output: String.t()} | nil,
+          conversation_id: String.t(),
+          resumable: boolean(),
           text: String.t(),
           messages: [map()],
           tool_calls: [map()],
@@ -339,7 +345,9 @@ defmodule Toolnexus.Client do
             max_part_bytes: nil,
             registry: nil,
             deadline: nil,
-            retry_emit: nil
+            retry_emit: nil,
+            verify: nil,
+            max_verify_retries: 3
 
   @type t :: %__MODULE__{}
 
@@ -355,6 +363,12 @@ defmodule Toolnexus.Client do
     belong to (SPEC §4C). Never logged.
   - `:system_prompt` — prepended to the toolkit's skills prompt (joined with `"\\n\\n"`)
   - `:max_turns` (default 10)
+  - `:verify` - SPEC 8E verify-and-retry: `(%{text:, messages:, turn:} -> %{ok:, output:})`
+    run when the model finishes without tool calls. `ok: false` appends `output` as one user
+    message and continues (each a verify retry that still consumes a turn); retries
+    exhausted (`:max_verify_retries`, default 3) or no turn left => status "incomplete",
+    limit "verify". A raise counts as `ok: false`. `RunResult.verify` is
+    `%{passed, retries, output}`, present iff `:verify` is set. Absent => unchanged
   - `:stop_recovery` (default `false`) — SPEC §8 "Stop-reason recovery": a malformed tool call
     gets a corrective message (once), a truncated reply (`length`/`max_tokens`) a continue
     message (up to 3, text joined), an empty answer a nudge (once). Off ⇒ loop unchanged
@@ -843,7 +857,7 @@ defmodule Toolnexus.Client do
           history = store_get(client.store, id) || []
           result = run(client, prompt, toolkit, history: history)
           store_save(client.store, id, result.messages)
-          result
+          %{result | conversation_id: id}
         end)
     end
   end
@@ -1439,8 +1453,76 @@ defmodule Toolnexus.Client do
       usage: usage,
       model: client.model,
       status: status,
-      limit: if(status == "incomplete", do: Toolnexus.Status.Limit.max_turns())
+      limit: if(status == "incomplete", do: Toolnexus.Status.Limit.max_turns()),
+      resumable: status == "incomplete"
     }
+  end
+
+  # SPEC 8E verify gate. Called where the model finished WITHOUT tool calls and nothing
+  # else continues the loop. Returns {:retry, st} | {:finish, st, verify_info | nil}.
+  defp verify_gate(%{verify: nil}, st, _turn, _text), do: {:finish, st, nil}
+
+  defp verify_gate(client, st, turn, text) do
+    retries = Map.get(st, :verify_retries, 0)
+    {ok, output} = call_verify(client.verify, text, st.messages, turn)
+
+    cond do
+      ok ->
+        {:finish, st, %{passed: true, retries: retries, output: output}}
+
+      retries >= (client.max_verify_retries || 3) or turn + 1 >= client.max_turns ->
+        {:finish, st, %{passed: false, retries: retries, output: output}}
+
+      true ->
+        st = Map.put(st, :verify_retries, retries + 1)
+        {:retry, %{st | messages: st.messages ++ [%{"role" => "user", "content" => output}]}}
+    end
+  end
+
+  defp call_verify(f, text, messages, turn) when is_function(f, 1) do
+    case f.(%{text: text, messages: messages, turn: turn}) do
+      %{} = r ->
+        ok = Map.get(r, :ok, Map.get(r, "ok")) == true
+        {ok, to_string(Map.get(r, :output) || Map.get(r, "output") || "")}
+
+      {ok, output} ->
+        {ok == true, to_string(output || "")}
+
+      ok when is_boolean(ok) ->
+        {ok, ""}
+
+      _ ->
+        {false, ""}
+    end
+  rescue
+    e -> {false, Exception.message(e)}
+  catch
+    kind, reason -> {false, "verify " <> to_string(kind) <> ": " <> inspect(reason)}
+  end
+
+  defp call_verify(_f, _text, _messages, _turn),
+    do: raise(ArgumentError, "toolnexus: :verify must be a function of arity 1")
+
+  # Final result for a run that ended without tool calls, folding in the verify outcome.
+  defp end_verified(client, run_start, text, st, nil),
+    do: end_run(rc(client, st), run_start, text, st.messages, st.tool_calls, st.turns, st.usage)
+
+  defp end_verified(client, run_start, text, st, %{passed: passed} = v) do
+    status = if passed, do: "done", else: "incomplete"
+
+    r =
+      end_run(
+        rc(client, st),
+        run_start,
+        text,
+        st.messages,
+        st.tool_calls,
+        st.turns,
+        st.usage,
+        status
+      )
+
+    %{r | verify: v, limit: if(passed, do: r.limit, else: "verify")}
   end
 
   # §10: a run halted because a tool suspended and no wait_for was configured.
@@ -1529,6 +1611,13 @@ defmodule Toolnexus.Client do
   # provider reports it: anthropic EXCLUDES cache tokens (context = prompt + cache_read +
   # cache_write), openai INCLUDES the cached part (do not add cache_read_tokens again).
   defp per_call_cache(raw, style), do: usage_cache(add_usage(zero_usage(), raw, style))
+
+  # SPEC 8E: cacheRead / total input; total = prompt + cacheRead (+ cacheWrite) under
+  # anthropic (prompt excludes cache tokens), prompt under openai (includes cached).
+  defp cache_hit_share(style, prompt, cr, cw) do
+    total = if style == "anthropic", do: prompt + cr + cw, else: prompt
+    if cr > 0 and total > 0, do: min(cr / total, 1.0), else: 0.0
+  end
 
   defp usage_cache(u), do: {Map.get(u, :cache_read_tokens, 0), Map.get(u, :cache_write_tokens, 0)}
 
@@ -1793,7 +1882,8 @@ defmodule Toolnexus.Client do
             prompt_tokens: p,
             completion_tokens: c,
             cache_read_tokens: cr,
-            cache_write_tokens: cw
+            cache_write_tokens: cw,
+            cache_hit_share: cache_hit_share(client.style, p, cr, cw)
           })
 
           {data, served}
@@ -1811,7 +1901,8 @@ defmodule Toolnexus.Client do
           prompt_tokens: 0,
           completion_tokens: 0,
           cache_read_tokens: 0,
-          cache_write_tokens: 0
+          cache_write_tokens: 0,
+          cache_hit_share: 0.0
         })
 
         reraise e, __STACKTRACE__
@@ -2570,15 +2661,15 @@ defmodule Toolnexus.Client do
           loop_openai(client, toolkit, key, run_start, reset_carry(st), turn + 1)
 
         {false, st} ->
-          end_run(
-            rc(client, st),
-            run_start,
-            st.rec.carry <> (msg["content"] || ""),
-            st.messages,
-            st.tool_calls,
-            st.turns,
-            st.usage
-          )
+          text = st.rec.carry <> (msg["content"] || "")
+
+          case verify_gate(client, st, turn, text) do
+            {:retry, st} ->
+              loop_openai(client, toolkit, key, run_start, reset_carry(st), turn + 1)
+
+            {:finish, st, v} ->
+              end_verified(client, run_start, text, st, v)
+          end
       end
     else
       st = reset_carry(st)
@@ -2721,7 +2812,13 @@ defmodule Toolnexus.Client do
           loop_anthropic(client, toolkit, key, sys, run_start, reset_carry(st), turn + 1)
 
         {false, st} ->
-          end_run(rc(client, st), run_start, text, st.messages, st.tool_calls, st.turns, st.usage)
+          case verify_gate(client, st, turn, text) do
+            {:retry, st} ->
+              loop_anthropic(client, toolkit, key, sys, run_start, reset_carry(st), turn + 1)
+
+            {:finish, st, v} ->
+              end_verified(client, run_start, text, st, v)
+          end
       end
     else
       st = reset_carry(st)
@@ -2780,7 +2877,7 @@ defmodule Toolnexus.Client do
           TurnGuard.complete()
         end
 
-        emit.(ev)
+        emit.(if id, do: %{ev | result: %{result | conversation_id: id}}, else: ev)
 
       ev ->
         emit.(ev)
@@ -2882,7 +2979,8 @@ defmodule Toolnexus.Client do
             prompt_tokens: 0,
             completion_tokens: 0,
             cache_read_tokens: 0,
-            cache_write_tokens: 0
+            cache_write_tokens: 0,
+            cache_hit_share: 0.0
           })
 
           emit_run_error(rc(client, st), run_start, st.tool_calls, st.turns, st.usage, e)
@@ -2899,7 +2997,14 @@ defmodule Toolnexus.Client do
       prompt_tokens: usage.prompt_tokens - before_p,
       completion_tokens: usage.completion_tokens - before_c,
       cache_read_tokens: elem(usage_cache(usage), 0) - before_cr,
-      cache_write_tokens: elem(usage_cache(usage), 1) - before_cw
+      cache_write_tokens: elem(usage_cache(usage), 1) - before_cw,
+      cache_hit_share:
+        cache_hit_share(
+          client.style,
+          usage.prompt_tokens - before_p,
+          elem(usage_cache(usage), 0) - before_cr,
+          elem(usage_cache(usage), 1) - before_cw
+        )
     })
 
     after_llm(client, %{streamed: true, usage: usage}, turn, tmodel)
@@ -2926,21 +3031,16 @@ defmodule Toolnexus.Client do
           stream_loop_openai(client, toolkit, key, run_start, reset_carry(st), turn + 1, emit)
 
         {false, st} ->
-          emit.(%{type: "usage", usage: st.usage})
+          text = st.rec.carry <> content
 
-          emit.(%{
-            type: "done",
-            result:
-              end_run(
-                rc(client, st),
-                run_start,
-                st.rec.carry <> content,
-                st.messages,
-                st.tool_calls,
-                st.turns,
-                st.usage
-              )
-          })
+          case verify_gate(client, st, turn, text) do
+            {:retry, st} ->
+              stream_loop_openai(client, toolkit, key, run_start, reset_carry(st), turn + 1, emit)
+
+            {:finish, st, v} ->
+              emit.(%{type: "usage", usage: st.usage})
+              emit.(%{type: "done", result: end_verified(client, run_start, text, st, v)})
+          end
       end
     else
       st = reset_carry(st)
@@ -3197,7 +3297,8 @@ defmodule Toolnexus.Client do
             prompt_tokens: 0,
             completion_tokens: 0,
             cache_read_tokens: 0,
-            cache_write_tokens: 0
+            cache_write_tokens: 0,
+            cache_hit_share: 0.0
           })
 
           emit_run_error(rc(client, st), run_start, st.tool_calls, st.turns, st.usage, e)
@@ -3214,7 +3315,14 @@ defmodule Toolnexus.Client do
       prompt_tokens: usage.prompt_tokens - before_p,
       completion_tokens: usage.completion_tokens - before_c,
       cache_read_tokens: elem(usage_cache(usage), 0) - before_cr,
-      cache_write_tokens: elem(usage_cache(usage), 1) - before_cw
+      cache_write_tokens: elem(usage_cache(usage), 1) - before_cw,
+      cache_hit_share:
+        cache_hit_share(
+          client.style,
+          usage.prompt_tokens - before_p,
+          elem(usage_cache(usage), 0) - before_cr,
+          elem(usage_cache(usage), 1) - before_cw
+        )
     })
 
     after_llm(client, %{streamed: true, usage: usage}, turn, tmodel)
@@ -3272,21 +3380,23 @@ defmodule Toolnexus.Client do
           )
 
         {false, st} ->
-          emit.(%{type: "usage", usage: st.usage})
-
-          emit.(%{
-            type: "done",
-            result:
-              end_run(
-                rc(client, st),
+          case verify_gate(client, st, turn, text) do
+            {:retry, st} ->
+              stream_loop_anthropic(
+                client,
+                toolkit,
+                key,
+                sys,
                 run_start,
-                text,
-                st.messages,
-                st.tool_calls,
-                st.turns,
-                st.usage
+                reset_carry(st),
+                turn + 1,
+                emit
               )
-          })
+
+            {:finish, st, v} ->
+              emit.(%{type: "usage", usage: st.usage})
+              emit.(%{type: "done", result: end_verified(client, run_start, text, st, v)})
+          end
       end
     else
       st = reset_carry(st)
