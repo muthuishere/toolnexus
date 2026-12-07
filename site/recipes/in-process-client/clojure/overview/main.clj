@@ -1,4 +1,4 @@
-;; deps.edn: {:deps {net.clojars.muthuishere/toolnexus {:mvn/version "0.30.0"}}}
+;; deps.edn: {:deps {net.clojars.muthuishere/toolnexus {:mvn/version "0.31.0"}}}
 ;; run:      clojure -M main.clj
 (ns main
   (:require [toolnexus.client :as client]
