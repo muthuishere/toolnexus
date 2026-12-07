@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/Toolnexus/Toolnexus.csproj" />
+    <ProjectReference Include="../../src/Toolnexus.Harness/Toolnexus.Harness.csproj" />
   </ItemGroup>
 
 </Project>

@@ -1,0 +1,163 @@
+---
+title: "Codemode"
+description: "The model sees one REPL tool. Your whole toolkit becomes tools.name(args) inside a Node script. Opt-in, trusted mode, all eight languages."
+---
+
+import { Tabs, TabItem, Aside } from '@astrojs/starlight/components';
+
+Codemode collapses the tool list into a programming surface. The model writes a script, calls
+several tools with `Promise.all`, filters the results in code, and logs only what it needs. It is
+**trusted mode**: read the [chooser](/toolnexus/harness-styles/) first.
+
+## Enable
+
+<Tabs syncKey="lang">
+<TabItem label="JavaScript">
+```js
+import { createToolkit } from "toolnexus"
+import { CodeModeClient } from "toolnexus/harness/codemode"
+
+const tools = await createToolkit({ mcpConfig: "./mcp.json", skillsDir: "./skills" })
+const agent = await CodeModeClient.create({
+  client: { baseUrl: "https://openrouter.ai/api/v1", style: "openai",
+            model: "anthropic/claude-sonnet-4.5", apiKeyEnv: "OPENROUTER_API_KEY" },
+  tools,                      // exposed to the model only as tools.<name>(args) inside REPL
+  scriptTimeoutMs: 120_000,   // default
+  acknowledgeTrusted: true,
+})
+const res = await agent.run("summarise every open ticket, in parallel")
+```
+</TabItem>
+<TabItem label="Python">
+```python
+from toolnexus import create_toolkit
+from toolnexus.harness.codemode import create_code_mode_client
+
+tools = await create_toolkit(mcp_config="./mcp.json", skills_dir="./skills")
+agent = await create_code_mode_client(
+    tools=tools,                 # exposed to the model only as tools.<name>(args) inside REPL
+    script_timeout=120.0,        # seconds, default
+    acknowledge_trusted=True,
+    base_url="https://openrouter.ai/api/v1", style="openai",
+    model="anthropic/claude-sonnet-4.5", api_key_env="OPENROUTER_API_KEY",
+)
+res = await agent.run("summarise every open ticket, in parallel")
+```
+</TabItem>
+<TabItem label="Go">
+```go
+import (
+	toolnexus "github.com/muthuishere/toolnexus/golang"
+	"github.com/muthuishere/toolnexus/golang/harness/codemode"
+)
+
+tk, _ := toolnexus.CreateToolkit(ctx, toolnexus.Options{McpConfig: "./mcp.json", SkillsDir: []string{"./skills"}})
+agent, err := codemode.NewClient(codemode.Options{
+	Client: toolnexus.ClientOptions{
+		BaseURL: "https://openrouter.ai/api/v1", Style: toolnexus.StyleOpenAI,
+		Model: "anthropic/claude-sonnet-4.5", APIKeyEnv: "OPENROUTER_API_KEY",
+	},
+	Tools:              tk,               // exposed to the model only as tools.<name>(args) inside REPL
+	ScriptTimeout:      120 * time.Second, // default
+	AcknowledgeTrusted: true,
+})
+res, err := agent.Run(ctx, "summarise every open ticket, in parallel")
+```
+</TabItem>
+<TabItem label="Java">
+```java
+import io.github.muthuishere.toolnexus.harness.codemode.CodeModeClient;
+
+CodeModeClient agent = CodeModeClient.create(new CodeModeClient.Options()
+    .client(llm)                                 // LlmClient.Options as on the Freehand page
+    .tools(tk)                                   // exposed to the model only as tools.<name>(args) inside REPL
+    .scriptTimeout(Duration.ofSeconds(120))      // default
+    .acknowledgeTrusted(true));
+var res = agent.run("summarise every open ticket, in parallel");
+```
+</TabItem>
+<TabItem label="C#">
+```csharp
+using Toolnexus.Harness;
+
+var agent = await CodeModeClient.CreateAsync(new CodeModeClient.Options
+{
+    Client = llmOptions,                 // LlmClient.Options as on the Freehand page
+    Tools = toolkit,                     // exposed to the model only as tools.<name>(args) inside REPL
+    ScriptTimeout = TimeSpan.FromSeconds(120), // default
+    AcknowledgeTrusted = true,
+});
+var res = await agent.RunAsync("summarise every open ticket, in parallel");
+```
+</TabItem>
+<TabItem label="Elixir">
+```elixir
+{:ok, agent} =
+  Toolnexus.CodeMode.create(
+    tools: toolkit,                 # exposed to the model only as tools.<name>(args) inside REPL
+    client: [base_url: "https://openrouter.ai/api/v1", style: "openai",
+             model: "anthropic/claude-sonnet-4.5", api_key_env: "OPENROUTER_API_KEY"],
+    acknowledge_trusted: true
+  )
+
+res = Toolnexus.CodeMode.run(agent, "summarise every open ticket, in parallel")
+```
+</TabItem>
+<TabItem label="Clojure">
+```clojure
+(require '[toolnexus.harness.codemode :as codemode])
+
+(def agent
+  (codemode/create-client
+   {:client {:base-url "https://openrouter.ai/api/v1" :style "openai"
+             :model "anthropic/claude-sonnet-4.5" :api-key-env "OPENROUTER_API_KEY"}
+    :tools tk                      ; exposed to the model only as tools.<name>(args) inside REPL
+    :script-timeout-ms 120000      ; default
+    :acknowledge-trusted true}))
+
+(codemode/run agent "summarise every open ticket, in parallel")
+```
+</TabItem>
+<TabItem label="Rust">
+```rust
+use std::sync::Arc;
+use toolnexus::harness::{CodeModeClient, CodeModeOptions};
+
+let mut o = CodeModeOptions::new(Arc::new(toolkit)); // exposed only as tools.<name>(args) inside REPL
+o.client = client_options;                           // ClientOptions as on the Freehand page
+o.acknowledge_trusted = true;
+let agent = CodeModeClient::new(o).await?;
+let res = agent.run("summarise every open ticket, in parallel").await?;
+```
+</TabItem>
+</Tabs>
+
+## What the model gets
+
+- Exactly two tools: `REPL` (`code`, optional `detach`) and `Poll`.
+- Inside a script, every tool of the wrapped toolkit is `tools.<name>(args)` and returns a string.
+  `log(...)` prints. Only what the script logs comes back to the model.
+- `detach: true` returns `script <n> detached; call Poll`. `Poll` waits for all detached scripts and
+  returns `script <n>: <output>` lines, or `(no pending events)`.
+- A throwing script returns `error: <message>`. A script that outlives `scriptTimeout`
+  (default 120 s) is killed and the model gets `error: script timed out`.
+
+## What is switched off
+
+Calls made **inside** a script do not pass `beforeTool`, `afterTool` or permission gating. The outer
+`REPL` call is an ordinary tool call, so a host can still gate that one. Your `systemPrompt` on the
+wrapped client options is replaced by this style. Tool tiers are unnecessary: the model never sees
+the individual schemas.
+
+## Limits
+
+- Needs a JavaScript runtime (`node` by default, configurable). A missing runtime is a
+  construction error, not a runtime surprise. The runtime is Node in every language, not the host
+  language.
+- The tool bridge is line-based over the child's stdin and stdout, so a tool result is a string:
+  structured outputs are the tool's own text.
+- No child process outlives its run.
+- Quality tracks the model's JavaScript. Measure before you trust it on a weaker model.
+
+Runnable examples are the same files as on the [Freehand](/toolnexus/harness-styles/freehand/) page
+(each covers both styles) and use a mock model with one native `add` tool.

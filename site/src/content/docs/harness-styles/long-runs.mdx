@@ -1,0 +1,287 @@
+---
+title: "Long runs"
+description: "Cache tokens, verify-and-retry, resume by id and the cache-hit share: what a long autonomous run needs, in all eight languages. Works with every client style."
+---
+
+import { Tabs, TabItem, Aside } from '@astrojs/starlight/components';
+
+<Aside type="tip" title="Why you need this">
+A run that takes forty turns will hit a limit, an unverified answer, or a bill. Cache tokens tell
+you whether the prefix is actually being reused. Verify-and-retry makes "done" mean your check
+passed. Resume lets a limit stop be a pause. All four are opt-in and additive: absent options leave
+every existing byte unchanged. Contract: SPEC section 8E (and the cache metrics in 8D).
+</Aside>
+
+## Cache tokens
+
+The `llm` metric event carries `cacheReadTokens` and `cacheWriteTokens` (0 when the provider
+reports none). `promptTokens` stays exactly as the provider reports it, which differs:
+
+| Provider style | `promptTokens` | Real context size |
+|---|---|---|
+| Anthropic | **excludes** cached tokens | `promptTokens + cacheReadTokens + cacheWriteTokens` |
+| OpenAI | **includes** the cached part | `promptTokens` |
+| Gemini | no cache series today (explicit `cachedContent` is not built) | `promptTokens` |
+
+The Prometheus counter `toolnexus_llm_tokens_total` gains `type="cache_read"` and
+`type="cache_write"` series only when the value is above zero, so output with no cache data is
+unchanged. Turn the cache on with [Prompt cache and tool tiers](/toolnexus/cookbook/prompt-cache-and-tool-tiers/).
+
+## Cache-hit share
+
+Each `llm` event also carries `cacheHitShare`, a float from 0 to 1 (0 when there is no cache data):
+
+- Anthropic: `cacheRead / (promptTokens + cacheRead + cacheWrite)`
+- OpenAI: `cacheRead / promptTokens`
+
+Prometheus is unchanged: derive the share from the `cache_read` and total-input counters.
+
+<Tabs syncKey="lang">
+<TabItem label="JavaScript">
+```js
+createClient({ /* ... */ onMetric: (ev) => {
+  if (ev.event === "llm") console.log(ev.cacheReadTokens, ev.cacheWriteTokens, ev.cacheHitShare)
+}})
+```
+</TabItem>
+<TabItem label="Python">
+```python
+create_client(..., on_metric=lambda ev: ev["event"] == "llm" and print(
+    ev["cache_read_tokens"], ev["cache_write_tokens"], ev["cache_hit_share"]))
+```
+</TabItem>
+<TabItem label="Go">
+```go
+toolnexus.ClientOptions{OnMetric: func(ev toolnexus.MetricEvent) {
+	if ev.Event == "llm" { fmt.Println(ev.CacheReadTokens, ev.CacheWriteTokens, ev.CacheHitShare) }
+}}
+```
+</TabItem>
+</Tabs>
+
+The other five ports expose the same three fields on their `llm` metric event in their own casing
+(`cache_hit_share` in Elixir, Rust and the Clojure event map; `CacheHitShare` in C#; a
+`cacheHitShare` record component in Java). See each port's API page.
+
+## Verify and retry
+
+`verify` is a function you supply: it receives `{text, messages, turn}` and returns
+`{ok, output}`. It runs when the model finishes **without** tool calls. On `ok: false` the loop
+appends `output` as one plain user message and continues. A throw counts as `ok: false` with the
+error text as the output.
+
+- `maxVerifyRetries` defaults to 3. Each retry still consumes a turn, but is counted apart from the turn cap.
+- `ok: true` gives the normal `done`.
+- Retries exhausted, or no turn left, gives `status: "incomplete"` with `limit: "verify"`. It is never a silent `done`.
+- `RunResult.verify` is `{passed, retries, output}` and is present only when `verify` is configured.
+- It works on the last allowed turn, which the older `afterRound` workaround did not.
+
+<Tabs syncKey="lang">
+<TabItem label="JavaScript">
+```js
+const agent = createClient({
+  baseUrl: "https://openrouter.ai/api/v1", style: "openai", model: "anthropic/claude-sonnet-4.5",
+  apiKeyEnv: "OPENROUTER_API_KEY",
+  maxTurns: 40,
+  maxVerifyRetries: 3,                       // default
+  verify: async ({ text, messages, turn }) => {
+    const r = await sh("npm test")           // your own check
+    return { ok: r.code === 0, output: r.out.slice(-2000) }
+  },
+})
+const res = await agent.ask("fix the failing tests", { toolkit: tk, id: "job-42" })
+console.log(res.verify, res.status, res.limit)   // { passed, retries, output }
+```
+</TabItem>
+<TabItem label="Python">
+```python
+agent = create_client(
+    base_url="https://openrouter.ai/api/v1", style="openai", model="anthropic/claude-sonnet-4.5",
+    api_key_env="OPENROUTER_API_KEY", max_turns=40, max_verify_retries=3,
+    verify=lambda ev: run_tests(),           # may be async; returns {"ok": bool, "output": str}
+)
+res = await agent.ask("fix the failing tests", tk, id="job-42")
+print(res.verify, res.status)                # {"passed", "retries", "output"}
+```
+</TabItem>
+<TabItem label="Go">
+```go
+agent := toolnexus.CreateClient(toolnexus.ClientOptions{
+	BaseURL: "https://openrouter.ai/api/v1", Style: toolnexus.StyleOpenAI,
+	Model: "anthropic/claude-sonnet-4.5", APIKeyEnv: "OPENROUTER_API_KEY",
+	MaxTurns: 40, MaxVerifyRetries: 3, // 0 means 3
+	Verify: func(ctx context.Context, ev toolnexus.VerifyEvent) (toolnexus.VerifyOutcome, error) {
+		out, err := exec.CommandContext(ctx, "go", "test", "./...").CombinedOutput()
+		return toolnexus.VerifyOutcome{OK: err == nil, Output: tail(string(out), 2000)}, nil
+	},
+})
+res, _ := agent.Ask(ctx, "fix the failing tests", tk, "job-42")
+fmt.Println(res.Verify, res.Status, res.Limit)
+```
+</TabItem>
+<TabItem label="Java">
+```java
+LlmClient agent = LlmClient.create(new LlmClient.Options() {{
+    baseUrl = "https://openrouter.ai/api/v1"; style = "openai";
+    model = "anthropic/claude-sonnet-4.5"; apiKeyEnv = "OPENROUTER_API_KEY";
+    maxVerifyRetries = 3;
+    verify = in -> { var r = runTests(); return new LlmClient.VerifyResult(r.ok(), r.tail()); };
+}});
+var res = agent.ask("fix the failing tests", tk, "job-42");
+System.out.println(res.verify + " " + res.status);
+```
+</TabItem>
+<TabItem label="C#">
+```csharp
+var agent = LlmClient.Create(new LlmClient.Options {
+    BaseUrl = "https://openrouter.ai/api/v1", Style = "openai",
+    Model = "anthropic/claude-sonnet-4.5", ApiKeyEnv = "OPENROUTER_API_KEY",
+    MaxVerifyRetries = 3,
+    Verify = async ev => { var r = await RunTestsAsync(); return new LlmClient.VerifyResult(r.Ok, r.Tail); },
+});
+var res = await agent.AskAsync("fix the failing tests", tk, "job-42");
+Console.WriteLine($"{res.Verify} {res.Status}");
+```
+</TabItem>
+<TabItem label="Elixir">
+```elixir
+client = Toolnexus.Client.create(
+  base_url: "https://openrouter.ai/api/v1", style: "openai",
+  model: "anthropic/claude-sonnet-4.5", api_key_env: "OPENROUTER_API_KEY",
+  max_verify_retries: 3,
+  verify: fn %{text: _text, messages: _msgs, turn: _turn} ->
+    {out, code} = System.cmd("mix", ["test"], stderr_to_stdout: true)
+    %{ok: code == 0, output: String.slice(out, -2000, 2000)}
+  end
+)
+res = Toolnexus.Client.ask(client, "fix the failing tests", tk, "job-42")
+IO.inspect({res.verify, res.status})
+```
+</TabItem>
+<TabItem label="Clojure">
+```clojure
+(def agent
+  (client/create-client
+   {:base-url "https://openrouter.ai/api/v1" :style "openai"
+    :model "anthropic/claude-sonnet-4.5" :api-key-env "OPENROUTER_API_KEY"
+    :max-verify-retries 3
+    :verify (fn [{:keys [text messages turn]}]
+              (let [{:keys [exit out]} (sh "clojure" "-M:test")]
+                {:ok (zero? exit) :output (subs out (max 0 (- (count out) 2000)))}))}))
+(let [res (client/ask agent "fix the failing tests" {:toolkit tk :id "job-42"})]
+  (prn (:verify res) (:status res)))
+```
+</TabItem>
+<TabItem label="Rust">
+```rust
+let agent = create_client(ClientOptions {
+    base_url: "https://openrouter.ai/api/v1".into(), style: Style::OpenAI,
+    model: "anthropic/claude-sonnet-4.5".into(), api_key_env: "OPENROUTER_API_KEY".into(),
+    max_verify_retries: 3, // 0 means 3
+    verify: Some(Arc::new(|ev: VerifyEvent| Box::pin(async move {
+        let (ok, out) = run_tests().await;
+        Ok(VerifyVerdict { ok, output: out })
+    }))),
+    ..Default::default()
+});
+let res = agent.ask("fix the failing tests", &tk, "job-42").await?;
+println!("{:?} {}", res.verify, res.status);
+```
+</TabItem>
+</Tabs>
+
+## Resume by id
+
+`RunResult` carries `conversationId` (the id passed to `ask`; empty for a `run` without one) and
+`resumable` (true exactly when the status is `incomplete`). A run that stops incomplete (turn cap,
+verify, budget) has persisted its history, so calling `ask` again with the same id continues from
+it. Stored history is turn-atomic: an assistant message with tool calls is stored only with all its
+tool results, and a cancelled or failing turn stores nothing of that turn.
+
+<Tabs syncKey="lang">
+<TabItem label="JavaScript">
+```js
+let res = await agent.ask("migrate the schema", { toolkit: tk, id: "job-42" })
+while (res.resumable) {                       // status "incomplete": maxTurns, verify or budget
+  res = await agent.ask("continue", { toolkit: tk, id: res.conversationId })
+}
+```
+</TabItem>
+<TabItem label="Python">
+```python
+res = await agent.ask("migrate the schema", tk, id="job-42")
+while res.resumable:                          # status "incomplete": max_turns, verify or budget
+    res = await agent.ask("continue", tk, id=res.conversation_id)
+```
+</TabItem>
+<TabItem label="Go">
+```go
+res, _ := agent.Ask(ctx, "migrate the schema", tk, "job-42")
+for res.Resumable { // Status "incomplete": MaxTurns, verify or budget
+	res, _ = agent.Ask(ctx, "continue", tk, res.ConversationID)
+}
+```
+</TabItem>
+<TabItem label="Java">
+```java
+var res = agent.ask("migrate the schema", tk, "job-42");
+while (res.resumable) {                       // status "incomplete": maxTurns, verify or budget
+    res = agent.ask("continue", tk, res.conversationId);
+}
+```
+</TabItem>
+<TabItem label="C#">
+```csharp
+var res = await agent.AskAsync("migrate the schema", tk, "job-42");
+while (res.Resumable)                         // status "incomplete": MaxTurns, verify or budget
+    res = await agent.AskAsync("continue", tk, res.ConversationId);
+```
+</TabItem>
+<TabItem label="Elixir">
+```elixir
+res = Toolnexus.Client.ask(client, "migrate the schema", tk, "job-42")
+res = if res.resumable,                       # status :incomplete: max_turns, verify or budget
+  do: Toolnexus.Client.ask(client, "continue", tk, res.conversation_id),
+  else: res
+```
+</TabItem>
+<TabItem label="Clojure">
+```clojure
+(loop [res (client/ask agent "migrate the schema" {:toolkit tk :id "job-42"})]
+  (if (:resumable res)                        ; status "incomplete": max-turns, verify or budget
+    (recur (client/ask agent "continue" {:toolkit tk :id (:conversation-id res)}))
+    res))
+```
+</TabItem>
+<TabItem label="Rust">
+```rust
+let mut res = agent.ask("migrate the schema", &tk, "job-42").await?;
+while res.resumable {                         // status "incomplete": max_turns, verify or budget
+    res = agent.ask("continue", &tk, &res.conversation_id).await?;
+}
+```
+</TabItem>
+</Tabs>
+
+The default store is in memory (process lifetime). For a resume that survives a restart, pass a
+conversation store; see [Multi-turn memory](/toolnexus/cookbook/memory/).
+
+## Compaction and the prompt cache
+
+Compaction and the cache pull in opposite directions. Compaction shrinks context by rewriting old
+turns; the provider cache rewards a prefix that never changes. Toolnexus keeps them compatible:
+compaction **never touches the system prompt or the tools prefix**, both stay byte-identical, and it
+compacts only whole older turns at a stable boundary. A compaction therefore costs one cache miss on
+the compacted region, then the new, shorter prefix caches again.
+
+- Default client: compaction is automatic. Watch `cacheHitShare` dip at a compaction and recover.
+- Freehand: there is no compaction. The model prunes through `history`, and the same rule holds
+  (prefix intact, last two messages intact). Pruning too often keeps the cache cold; never pruning
+  keeps it warm and expensive.
+- Tool tiers keep the tools array frozen, which protects the front of the prefix. Registering a tool
+  mid-session without tiers breaks it.
+
+## What is not done
+
+- Gemini explicit `cachedContent` is not built, so there is no Gemini cache series.
+- A resumed run needs a store that outlives the process if the process itself may die.
