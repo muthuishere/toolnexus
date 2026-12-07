@@ -8,6 +8,10 @@ GitHub Releases `vX.Y.Z` via `release.yml` (see `PUBLISHING.md`).
 
 ## Unreleased
 
+**New, opt-in: `freehand` and `codemode` client styles (issues #262, #263), and cache tokens on metrics (issue #261, item 1).**
+`FreehandClient` gives the model one `bash` tool and a `history` tool it uses to prune its own stale tool output, with a short prompt and no auto-compaction: a request in the e2e fell from 18.5 KB to 1.15 KB after the prune. `CodeModeClient` gives the model only `REPL` and `Poll`; every toolkit tool (MCP, skills, builtins) becomes `tools.<name>(args)` inside a Node script with parallel fan-out and background (`detach`) scripts. Both are separate packages in all eight ports, off unless imported, and print a one-time trusted-mode warning because they deliberately skip per-call hooks and compaction (`acknowledgeTrusted` silences it). The "llm" metric event now carries `cacheReadTokens`/`cacheWriteTokens`, and Prometheus adds `type="cache_read"|"cache_write"` series when non-zero, so cost built from `OnMetric` stops overstating spend on cache hits. `promptTokens` is unchanged: anthropic excludes cache tokens, openai includes them. SPEC §8D; OpenSpec `cache-aware-long-runs`.
+Not done: #261 items 2-5 stay open (verify-retry as a first-class option, resume marker/id on the result, cache-aware compaction and per-turn cache-hit share, documented preset). Verify-retry and resume already work through `afterRound` and `ConversationStore` (spikes/harness-styles); `afterRound` does not fire on the last allowed turn. clojure has no Prometheus registry, so only its event carries the cache fields. Tracked in `openspec/changes/cache-aware-long-runs`.
+
 **Fix: an Anthropic session no longer wedges after a tool call (issue #235).** Anthropic routinely
 sends an empty text block just before a `tool_use`. The `anthropic` loop stored it in the assistant
 message as `{"type":"text","text":""}`, so the next request, and every request after it in that
