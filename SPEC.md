@@ -4446,6 +4446,22 @@ Two **separate, opt-in clients** built only on the public API of every port. Cor
 ### Cache-token metrics (issue #261, item 1)
 The "llm" MetricEvent carries `cacheReadTokens` / `cacheWriteTokens` (default 0). `promptTokens` stays as the provider reports it: **anthropic excludes** cache tokens (context = prompt + cacheRead + cacheWrite), **openai includes** the cached part. `toolnexus_llm_tokens_total` gains `type="cache_read"` / `type="cache_write"` series ONLY when the value is > 0, so output with no cache data is unchanged.
 
+## 8E. Long autonomous runs - verify, resume, cache share (issue #261, items 2-5)
+
+All opt-in or additive; absent options leave every existing byte unchanged.
+
+### Verify-and-retry
+`ClientOptions.verify` (idiomatic casing) is a caller function `verify({text, messages, turn}) -> {ok, output}` (it may be async/throw; a throw counts as `ok:false` with the error text as output). It runs when the model finishes WITHOUT tool calls. On `ok:false` the loop appends `output` as one plain user message and continues, counting each as a verify retry (separate from the turn cap but a retry still consumes a turn). `maxVerifyRetries` default 3. Outcomes: `ok:true` -> normal `done`; retries exhausted OR no turn remains -> `status:"incomplete"`, `limit:"verify"` (never a silent done). `RunResult.verify = {passed, retries, output}` is present iff `verify` was configured. This replaces the afterRound workaround and works on the last allowed turn.
+
+### Resume after a limit stop
+`RunResult` gains `conversationId` (the id used by ask/askStream; empty/absent for run() without an id) and `resumable` (true iff status is "incomplete"). A run that stops "incomplete" (maxTurns, verify, budget) MUST have persisted its history; calling ask again with the same id continues from it. Stored history is turn-atomic: an assistant message with tool calls is stored only together with ALL its tool results; a cancelled or failing turn stores nothing of that turn.
+
+### Cache-hit share
+The "llm" MetricEvent gains `cacheHitShare` (float 0..1, 0 when no cache data) = cacheRead / total input where total input = promptTokens + cacheRead (+ cacheWrite) for anthropic and = promptTokens for openai (which already includes cached). Compaction MUST keep the system prompt and tools prefix byte-identical and compact only whole older turns (stable boundary); a test pins this. Prometheus is unchanged (derive the share from the counters).
+
+### Minimal preset
+There is no separate preset: the `freehand` client (§8D) is the documented minimal harness (short prompt, bash only, no forced compaction). Weaker/local models keep the default client.
+
 ## 9. Go CLI (`toolnexus`)
 
 A single binary that wraps the library into a continuous interactive agent loop —
