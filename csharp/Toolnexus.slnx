@@ -4,6 +4,7 @@
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/Toolnexus/Toolnexus.csproj" />
+    <Project Path="src/Toolnexus.Harness/Toolnexus.Harness.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/FakeAcpServer/FakeAcpServer.csproj" />

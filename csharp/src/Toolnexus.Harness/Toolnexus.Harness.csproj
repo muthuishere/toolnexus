@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- OPT-IN client styles (FreehandClient, CodeModeClient). A separate assembly built only on the
+       public Toolnexus API: core is untouched, and a consumer who never references this pulls in nothing. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>Toolnexus.Harness</RootNamespace>
+    <AssemblyName>Toolnexus.Harness</AssemblyName>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Toolnexus.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Toolnexus/Toolnexus.csproj" />
+  </ItemGroup>
+
+</Project>

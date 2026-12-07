@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/Toolnexus/Toolnexus.csproj" />
+    <ProjectReference Include="../../src/Toolnexus.Harness/Toolnexus.Harness.csproj" />
     <!-- Test-only helper (AcpClientTests): a scripted ACP server spawned as a real child
          process over real OS pipes. Referencing it (rather than just adding it to the .slnx)
          guarantees it is built before the tests that spawn it, and copies FakeAcpServer.dll +
