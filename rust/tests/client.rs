@@ -1386,3 +1386,112 @@ fn tool_source_wire_name() {
     };
     assert_eq!(serde_json::to_value(t.source).unwrap(), "http");
 }
+
+// -- per-call cache tokens on the llm metric event (#261) -------------------------
+
+async fn llm_events(style: Style, usage: Value) -> (Vec<MetricEvent>, String, i64) {
+    let u = usage.clone();
+    let srv = serve(move |_r: Req| {
+        let u = u.clone();
+        async move {
+            if style == Style::Anthropic {
+                Resp::json(json!({"content": [{"type": "text", "text": "ok"}], "usage": u}))
+            } else {
+                Resp::json(json!({"choices": [{"message": {"content": "ok"}}], "usage": u}))
+            }
+        }
+    })
+    .await;
+    let tk = tk_with(vec![add_tool()]).await;
+    let events = Arc::new(Mutex::new(Vec::<MetricEvent>::new()));
+    let e2 = events.clone();
+    let c = create_client(ClientOptions {
+        style,
+        model: "m".into(),
+        on_metric: Some(Arc::new(move |e: &MetricEvent| {
+            e2.lock().unwrap().push(e.clone())
+        })),
+        ..opts(&srv.url)
+    });
+    let res = c.run("hi", &tk).await.unwrap();
+    let llm = events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|e| e.event == "llm")
+        .cloned()
+        .collect();
+    (llm, c.metrics(), res.usage.cache_read_tokens)
+}
+
+#[tokio::test]
+async fn llm_event_carries_anthropic_cache_tokens() {
+    let (llm, prom, run_cr) = llm_events(
+        Style::Anthropic,
+        json!({"input_tokens": 3, "output_tokens": 1, "cache_read_input_tokens": 7, "cache_creation_input_tokens": 2}),
+    )
+    .await;
+    assert_eq!(llm.len(), 1);
+    // anthropic prompt_tokens EXCLUDES cache tokens: stays as reported
+    assert_eq!(
+        (
+            llm[0].prompt_tokens,
+            llm[0].cache_read_tokens,
+            llm[0].cache_write_tokens
+        ),
+        (3, 7, 2)
+    );
+    assert_eq!(run_cr, 7);
+    assert!(
+        prom.contains("toolnexus_llm_tokens_total{type=\"cache_read\"} 7\n"),
+        "{prom}"
+    );
+    assert!(
+        prom.contains("toolnexus_llm_tokens_total{type=\"cache_write\"} 2\n"),
+        "{prom}"
+    );
+}
+
+#[tokio::test]
+async fn llm_event_carries_openai_cached_tokens() {
+    let (llm, prom, _) = llm_events(
+        Style::OpenAI,
+        json!({"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12, "prompt_tokens_details": {"cached_tokens": 6}}),
+    )
+    .await;
+    // openai prompt_tokens INCLUDES the cached part: stays as reported
+    assert_eq!(
+        (
+            llm[0].prompt_tokens,
+            llm[0].cache_read_tokens,
+            llm[0].cache_write_tokens
+        ),
+        (10, 6, 0)
+    );
+    assert!(
+        prom.contains("toolnexus_llm_tokens_total{type=\"cache_read\"} 6\n"),
+        "{prom}"
+    );
+    assert!(!prom.contains("cache_write"), "{prom}");
+}
+
+#[tokio::test]
+async fn llm_event_without_cache_data_is_unchanged() {
+    for (style, usage) in [
+        (
+            Style::Anthropic,
+            json!({"input_tokens": 3, "output_tokens": 1}),
+        ),
+        (
+            Style::OpenAI,
+            json!({"prompt_tokens": 3, "completion_tokens": 1, "total_tokens": 4}),
+        ),
+    ] {
+        let (llm, prom, _) = llm_events(style, usage).await;
+        assert_eq!(
+            (llm[0].cache_read_tokens, llm[0].cache_write_tokens),
+            (0, 0)
+        );
+        assert!(!prom.contains("cache_"), "{style:?}: {prom}");
+    }
+}

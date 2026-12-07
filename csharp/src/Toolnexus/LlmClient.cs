@@ -181,12 +181,12 @@ public sealed partial class LlmClient
     private static long NowMs() => Stopwatch.GetTimestamp() * 1000L / Stopwatch.Frequency;
 
     /// <summary>Per-call token counts from one raw usage payload (not summed).</summary>
-    private static (long Prompt, long Completion) PerCall(IDictionary<string, object?>? raw, string style)
+    private static (long Prompt, long Completion, long CacheRead, long CacheWrite) PerCall(IDictionary<string, object?>? raw, string style)
     {
-        if (raw == null) return (0, 0);
-        return style == "anthropic"
-            ? (AsLong(raw.Get("input_tokens")), AsLong(raw.Get("output_tokens")))
-            : (AsLong(raw.Get("prompt_tokens")), AsLong(raw.Get("completion_tokens")));
+        if (raw == null) return (0, 0, 0, 0);
+        var u = new Usage();
+        AddUsage(u, raw, style); // same parsing as RunResult.Usage, so the two never disagree
+        return (u.PromptTokens, u.CompletionTokens, u.CacheReadTokens, u.CacheWriteTokens);
     }
 
     /// <summary>Emit the terminal <c>run</c> metric event and build the <see cref="RunResult"/>.
@@ -1867,6 +1867,8 @@ public sealed partial class LlmClient
                 var t0 = NowMs();
                 var beforeP = usage.PromptTokens;
                 var beforeC = usage.CompletionTokens;
+                var beforeCR = usage.CacheReadTokens;
+                var beforeCW = usage.CacheWriteTokens;
                 while (true)
                 {
                     try
@@ -1923,7 +1925,7 @@ public sealed partial class LlmClient
                     }
                 }
                 overflow.OkSince++;
-                Emit(MetricEvent.Llm(turnModel, "ok", NowMs() - t0, usage.PromptTokens - beforeP, usage.CompletionTokens - beforeC));
+                Emit(MetricEvent.Llm(turnModel, "ok", NowMs() - t0, usage.PromptTokens - beforeP, usage.CompletionTokens - beforeC, usage.CacheReadTokens - beforeCR, usage.CacheWriteTokens - beforeCW));
                 _opts.Hooks?.AfterLLM?.Invoke(new AfterLLMEvent(new Dictionary<string, object?> { ["streamed"] = true }, turnModel, turn));
 
                 var (nudgeS, dropS) = rec.Decide(turn == MaxTurns() - 1, order.Count > 0,
@@ -2076,6 +2078,8 @@ public sealed partial class LlmClient
                 var t0 = NowMs();
                 var beforeP = usage.PromptTokens;
                 var beforeC = usage.CompletionTokens;
+                var beforeCR = usage.CacheReadTokens;
+                var beforeCW = usage.CacheWriteTokens;
                 while (true)
                 {
                     try
@@ -2149,7 +2153,7 @@ public sealed partial class LlmClient
                     }
                 }
                 overflow.OkSince++;
-                Emit(MetricEvent.Llm(turnModel, "ok", NowMs() - t0, usage.PromptTokens - beforeP, usage.CompletionTokens - beforeC));
+                Emit(MetricEvent.Llm(turnModel, "ok", NowMs() - t0, usage.PromptTokens - beforeP, usage.CompletionTokens - beforeC, usage.CacheReadTokens - beforeCR, usage.CacheWriteTokens - beforeCW));
                 _opts.Hooks?.AfterLLM?.Invoke(new AfterLLMEvent(new Dictionary<string, object?> { ["streamed"] = true }, turnModel, turn));
 
                 var contentBlocks = new List<object?>();
@@ -2461,7 +2465,7 @@ public sealed partial class LlmClient
             var data = await PostJsonAsync(url, headers, body, deadline, external).ConfigureAwait(false);
             var callModel = body.Get("model")?.ToString() ?? _opts.Model;
             var tok = PerCall(data.Get("usage") as IDictionary<string, object?>, style);
-            Emit(MetricEvent.Llm(callModel, "ok", NowMs() - t0, tok.Prompt, tok.Completion));
+            Emit(MetricEvent.Llm(callModel, "ok", NowMs() - t0, tok.Prompt, tok.Completion, tok.CacheRead, tok.CacheWrite));
             return data;
         }
         catch (Exception)

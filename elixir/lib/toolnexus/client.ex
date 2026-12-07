@@ -130,6 +130,13 @@ defmodule Toolnexus.Client.MetricsRegistry do
 
   def render(pid), do: Agent.get(pid, &do_render/1)
 
+  # cache series appear only when the provider reported tokens, so a run without cache
+  # data renders byte-identically to before.
+  defp inc_cache(tokens, type, n) when is_integer(n) and n > 0,
+    do: inc(tokens, label_str([{"type", type}]), n)
+
+  defp inc_cache(tokens, _type, _n), do: tokens
+
   defp do_record(st, %{event: "llm"} = ev) do
     st = %{
       st
@@ -143,6 +150,8 @@ defmodule Toolnexus.Client.MetricsRegistry do
           st.llm_tokens
           |> inc(label_str([{"type", "prompt"}]), ev.prompt_tokens)
           |> inc(label_str([{"type", "completion"}]), ev.completion_tokens)
+          |> inc_cache("cache_read", Map.get(ev, :cache_read_tokens, 0))
+          |> inc_cache("cache_write", Map.get(ev, :cache_write_tokens, 0))
 
         %{st | llm_tokens: tokens}
       else
@@ -1516,6 +1525,13 @@ defmodule Toolnexus.Client do
   defp add_cache(acc, key, n) when is_integer(n) and n > 0, do: Map.update(acc, key, n, &(&1 + n))
   defp add_cache(acc, _key, _n), do: acc
 
+  # Per-call cache tokens for the "llm" metric event (SPEC §4C). prompt_tokens stays as the
+  # provider reports it: anthropic EXCLUDES cache tokens (context = prompt + cache_read +
+  # cache_write), openai INCLUDES the cached part (do not add cache_read_tokens again).
+  defp per_call_cache(raw, style), do: usage_cache(add_usage(zero_usage(), raw, style))
+
+  defp usage_cache(u), do: {Map.get(u, :cache_read_tokens, 0), Map.get(u, :cache_write_tokens, 0)}
+
   defp per_call(nil, _style), do: {0, 0}
   defp per_call(raw, "anthropic"), do: {raw["input_tokens"] || 0, raw["output_tokens"] || 0}
   defp per_call(raw, _openai), do: {raw["prompt_tokens"] || 0, raw["completion_tokens"] || 0}
@@ -1767,6 +1783,7 @@ defmodule Toolnexus.Client do
 
         {:ok, %Req.Response{status: status, body: data}} when status in 200..299 ->
           {p, c} = per_call(data["usage"], client.style)
+          {cr, cw} = per_call_cache(data["usage"], client.style)
 
           emit(client, %{
             event: "llm",
@@ -1774,7 +1791,9 @@ defmodule Toolnexus.Client do
             status: "ok",
             ms: now_ms() - t0,
             prompt_tokens: p,
-            completion_tokens: c
+            completion_tokens: c,
+            cache_read_tokens: cr,
+            cache_write_tokens: cw
           })
 
           {data, served}
@@ -1790,7 +1809,9 @@ defmodule Toolnexus.Client do
           status: "error",
           ms: now_ms() - t0,
           prompt_tokens: 0,
-          completion_tokens: 0
+          completion_tokens: 0,
+          cache_read_tokens: 0,
+          cache_write_tokens: 0
         })
 
         reraise e, __STACKTRACE__
@@ -2833,6 +2854,7 @@ defmodule Toolnexus.Client do
     st = %{st | messages: messages, tools: tools, model: tmodel}
     t0 = now_ms()
     %{prompt_tokens: before_p, completion_tokens: before_c} = st.usage
+    {before_cr, before_cw} = usage_cache(st.usage)
 
     {{content, calls, usage, finish, tmodel}, st} =
       try do
@@ -2858,7 +2880,9 @@ defmodule Toolnexus.Client do
             status: "error",
             ms: now_ms() - t0,
             prompt_tokens: 0,
-            completion_tokens: 0
+            completion_tokens: 0,
+            cache_read_tokens: 0,
+            cache_write_tokens: 0
           })
 
           emit_run_error(rc(client, st), run_start, st.tool_calls, st.turns, st.usage, e)
@@ -2873,7 +2897,9 @@ defmodule Toolnexus.Client do
       status: "ok",
       ms: now_ms() - t0,
       prompt_tokens: usage.prompt_tokens - before_p,
-      completion_tokens: usage.completion_tokens - before_c
+      completion_tokens: usage.completion_tokens - before_c,
+      cache_read_tokens: elem(usage_cache(usage), 0) - before_cr,
+      cache_write_tokens: elem(usage_cache(usage), 1) - before_cw
     })
 
     after_llm(client, %{streamed: true, usage: usage}, turn, tmodel)
@@ -3143,6 +3169,7 @@ defmodule Toolnexus.Client do
     st = %{st | messages: messages, tools: tools, model: tmodel}
     t0 = now_ms()
     %{prompt_tokens: before_p, completion_tokens: before_c} = st.usage
+    {before_cr, before_cw} = usage_cache(st.usage)
 
     {{blocks, stop_reason, usage, tmodel}, st} =
       try do
@@ -3168,7 +3195,9 @@ defmodule Toolnexus.Client do
             status: "error",
             ms: now_ms() - t0,
             prompt_tokens: 0,
-            completion_tokens: 0
+            completion_tokens: 0,
+            cache_read_tokens: 0,
+            cache_write_tokens: 0
           })
 
           emit_run_error(rc(client, st), run_start, st.tool_calls, st.turns, st.usage, e)
@@ -3183,7 +3212,9 @@ defmodule Toolnexus.Client do
       status: "ok",
       ms: now_ms() - t0,
       prompt_tokens: usage.prompt_tokens - before_p,
-      completion_tokens: usage.completion_tokens - before_c
+      completion_tokens: usage.completion_tokens - before_c,
+      cache_read_tokens: elem(usage_cache(usage), 0) - before_cr,
+      cache_write_tokens: elem(usage_cache(usage), 1) - before_cw
     })
 
     after_llm(client, %{streamed: true, usage: usage}, turn, tmodel)

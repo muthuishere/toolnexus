@@ -26,6 +26,14 @@ public sealed record MetricEvent
     public string? Status { get; init; } // "ok" | "error"
     public long PromptTokens { get; init; }
     public long CompletionTokens { get; init; }
+
+    /// <summary>"llm": per-call prompt-cache tokens read/written, 0 when the provider reports none.
+    /// <see cref="PromptTokens"/> stays as the provider reports it: anthropic EXCLUDES cache tokens
+    /// (context = prompt + cacheRead + cacheWrite), openai INCLUDES the cached part in
+    /// <see cref="PromptTokens"/> (do not add <see cref="CacheReadTokens"/> again).</summary>
+    public long CacheReadTokens { get; init; }
+    /// <summary>See <see cref="CacheReadTokens"/>.</summary>
+    public long CacheWriteTokens { get; init; }
     // tool
     public string? Tool { get; init; }
     public string? Source { get; init; }
@@ -67,8 +75,8 @@ public sealed record MetricEvent
     // llm + tool + run
     public long Ms { get; init; }
 
-    internal static MetricEvent Llm(string model, string status, long ms, long promptTokens, long completionTokens)
-        => new() { Event = "llm", Model = model, Status = status, Ms = ms, PromptTokens = promptTokens, CompletionTokens = completionTokens };
+    internal static MetricEvent Llm(string model, string status, long ms, long promptTokens, long completionTokens, long cacheReadTokens = 0, long cacheWriteTokens = 0)
+        => new() { Event = "llm", Model = model, Status = status, Ms = ms, PromptTokens = promptTokens, CompletionTokens = completionTokens, CacheReadTokens = cacheReadTokens, CacheWriteTokens = cacheWriteTokens };
 
     internal static MetricEvent ToolCall(string tool, string source, bool isError, long ms, bool pending = false)
         => new() { Event = "tool", Tool = tool, Source = source, IsError = isError, Ms = ms, Pending = pending };
@@ -118,6 +126,8 @@ internal sealed class MetricsRegistry
                     {
                         Inc(_llmTokens, LabelStr(("type", "prompt")), ev.PromptTokens);
                         Inc(_llmTokens, LabelStr(("type", "completion")), ev.CompletionTokens);
+                        if (ev.CacheReadTokens > 0) Inc(_llmTokens, LabelStr(("type", "cache_read")), ev.CacheReadTokens);
+                        if (ev.CacheWriteTokens > 0) Inc(_llmTokens, LabelStr(("type", "cache_write")), ev.CacheWriteTokens);
                     }
                     Observe(_llmDuration, LabelStr(("model", ev.Model ?? "")), ev.Ms / 1000.0);
                     break;

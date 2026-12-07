@@ -231,6 +231,12 @@ type MetricEvent struct {
 	// PromptTokens / CompletionTokens are the per-call token counts ("llm").
 	PromptTokens     int
 	CompletionTokens int
+	// CacheReadTokens / CacheWriteTokens are the per-call prompt-cache tokens ("llm"),
+	// 0 when the provider reports none. PromptTokens stays as the provider reports it:
+	// anthropic EXCLUDES cache tokens (context = prompt+cacheRead+cacheWrite), openai
+	// INCLUDES the cached part in PromptTokens (do not add CacheReadTokens again).
+	CacheReadTokens  int
+	CacheWriteTokens int
 	// Tool is the tool name ("tool").
 	Tool string
 	// Source is where the tool came from ("mcp"/"skill"/"native"/… else "custom") ("tool").
@@ -653,8 +659,12 @@ func (c *Client) emit(ev MetricEvent) {
 }
 
 // emitLLM emits an "llm" metric event for one model call.
-func (c *Client) emitLLM(model, status string, start time.Time, prompt, completion int) {
-	c.emit(MetricEvent{Event: "llm", Model: model, Status: status, Ms: msSince(start), PromptTokens: prompt, CompletionTokens: completion})
+func (c *Client) emitLLM(model, status string, start time.Time, prompt, completion int, cache ...int) {
+	ev := MetricEvent{Event: "llm", Model: model, Status: status, Ms: msSince(start), PromptTokens: prompt, CompletionTokens: completion}
+	if len(cache) == 2 {
+		ev.CacheReadTokens, ev.CacheWriteTokens = cache[0], cache[1]
+	}
+	c.emit(ev)
 }
 
 // endRun emits the terminal (success) "run" metric event and builds the
@@ -1440,7 +1450,9 @@ func (c *Client) runOpenAI(ctx context.Context, prompt any, tk *Toolkit, history
 			return RunResult{}, err
 		}
 		p, cp := perCall(data.Usage, string(StyleOpenAI))
-		c.emitLLM(turnModel, "ok", t0, p, cp)
+		var cu Usage
+		addUsage(&cu, data.Usage, string(StyleOpenAI))
+		c.emitLLM(turnModel, "ok", t0, p, cp, cu.CacheReadTokens, cu.CacheWriteTokens)
 		addUsage(&usage, data.Usage, string(StyleOpenAI))
 		if c.opts.Hooks != nil && c.opts.Hooks.AfterLLM != nil {
 			if err := c.opts.Hooks.AfterLLM(ctx, AfterLLMEvent{Response: decodeResponse(raw), Model: turnModel, Turn: turn}); err != nil {
@@ -1762,7 +1774,9 @@ func (c *Client) runAnthropic(ctx context.Context, prompt any, tk *Toolkit, hist
 			return RunResult{}, err
 		}
 		p, cp := perCall(data.Usage, string(StyleAnthropic))
-		c.emitLLM(turnModel, "ok", t0, p, cp)
+		var cu Usage
+		addUsage(&cu, data.Usage, string(StyleAnthropic))
+		c.emitLLM(turnModel, "ok", t0, p, cp, cu.CacheReadTokens, cu.CacheWriteTokens)
 		addUsage(&usage, data.Usage, string(StyleAnthropic))
 		if c.opts.Hooks != nil && c.opts.Hooks.AfterLLM != nil {
 			if err := c.opts.Hooks.AfterLLM(ctx, AfterLLMEvent{Response: decodeResponse(raw), Model: turnModel, Turn: turn}); err != nil {
@@ -2126,6 +2140,7 @@ func (c *Client) streamOpenAI(ctx context.Context, prompt any, tk *Toolkit, hist
 			messages = compacted
 		}
 		beforeP, beforeC := usage.PromptTokens, usage.CompletionTokens
+		beforeCR, beforeCW := usage.CacheReadTokens, usage.CacheWriteTokens
 
 		var content strings.Builder
 		// acc maps tool_call index -> assembled call; order preserves first-seen index.
@@ -2194,7 +2209,7 @@ func (c *Client) streamOpenAI(ctx context.Context, prompt any, tk *Toolkit, hist
 			c.emitLLM(turnModel, "error", t0, 0, 0)
 			return sErr
 		}
-		c.emitLLM(turnModel, "ok", t0, usage.PromptTokens-beforeP, usage.CompletionTokens-beforeC)
+		c.emitLLM(turnModel, "ok", t0, usage.PromptTokens-beforeP, usage.CompletionTokens-beforeC, usage.CacheReadTokens-beforeCR, usage.CacheWriteTokens-beforeCW)
 		if c.opts.Hooks != nil && c.opts.Hooks.AfterLLM != nil {
 			if err := c.opts.Hooks.AfterLLM(ctx, AfterLLMEvent{Response: map[string]any{"streamed": true}, Model: turnModel, Turn: turn}); err != nil {
 				return err
@@ -2457,6 +2472,7 @@ func (c *Client) streamAnthropic(ctx context.Context, prompt any, tk *Toolkit, h
 			messages = compacted
 		}
 		beforeP, beforeC := usage.PromptTokens, usage.CompletionTokens
+		beforeCR, beforeCW := usage.CacheReadTokens, usage.CacheWriteTokens
 
 		blocks := map[int]*streamBlock{}
 		var order []int
@@ -2522,7 +2538,7 @@ func (c *Client) streamAnthropic(ctx context.Context, prompt any, tk *Toolkit, h
 			c.emitLLM(turnModel, "error", t0, 0, 0)
 			return sErr
 		}
-		c.emitLLM(turnModel, "ok", t0, usage.PromptTokens-beforeP, usage.CompletionTokens-beforeC)
+		c.emitLLM(turnModel, "ok", t0, usage.PromptTokens-beforeP, usage.CompletionTokens-beforeC, usage.CacheReadTokens-beforeCR, usage.CacheWriteTokens-beforeCW)
 		if c.opts.Hooks != nil && c.opts.Hooks.AfterLLM != nil {
 			if err := c.opts.Hooks.AfterLLM(ctx, AfterLLMEvent{Response: map[string]any{"streamed": true}, Model: turnModel, Turn: turn}); err != nil {
 				return err

@@ -834,6 +834,13 @@ fn add_usage(acc: &mut Usage, raw: &Value, style: Style) {
     acc.total_tokens += if total != 0 { total } else { p + c };
 }
 
+/// Per-call (cache_read, cache_write), parsed exactly as [`add_usage`] does for the run total.
+pub(crate) fn cache_per_call(raw: &Value, style: Style) -> (i64, i64) {
+    let mut u = Usage::default();
+    add_usage(&mut u, raw, style);
+    (u.cache_read_tokens, u.cache_write_tokens)
+}
+
 fn per_call(raw: &Value, style: Style) -> (i64, i64) {
     if style == Style::Anthropic {
         (num(raw, "input_tokens"), num(raw, "output_tokens"))
@@ -1046,7 +1053,15 @@ impl Client {
         self.inner.store.clone()
     }
 
-    fn emit_llm(&self, model: &str, status: &str, start: Instant, p: i64, c: i64) {
+    fn emit_llm(
+        &self,
+        model: &str,
+        status: &str,
+        start: Instant,
+        p: i64,
+        c: i64,
+        cache: (i64, i64),
+    ) {
         self.record_metric(MetricEvent {
             event: "llm".into(),
             model: model.into(),
@@ -1054,6 +1069,8 @@ impl Client {
             ms: ms_since(start),
             prompt_tokens: p,
             completion_tokens: c,
+            cache_read_tokens: cache.0,
+            cache_write_tokens: cache.1,
             ..Default::default()
         });
     }
@@ -1573,14 +1590,14 @@ impl Client {
                 r
             }
             Err(e) => {
-                self.emit_llm(model, "error", t0, 0, 0);
+                self.emit_llm(model, "error", t0, 0, 0, (0, 0));
                 return Err(e);
             }
         };
         let served = st.last_model.clone();
         let model = served.as_str();
         if !(200..300).contains(&resp.status) {
-            self.emit_llm(model, "error", t0, 0, 0);
+            self.emit_llm(model, "error", t0, 0, 0, (0, 0));
             return Err(Self::provider_error(resp).await);
         }
         let agent_files = resp.agent_files.clone();
@@ -1592,7 +1609,7 @@ impl Client {
         let (assistant, end, response) = match parsed {
             Ok(x) => x,
             Err(e) => {
-                self.emit_llm(model, "error", t0, 0, 0);
+                self.emit_llm(model, "error", t0, 0, 0, (0, 0));
                 return Err(e);
             }
         };
@@ -1606,6 +1623,10 @@ impl Client {
                 t0,
                 st.usage.prompt_tokens - before.prompt_tokens,
                 st.usage.completion_tokens - before.completion_tokens,
+                (
+                    st.usage.cache_read_tokens - before.cache_read_tokens,
+                    st.usage.cache_write_tokens - before.cache_write_tokens,
+                ),
             );
         }
         if let Some(h) = &self.opts().hooks.after_llm {
@@ -1636,7 +1657,7 @@ impl Client {
         }
         let usage = data.get("usage").cloned().unwrap_or(Value::Null);
         let (p, c) = per_call(&usage, style);
-        self.emit_llm(&model, "ok", t0, p, c);
+        self.emit_llm(&model, "ok", t0, p, c, cache_per_call(&usage, style));
         add_usage(&mut st.usage, &usage, style);
         if style == Style::OpenAI {
             let Some(msg) = data

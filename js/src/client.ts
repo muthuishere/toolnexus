@@ -259,7 +259,21 @@ export interface ErrorInfo {
  * (`client.metrics()`).
  */
 export type MetricEvent =
-  | { event: "llm"; model: string; status: "ok" | "error"; ms: number; promptTokens: number; completionTokens: number }
+  | {
+      event: "llm"
+      model: string
+      status: "ok" | "error"
+      ms: number
+      /** Provider-reported prompt tokens for this call. Anthropic EXCLUDES cache tokens (the full
+       *  input is promptTokens + cacheReadTokens + cacheWriteTokens); openai INCLUDES cached tokens
+       *  (cacheReadTokens is a subset of promptTokens). */
+      promptTokens: number
+      completionTokens: number
+      /** Prompt tokens served from the provider cache for this call (0 when none reported). */
+      cacheReadTokens: number
+      /** Tokens written to the provider cache for this call (anthropic only; 0 otherwise). */
+      cacheWriteTokens: number
+    }
   | { event: "tool"; tool: string; source: string; isError: boolean; ms: number; pending?: boolean }
   | { event: "run"; model: string; turns: number; toolCalls: number; totalTokens: number; ms: number; error?: string }
   // §8B. The classifier emits into this SAME sink. Neither event is folded into the Prometheus
@@ -498,10 +512,13 @@ function addUsage(acc: Usage, raw: any, style: ClientStyle): void {
 }
 
 /** Per-call token counts from one raw usage payload (not summed). */
-function perCall(raw: any, style: ClientStyle): { prompt: number; completion: number } {
-  if (!raw) return { prompt: 0, completion: 0 }
-  if (style === "anthropic") return { prompt: raw.input_tokens ?? 0, completion: raw.output_tokens ?? 0 }
-  return { prompt: raw.prompt_tokens ?? 0, completion: raw.completion_tokens ?? 0 }
+function perCall(raw: any, style: ClientStyle): { prompt: number; completion: number; cacheRead: number; cacheWrite: number } {
+  if (!raw) return { prompt: 0, completion: 0, cacheRead: 0, cacheWrite: 0 }
+  const n = (v: unknown) => (typeof v === "number" && v > 0 ? v : 0)
+  if (style === "anthropic") {
+    return { prompt: raw.input_tokens ?? 0, completion: raw.output_tokens ?? 0, cacheRead: n(raw.cache_read_input_tokens), cacheWrite: n(raw.cache_creation_input_tokens) }
+  }
+  return { prompt: raw.prompt_tokens ?? 0, completion: raw.completion_tokens ?? 0, cacheRead: n(raw.prompt_tokens_details?.cached_tokens), cacheWrite: 0 }
 }
 
 /**
@@ -595,6 +612,8 @@ class MetricsRegistry {
       if (ev.status === "ok") {
         inc(this.llmTokens, labelStr([["type", "prompt"]]), ev.promptTokens)
         inc(this.llmTokens, labelStr([["type", "completion"]]), ev.completionTokens)
+        if (ev.cacheReadTokens > 0) inc(this.llmTokens, labelStr([["type", "cache_read"]]), ev.cacheReadTokens)
+        if (ev.cacheWriteTokens > 0) inc(this.llmTokens, labelStr([["type", "cache_write"]]), ev.cacheWriteTokens)
       }
       observe(this.llmDuration, labelStr([["model", ev.model]]), ev.ms / 1000)
     } else if (ev.event === "tool") {
@@ -1276,10 +1295,10 @@ export class Client {
       if (!res.ok) throw await llmHttpError(res)
       const data: any = await res.json()
       const tok = perCall(data.usage, style)
-      this.emit({ event: "llm", model, status: "ok", ms: Date.now() - t0, promptTokens: tok.prompt, completionTokens: tok.completion })
+      this.emit({ event: "llm", model, status: "ok", ms: Date.now() - t0, promptTokens: tok.prompt, completionTokens: tok.completion, cacheReadTokens: tok.cacheRead, cacheWriteTokens: tok.cacheWrite })
       return { data, model }
     } catch (e) {
-      this.emit({ event: "llm", model, status: "error", ms: Date.now() - t0, promptTokens: 0, completionTokens: 0 })
+      this.emit({ event: "llm", model, status: "error", ms: Date.now() - t0, promptTokens: 0, completionTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 })
       throw e
     }
   }
@@ -1665,6 +1684,7 @@ export class Client {
         lastModel = turnModel
         const t0 = Date.now()
         const beforeP = usage.promptTokens, beforeC = usage.completionTokens
+        const beforeCR = usage.cacheReadTokens ?? 0, beforeCW = usage.cacheWriteTokens ?? 0
         let content = ""
         let finish = ""
         const acc = new Map<number, { id: string; name: string; args: string }>()
@@ -1712,10 +1732,10 @@ export class Client {
             }
           }
         } catch (e) {
-          this.emit({ event: "llm", model: turnModel, status: "error", ms: Date.now() - t0, promptTokens: 0, completionTokens: 0 })
+          this.emit({ event: "llm", model: turnModel, status: "error", ms: Date.now() - t0, promptTokens: 0, completionTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 })
           throw e
         }
-        this.emit({ event: "llm", model: turnModel, status: "ok", ms: Date.now() - t0, promptTokens: usage.promptTokens - beforeP, completionTokens: usage.completionTokens - beforeC })
+        this.emit({ event: "llm", model: turnModel, status: "ok", ms: Date.now() - t0, promptTokens: usage.promptTokens - beforeP, completionTokens: usage.completionTokens - beforeC, cacheReadTokens: (usage.cacheReadTokens ?? 0) - beforeCR, cacheWriteTokens: (usage.cacheWriteTokens ?? 0) - beforeCW })
         if (this.opts.hooks?.afterLLM) await this.opts.hooks.afterLLM({ response: { streamed: true, usage }, model: turnModel, turn })
 
         const calls = [...acc.values()]
@@ -1798,6 +1818,7 @@ export class Client {
         lastModel = turnModel
         const t0 = Date.now()
         const beforeP = usage.promptTokens, beforeC = usage.completionTokens
+        const beforeCR = usage.cacheReadTokens ?? 0, beforeCW = usage.cacheWriteTokens ?? 0
         const blocks = new Map<number, { type: string; text?: string; id?: string; name?: string; json?: string }>()
         let stopReason = ""
         try {
@@ -1827,10 +1848,10 @@ export class Client {
             } else if (j.type === "message_delta") { stopReason = j.delta?.stop_reason ?? stopReason; addUsage(usage, j.usage, "anthropic") }
           }
         } catch (e) {
-          this.emit({ event: "llm", model: turnModel, status: "error", ms: Date.now() - t0, promptTokens: 0, completionTokens: 0 })
+          this.emit({ event: "llm", model: turnModel, status: "error", ms: Date.now() - t0, promptTokens: 0, completionTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 })
           throw e
         }
-        this.emit({ event: "llm", model: turnModel, status: "ok", ms: Date.now() - t0, promptTokens: usage.promptTokens - beforeP, completionTokens: usage.completionTokens - beforeC })
+        this.emit({ event: "llm", model: turnModel, status: "ok", ms: Date.now() - t0, promptTokens: usage.promptTokens - beforeP, completionTokens: usage.completionTokens - beforeC, cacheReadTokens: (usage.cacheReadTokens ?? 0) - beforeCR, cacheWriteTokens: (usage.cacheWriteTokens ?? 0) - beforeCW })
         if (this.opts.hooks?.afterLLM) await this.opts.hooks.afterLLM({ response: { streamed: true, usage }, model: turnModel, turn })
 
         const content = [...blocks.values()]

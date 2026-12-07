@@ -825,6 +825,15 @@ def _ms_since(start: float) -> float:
     return (time.monotonic() - start) * 1000.0
 
 
+def _per_call_cache(raw: Any, style: ClientStyle) -> tuple[int, int]:
+    """Per-call (cache_read, cache_write) tokens from one raw usage payload; (0, 0) when
+    the provider reported none. prompt_tokens stays as the provider reports it: anthropic
+    EXCLUDES cache tokens, openai INCLUDES the cached part (do not add it again)."""
+    acc = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+    _add_usage(acc, raw, style)
+    return (acc.get("cache_read_tokens", 0), acc.get("cache_write_tokens", 0))
+
+
 def _per_call(raw: Any, style: ClientStyle) -> tuple[int, int]:
     """Per-call (prompt, completion) tokens from one raw usage payload (not summed)."""
     if not raw:
@@ -892,6 +901,12 @@ class MetricsRegistry:
             if ev["status"] == "ok":
                 self._inc(self._llm_tokens, _label_str([("type", "prompt")]), ev["prompt_tokens"])
                 self._inc(self._llm_tokens, _label_str([("type", "completion")]), ev["completion_tokens"])
+                # cache series only once a provider reported cache tokens: no cache data
+                # leaves the rendered output byte-identical to before.
+                if (ev.get("cache_read_tokens") or 0) > 0:
+                    self._inc(self._llm_tokens, _label_str([("type", "cache_read")]), ev["cache_read_tokens"])
+                if (ev.get("cache_write_tokens") or 0) > 0:
+                    self._inc(self._llm_tokens, _label_str([("type", "cache_write")]), ev["cache_write_tokens"])
             self._observe(self._llm_duration, _label_str([("model", ev["model"])]), ev["ms"] / 1000)
         elif et == "tool":
             self._inc(
@@ -2257,7 +2272,10 @@ class Client:
             if served_out is not None:
                 served_out.append(served)
             prompt, completion = _per_call(data.get("usage"), style)
-            ev: dict[str, Any] = {"event": "llm", "model": model, "status": "ok", "ms": _ms_since(t0), "prompt_tokens": prompt, "completion_tokens": completion}
+            cache_read, cache_write = _per_call_cache(data.get("usage"), style)
+            # prompt_tokens is provider-reported: anthropic EXCLUDES cache tokens, openai
+            # INCLUDES the cached part. cache_read_tokens / cache_write_tokens are 0 when none.
+            ev: dict[str, Any] = {"event": "llm", "model": model, "status": "ok", "ms": _ms_since(t0), "prompt_tokens": prompt, "completion_tokens": completion, "cache_read_tokens": cache_read, "cache_write_tokens": cache_write}
             if parts:
                 ev["parts"] = parts
             self._emit(ev)
@@ -2976,6 +2994,7 @@ class Client:
                 model = last_model = turn_model
                 t0 = _now()
                 before_p, before_c = usage["prompt_tokens"], usage["completion_tokens"]
+                before_cr, before_cw = usage.get("cache_read_tokens", 0), usage.get("cache_write_tokens", 0)
                 content = ""
                 finish = ""
                 acc: dict[int, dict[str, str]] = {}
@@ -3020,7 +3039,7 @@ class Client:
                     raise
                 messages = box["messages"]
                 overflow.ok_since += 1
-                _ev: dict[str, Any] = {"event": "llm", "model": model, "status": "ok", "ms": _ms_since(t0), "prompt_tokens": usage["prompt_tokens"] - before_p, "completion_tokens": usage["completion_tokens"] - before_c}
+                _ev: dict[str, Any] = {"event": "llm", "model": model, "status": "ok", "ms": _ms_since(t0), "prompt_tokens": usage["prompt_tokens"] - before_p, "completion_tokens": usage["completion_tokens"] - before_c, "cache_read_tokens": usage.get("cache_read_tokens", 0) - before_cr, "cache_write_tokens": usage.get("cache_write_tokens", 0) - before_cw}
                 _parts = self._part_summaries(messages)
                 if _parts:
                     _ev["parts"] = _parts
@@ -3171,6 +3190,7 @@ class Client:
                 model = last_model = turn_model
                 t0 = _now()
                 before_p, before_c = usage["prompt_tokens"], usage["completion_tokens"]
+                before_cr, before_cw = usage.get("cache_read_tokens", 0), usage.get("cache_write_tokens", 0)
                 blocks: dict[int, dict[str, Any]] = {}
                 stop_reason = ""
                 try:
@@ -3216,7 +3236,7 @@ class Client:
                     raise
                 messages = box["messages"]
                 overflow.ok_since += 1
-                _ev: dict[str, Any] = {"event": "llm", "model": model, "status": "ok", "ms": _ms_since(t0), "prompt_tokens": usage["prompt_tokens"] - before_p, "completion_tokens": usage["completion_tokens"] - before_c}
+                _ev: dict[str, Any] = {"event": "llm", "model": model, "status": "ok", "ms": _ms_since(t0), "prompt_tokens": usage["prompt_tokens"] - before_p, "completion_tokens": usage["completion_tokens"] - before_c, "cache_read_tokens": usage.get("cache_read_tokens", 0) - before_cr, "cache_write_tokens": usage.get("cache_write_tokens", 0) - before_cw}
                 _parts = self._part_summaries(messages)
                 if _parts:
                     _ev["parts"] = _parts

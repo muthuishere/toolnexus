@@ -255,8 +255,16 @@ public final class LlmClient {
         String event();
 
         /** One LLM round trip. */
-        record Llm(String model, String status, long ms, long promptTokens, long completionTokens)
-                implements MetricEvent {
+        record Llm(String model, String status, long ms, long promptTokens, long completionTokens,
+                   long cacheReadTokens, long cacheWriteTokens) implements MetricEvent {
+            /** Without cache data (both cache fields 0). */
+            public Llm(String model, String status, long ms, long promptTokens, long completionTokens) {
+                this(model, status, ms, promptTokens, completionTokens, 0, 0);
+            }
+            // cacheReadTokens / cacheWriteTokens: per-call prompt-cache tokens, 0 when the provider
+            // reports none. promptTokens stays as the provider reports it: anthropic EXCLUDES cache
+            // tokens (context = prompt + cacheRead + cacheWrite), openai INCLUDES the cached part in
+            // promptTokens (do not add cacheReadTokens again).
             @Override public String event() { return "llm"; }
         }
 
@@ -2946,6 +2954,7 @@ public final class LlmClient {
 
                 long t0 = System.currentTimeMillis();
                 long beforeP = usage.promptTokens, beforeC = usage.completionTokens;
+                long beforeCR = usage.cacheReadTokens, beforeCW = usage.cacheWriteTokens;
                 StringBuilder content = new StringBuilder();
                 // index -> accumulated tool call (id/name/args assembled across deltas).
                 Map<Integer, String[]> acc = new LinkedHashMap<>(); // [id, name, args]
@@ -3011,7 +3020,8 @@ public final class LlmClient {
                 }
                 overflow.okSince++;
                 emit(new MetricEvent.Llm(turnModel, "ok", System.currentTimeMillis() - t0,
-                        usage.promptTokens - beforeP, usage.completionTokens - beforeC));
+                        usage.promptTokens - beforeP, usage.completionTokens - beforeC,
+                        usage.cacheReadTokens - beforeCR, usage.cacheWriteTokens - beforeCW));
                 if (opts.hooks != null && opts.hooks.afterLLM != null) {
                     Map<String, Object> resp = new LinkedHashMap<>();
                     resp.put("streamed", true);
@@ -3180,6 +3190,7 @@ public final class LlmClient {
 
                 long t0 = System.currentTimeMillis();
                 long beforeP = usage.promptTokens, beforeC = usage.completionTokens;
+                long beforeCR = usage.cacheReadTokens, beforeCW = usage.cacheWriteTokens;
                 // index -> block being assembled: {type, text, id, name, json}
                 Map<Integer, Map<String, Object>> blocks = new LinkedHashMap<>();
                 List<Integer> order = new ArrayList<>();
@@ -3250,7 +3261,8 @@ public final class LlmClient {
                 }
                 overflow.okSince++;
                 emit(new MetricEvent.Llm(turnModel, "ok", System.currentTimeMillis() - t0,
-                        usage.promptTokens - beforeP, usage.completionTokens - beforeC));
+                        usage.promptTokens - beforeP, usage.completionTokens - beforeC,
+                        usage.cacheReadTokens - beforeCR, usage.cacheWriteTokens - beforeCW));
                 if (opts.hooks != null && opts.hooks.afterLLM != null) {
                     Map<String, Object> resp = new LinkedHashMap<>();
                     resp.put("streamed", true);
@@ -3409,6 +3421,8 @@ public final class LlmClient {
                 if ("ok".equals(e.status())) {
                     inc(llmTokens, labelStr(pair("type", "prompt")), e.promptTokens());
                     inc(llmTokens, labelStr(pair("type", "completion")), e.completionTokens());
+                    if (e.cacheReadTokens() > 0) inc(llmTokens, labelStr(pair("type", "cache_read")), e.cacheReadTokens());
+                    if (e.cacheWriteTokens() > 0) inc(llmTokens, labelStr(pair("type", "cache_write")), e.cacheWriteTokens());
                 }
                 observe(llmDuration, labelStr(pair("model", e.model())), e.ms() / 1000.0);
             } else if (ev instanceof MetricEvent.Tool e) {
@@ -3788,7 +3802,10 @@ public final class LlmClient {
             }
             Map<String, Object> data = Json.toMap(res.body());
             long[] tok = perCall((Map<String, Object>) data.get("usage"), style);
-            emit(new MetricEvent.Llm(model[0], "ok", System.currentTimeMillis() - t0, tok[0], tok[1]));
+            Usage cu = new Usage();
+            addUsage(cu, (Map<String, Object>) data.get("usage"), style);
+            emit(new MetricEvent.Llm(model[0], "ok", System.currentTimeMillis() - t0, tok[0], tok[1],
+                    cu.cacheReadTokens, cu.cacheWriteTokens));
             return data;
         } catch (RuntimeException e) {
             if (served != null && model[0] != null) served[0] = model[0];

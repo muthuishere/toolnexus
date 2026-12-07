@@ -1132,6 +1132,8 @@
                        :reason   (if status (str "HTTP " status) "network")}
                 status (assoc :status status)))))
 
+(declare zero-usage add-usage)
+
 (defn- post-with-retry
   "One LLM round trip, with the §resilience-policy retry loop around it. A
   transport failure and a non-2xx both become a thrown ex-info — unlike a TOOL
@@ -1156,12 +1158,22 @@
             status  (:status res)
             ok?     (and (not failed?) status (<= 200 status) (< status 300))]
         (if ok?
-          (do (metric! client
-                       (fn [] {:event "llm" :model model :status status
+          (let [parsed (json/read-str (:body res))]
+            ;; Per-call usage from the SAME parsing RunResult.usage uses
+            ;; (add-usage). `:prompt_tokens` stays as the provider reports it:
+            ;; anthropic EXCLUDES cache tokens (context = prompt + cache_read +
+            ;; cache_write), openai INCLUDES the cached part (never add
+            ;; `:cache_read_tokens` to it again). Cache fields are 0 when the
+            ;; provider reports none.
+            (metric! client
+                     (fn [] (let [u (add-usage zero-usage client (:usage parsed))]
+                              {:event "llm" :model model :status status
                                :ms (- (ktime/now-ms) t0)
-                               :prompt_tokens (get-in res [:usage :prompt_tokens])
-                               :completion_tokens (get-in res [:usage :completion_tokens])}))
-              (json/read-str (:body res)))
+                               :prompt_tokens (:prompt-tokens u)
+                               :completion_tokens (:completion-tokens u)
+                               :cache_read_tokens (:cache-read-tokens u 0)
+                               :cache_write_tokens (:cache-write-tokens u 0)})))
+            parsed)
           (let [timed-out? (= :timeout (:error res))
                 info    {:error     (if failed? (:error res) (safe-body status (:body res)))
                          :status    status

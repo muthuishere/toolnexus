@@ -66,6 +66,12 @@ func (r *metricsRegistry) record(ev MetricEvent) {
 		if ev.Status == "ok" {
 			r.llmTokens[labelStr([2]string{"type", "prompt"})] += int64(ev.PromptTokens)
 			r.llmTokens[labelStr([2]string{"type", "completion"})] += int64(ev.CompletionTokens)
+			if ev.CacheReadTokens > 0 {
+				r.llmTokens[labelStr([2]string{"type", "cache_read"})] += int64(ev.CacheReadTokens)
+			}
+			if ev.CacheWriteTokens > 0 {
+				r.llmTokens[labelStr([2]string{"type", "cache_write"})] += int64(ev.CacheWriteTokens)
+			}
 		}
 		observe(r.llmDuration, labelStr([2]string{"model", ev.Model}), float64(ev.Ms)/1000)
 	case "tool":
