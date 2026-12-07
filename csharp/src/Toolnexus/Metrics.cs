@@ -26,6 +26,17 @@ public sealed record MetricEvent
     public string? Status { get; init; } // "ok" | "error"
     public long PromptTokens { get; init; }
     public long CompletionTokens { get; init; }
+
+    /// <summary>"llm": per-call prompt-cache tokens read/written, 0 when the provider reports none.
+    /// <see cref="PromptTokens"/> stays as the provider reports it: anthropic EXCLUDES cache tokens
+    /// (context = prompt + cacheRead + cacheWrite), openai INCLUDES the cached part in
+    /// <see cref="PromptTokens"/> (do not add <see cref="CacheReadTokens"/> again).</summary>
+    public long CacheReadTokens { get; init; }
+    /// <summary>See <see cref="CacheReadTokens"/>.</summary>
+    public long CacheWriteTokens { get; init; }
+    /// <summary>(SPEC §8E) "llm": cacheRead / total input, 0..1, 0 when there is no cache data. Total input is
+    /// prompt + cacheRead + cacheWrite under anthropic, and prompt under openai (which already includes cached).</summary>
+    public double CacheHitShare { get; init; }
     // tool
     public string? Tool { get; init; }
     public string? Source { get; init; }
@@ -67,8 +78,15 @@ public sealed record MetricEvent
     // llm + tool + run
     public long Ms { get; init; }
 
-    internal static MetricEvent Llm(string model, string status, long ms, long promptTokens, long completionTokens)
-        => new() { Event = "llm", Model = model, Status = status, Ms = ms, PromptTokens = promptTokens, CompletionTokens = completionTokens };
+    internal static MetricEvent Llm(string model, string status, long ms, long promptTokens, long completionTokens, long cacheReadTokens = 0, long cacheWriteTokens = 0, string style = "openai")
+        => new() { CacheHitShare = Share(promptTokens, cacheReadTokens, cacheWriteTokens, style), Event = "llm", Model = model, Status = status, Ms = ms, PromptTokens = promptTokens, CompletionTokens = completionTokens, CacheReadTokens = cacheReadTokens, CacheWriteTokens = cacheWriteTokens };
+
+    private static double Share(long prompt, long read, long write, string style)
+    {
+        if (read <= 0) return 0;
+        var total = style == "anthropic" ? prompt + read + write : prompt;
+        return total <= 0 ? 0 : Math.Min(1.0, (double)read / total);
+    }
 
     internal static MetricEvent ToolCall(string tool, string source, bool isError, long ms, bool pending = false)
         => new() { Event = "tool", Tool = tool, Source = source, IsError = isError, Ms = ms, Pending = pending };
@@ -118,6 +136,8 @@ internal sealed class MetricsRegistry
                     {
                         Inc(_llmTokens, LabelStr(("type", "prompt")), ev.PromptTokens);
                         Inc(_llmTokens, LabelStr(("type", "completion")), ev.CompletionTokens);
+                        if (ev.CacheReadTokens > 0) Inc(_llmTokens, LabelStr(("type", "cache_read")), ev.CacheReadTokens);
+                        if (ev.CacheWriteTokens > 0) Inc(_llmTokens, LabelStr(("type", "cache_write")), ev.CacheWriteTokens);
                     }
                     Observe(_llmDuration, LabelStr(("model", ev.Model ?? "")), ev.Ms / 1000.0);
                     break;

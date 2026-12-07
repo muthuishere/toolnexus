@@ -1,0 +1,181 @@
+---
+title: "Freehand"
+description: "A tiny prompt, one bash tool and a history tool the model uses to prune its own context. Opt-in, trusted mode, all eight languages."
+---
+
+import { Tabs, TabItem, Aside } from '@astrojs/starlight/components';
+
+Freehand gives the model a shell and gets out of the way. It is **trusted mode**: read the
+[chooser](/toolnexus/harness-styles/) first.
+
+## Enable
+
+<Tabs syncKey="lang">
+<TabItem label="JavaScript">
+```js
+import { FreehandClient } from "toolnexus/harness/freehand"
+
+const agent = await FreehandClient.create({
+  client: { baseUrl: "https://openrouter.ai/api/v1", style: "openai",
+            model: "anthropic/claude-sonnet-4.5", apiKeyEnv: "OPENROUTER_API_KEY" },
+  dir: "./work",
+  acknowledgeTrusted: true,
+})
+const res = await agent.run("make the failing test pass")
+console.log(res.text)
+```
+</TabItem>
+<TabItem label="Python">
+```python
+from toolnexus.harness.freehand import create_freehand_client
+
+agent = await create_freehand_client(
+    base_url="https://openrouter.ai/api/v1", style="openai",
+    model="anthropic/claude-sonnet-4.5", api_key_env="OPENROUTER_API_KEY",
+    cwd="./work",
+    acknowledge_trusted=True,
+)
+res = await agent.run("make the failing test pass")
+print(res.text)
+```
+</TabItem>
+<TabItem label="Go">
+```go
+import (
+	toolnexus "github.com/muthuishere/toolnexus/golang"
+	"github.com/muthuishere/toolnexus/golang/harness/freehand"
+)
+
+agent, err := freehand.NewClient(freehand.Options{
+	Client: toolnexus.ClientOptions{
+		BaseURL: "https://openrouter.ai/api/v1", Style: toolnexus.StyleOpenAI,
+		Model: "anthropic/claude-sonnet-4.5", APIKeyEnv: "OPENROUTER_API_KEY",
+	},
+	Dir:                "./work",
+	AcknowledgeTrusted: true,
+})
+res, err := agent.Run(ctx, "make the failing test pass")
+fmt.Println(res.Text)
+```
+</TabItem>
+<TabItem label="Java">
+```java
+import io.github.muthuishere.toolnexus.harness.freehand.FreehandClient;
+
+LlmClient.Options llm = new LlmClient.Options();
+llm.baseUrl = "https://openrouter.ai/api/v1";
+llm.style = "openai";
+llm.model = "anthropic/claude-sonnet-4.5";
+llm.apiKeyEnv = "OPENROUTER_API_KEY";
+
+FreehandClient agent = FreehandClient.create(
+    new FreehandClient.Options().client(llm).dir("./work").acknowledgeTrusted(true));
+var res = agent.run("make the failing test pass");
+System.out.println(res.text);
+```
+</TabItem>
+<TabItem label="C#">
+```csharp
+using Toolnexus.Harness;
+
+var agent = await FreehandClient.CreateAsync(new FreehandClient.Options
+{
+    Client = new LlmClient.Options
+    {
+        BaseUrl = "https://openrouter.ai/api/v1", Style = "openai",
+        Model = "anthropic/claude-sonnet-4.5", ApiKeyEnv = "OPENROUTER_API_KEY",
+    },
+    Dir = "./work",
+    AcknowledgeTrusted = true,
+});
+var res = await agent.RunAsync("make the failing test pass");
+Console.WriteLine(res.Text);
+```
+</TabItem>
+<TabItem label="Elixir">
+```elixir
+{:ok, agent} =
+  Toolnexus.Freehand.create(
+    client: [base_url: "https://openrouter.ai/api/v1", style: "openai",
+             model: "anthropic/claude-sonnet-4.5", api_key_env: "OPENROUTER_API_KEY"],
+    dir: "./work",
+    acknowledge_trusted: true
+  )
+
+res = Toolnexus.Freehand.run(agent, "make the failing test pass")
+IO.puts(res.text)
+```
+</TabItem>
+<TabItem label="Clojure">
+```clojure
+(require '[toolnexus.harness.freehand :as freehand])
+
+(def agent
+  (freehand/create-client
+   {:client {:base-url "https://openrouter.ai/api/v1" :style "openai"
+             :model "anthropic/claude-sonnet-4.5" :api-key-env "OPENROUTER_API_KEY"}
+    :dir "./work"
+    :acknowledge-trusted true}))
+
+(println (:text (freehand/run agent "make the failing test pass")))
+```
+</TabItem>
+<TabItem label="Rust">
+```rust
+use toolnexus::harness::{FreehandClient, FreehandOptions};
+use toolnexus::client::{ClientOptions, Style};
+
+let agent = FreehandClient::new(FreehandOptions {
+    client: ClientOptions {
+        base_url: "https://openrouter.ai/api/v1".into(),
+        style: Style::OpenAI,
+        model: "anthropic/claude-sonnet-4.5".into(),
+        api_key_env: "OPENROUTER_API_KEY".into(),
+        ..Default::default()
+    },
+    dir: Some("./work".into()),
+    acknowledge_trusted: true,
+    ..Default::default()
+}).await?;
+let res = agent.run("make the failing test pass").await?;
+println!("{}", res.text);
+```
+</TabItem>
+</Tabs>
+
+The import is explicit and separate from the main package (`toolnexus/harness/freehand`,
+`toolnexus.harness.freehand`, `golang/harness/freehand`, and so on). Nothing else changes in
+your program.
+
+## What the model gets
+
+- A short system prompt that describes only the runtime.
+- Exactly two tools. `bash` takes `command` and `timeout_seconds` (default 120), returns combined
+  stdout and stderr, and appends `[exit: ...]` on a non-zero exit. `history` takes `prune: true`.
+- After `history`, every later request replaces the content of older tool messages with the stub
+  `[pruned by model]`. The last two messages stay intact, the system prompt and tools prefix stay
+  byte-identical (so the prompt cache survives), and no tool result is ever orphaned from its call.
+
+Options: the wrapped client options, the shell interpreter (default `bash -lc`), a working
+directory, and `acknowledgeTrusted`.
+
+## What is switched off
+
+Automatic compaction, stop-recovery, and the guard layer. Your `systemPrompt` and hooks on the
+wrapped client options are replaced by this style. Your MCP servers and skills are not mounted;
+if you need them, use [codemode](/toolnexus/harness-styles/codemode/) or the default client.
+
+## Limits
+
+- Unix-style shell by default. Set the shell option for anything else.
+- The shell is not persistent between calls in the strict sense: each `bash` call is its own
+  process, so the model carries state through files and environment it re-exports.
+- A command that outlives its timeout is killed and the model sees `[exit: signal: killed]`.
+- Cleaning up context is the model's job. A model that never calls `history` pays for every
+  byte of old output on every turn.
+
+Runnable example in each port: `js/examples/harness_styles.ts`, `python/examples/harness_styles.py`,
+`golang/examples/harnessstyles`, `java/.../examples/HarnessStyles.java` (`./gradlew runHarnessStyles`),
+`csharp/examples/Toolnexus.Examples/Harness.cs` (`dotnet run -- harness`),
+`elixir/examples/harness_styles.exs`, `clojure/examples/src/examples/harness_styles.cljc`,
+`rust/examples/harness_styles.rs`. All hermetic: a mock model, no network, no real key.

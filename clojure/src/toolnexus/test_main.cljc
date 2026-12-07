@@ -51,7 +51,8 @@
             [toolnexus.mcp-handler2026-test]
             [toolnexus.mock-llm-test]
             [toolnexus.stop-recovery-test]
-            [toolnexus.reactive-compaction-test]))
+            [toolnexus.reactive-compaction-test]
+            [toolnexus.harness-styles-test]))
 
 (def suites
   '[toolnexus.tool-test
@@ -90,7 +91,8 @@
     toolnexus.mcp-handler2026-test
     toolnexus.mock-llm-test
     toolnexus.stop-recovery-test
-    toolnexus.reactive-compaction-test])
+    toolnexus.reactive-compaction-test
+    toolnexus.harness-styles-test])
 
 ;; A floor, not an exact count — it must fail on an EMPTY collection without
 ;; needing an edit every time a test is added. RAISED from 100 after an audit
@@ -104,7 +106,7 @@
 ;; and the count stays above any floor. Comparing `suites` against a constant is
 ;; the only check that can see the vector shrink, because every count derived
 ;; FROM the vector shrinks with it. Adding a suite is meant to be a two-line diff.
-(def expected-suite-count 37)
+(def expected-suite-count 38)
 
 (defn- declared-tests
   "How many deftests a namespace actually holds, read off its interns rather than

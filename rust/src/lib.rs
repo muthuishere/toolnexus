@@ -15,6 +15,7 @@ pub mod as_mcp_server;
 pub mod builtins;
 pub mod classifier;
 pub mod client;
+pub mod harness;
 pub mod http;
 pub mod judge;
 pub mod mcp;

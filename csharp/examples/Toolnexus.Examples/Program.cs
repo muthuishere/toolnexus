@@ -17,12 +17,13 @@ return which switch
     "cache" => await Cache.Run(),
     "media" => await MediaExample.Run(),
     "mcphandler" => await McpHandlerExample.Run(),
+    "harness" => await Harness.Run(),
     _ => Unknown(which),
 };
 
 static int Unknown(string which)
 {
     Console.Error.WriteLine($"Unknown example: {which}");
-    Console.Error.WriteLine("Usage: dotnet run -- [basic|agent|hooks|streaming|memory|advanced|openrouter|multimodal|judge|acp|cache|media|mcphandler]");
+    Console.Error.WriteLine("Usage: dotnet run -- [basic|agent|hooks|streaming|memory|advanced|openrouter|multimodal|judge|acp|cache|media|mcphandler|harness]");
     return 1;
 }

@@ -481,6 +481,14 @@
                     uniformly. Unset => an ATTACHED part the style cannot
                     represent stops the run, a TOOL-DERIVED one degrades to a
                     text placeholder and warns once.
+    :verify         §8E (fn [{:text :messages :turn}] {:ok bool :output str}) run when
+                    the model finishes without tool calls; `:ok false` appends
+                    `:output` as a user message and continues (a throw is `:ok
+                    false`). Exhausted or no turn left ⇒ status \"incomplete\",
+                    limit \"verify\". RunResult gains `:verify {:passed :retries
+                    :output}`. `:max-verify-retries` default 3. Absent ⇒ unchanged.
+                    Every result also carries `:resumable` (true iff incomplete) and
+                    `:conversation-id` when run with one; an incomplete run is saved.
     :stop-recovery  §8 Stop-reason recovery (default false). When true, a
                     turn that remains is spent on: a corrective after malformed
                     tool-call args (once), a continue after a length stop (up to
@@ -1047,6 +1055,14 @@
 
 (declare post-llm*)
 
+(defn- cache-hit-share
+  [client u]
+  (let [cr (:cache-read-tokens u 0)
+        total (if (= "anthropic" (:style client))
+                (+ (:prompt-tokens u 0) cr (:cache-write-tokens u 0))
+                (:prompt-tokens u 0))]
+    (if (and (pos? cr) (pos? total)) (double (min 1.0 (/ cr total))) 0.0)))
+
 (defn- post-llm
   "The one HTTP call. `:http-client` lets a host supply the transport — for a
   proxy, mTLS, or credentials this library must never see — and it takes the
@@ -1132,6 +1148,8 @@
                        :reason   (if status (str "HTTP " status) "network")}
                 status (assoc :status status)))))
 
+(declare zero-usage add-usage)
+
 (defn- post-with-retry
   "One LLM round trip, with the §resilience-policy retry loop around it. A
   transport failure and a non-2xx both become a thrown ex-info — unlike a TOOL
@@ -1156,12 +1174,25 @@
             status  (:status res)
             ok?     (and (not failed?) status (<= 200 status) (< status 300))]
         (if ok?
-          (do (metric! client
-                       (fn [] {:event "llm" :model model :status status
+          (let [parsed (json/read-str (:body res))]
+            ;; Per-call usage from the SAME parsing RunResult.usage uses
+            ;; (add-usage). `:prompt_tokens` stays as the provider reports it:
+            ;; anthropic EXCLUDES cache tokens (context = prompt + cache_read +
+            ;; cache_write), openai INCLUDES the cached part (never add
+            ;; `:cache_read_tokens` to it again). Cache fields are 0 when the
+            ;; provider reports none.
+            (metric! client
+                     (fn [] (let [u (add-usage zero-usage client (:usage parsed))]
+                              {:event "llm" :model model :status status
                                :ms (- (ktime/now-ms) t0)
-                               :prompt_tokens (get-in res [:usage :prompt_tokens])
-                               :completion_tokens (get-in res [:usage :completion_tokens])}))
-              (json/read-str (:body res)))
+                               :prompt_tokens (:prompt-tokens u)
+                               :completion_tokens (:completion-tokens u)
+                               :cache_read_tokens (:cache-read-tokens u 0)
+                               :cache_write_tokens (:cache-write-tokens u 0)
+                               ;; SPEC §8E: cacheRead / total input (anthropic: prompt+read+write,
+                               ;; openai: prompt, which already includes the cached part).
+                               :cache_hit_share (cache-hit-share client u)})))
+            parsed)
           (let [timed-out? (= :timeout (:error res))
                 info    {:error     (if failed? (:error res) (safe-body status (:body res)))
                          :status    status
@@ -1916,6 +1947,15 @@
            ;; §7G.12 D20: a media part's local path, carried in metadata
            (media/part-path p) (assoc :path (media/part-path p))))))
 
+(def ^:private default-max-verify-retries 3)
+
+(defn- run-verify
+  "SPEC §8E: call the caller's `:verify`; a throw is `ok:false` with the error text."
+  [verify-fn arg]
+  (try (let [v (verify-fn arg)]
+         {:ok (boolean (:ok v)) :output (str (:output v))})
+       (catch Throwable e {:ok false :output (or (ex-message e) (str e))})))
+
 (defn- run-result [client text messages tool-calls turns usage exhausted?]
   (let [incomplete? (and exhausted? (= "" text))]
     (cond-> {:text text
@@ -2118,11 +2158,20 @@
                                       :ms (- (ktime/now-ms) run-t0)
                                       :error (:limit? r)}))
                      r)
-        finish!    (fn [r]
-                     (reset! progress nil)
-                     (when (and conversation-id (:store client))
-                       ((:save (:store client)) conversation-id (:messages r)))
-                     (run-metric! r))
+        ;; SPEC §8E: `:verify` opt-in state + the result fields every exit carries.
+        verify-fn  (:verify client)
+        max-verify (or (:max-verify-retries client) default-max-verify-retries)
+        vstate     (atom {:passed false :retries 0 :output ""})
+        decorate   (fn [r]
+                     (cond-> (assoc r :resumable (= "incomplete" (:status r)))
+                       conversation-id (assoc :conversation-id conversation-id)
+                       verify-fn       (assoc :verify @vstate)))
+        finish!    (fn [r0]
+                     (let [r (decorate r0)]
+                       (reset! progress nil)
+                       (when (and conversation-id (:store client))
+                         ((:save (:store client)) conversation-id (:messages r)))
+                       (run-metric! r)))
         seed       (cond
                      (seq history)    (vec history)
                      (seq remembered) (vec remembered)
@@ -2198,14 +2247,30 @@
                          tools (inc turn) turns tool-calls usage turn-model))
 
                 (empty? calls)
-                (let [text (str (carry) (final-text client body))
-                      [more? messages] (round-end client messages turn true text max-turns)]
-                  (if more?
-                    (do (when recovery (swap! recovery assoc :carry ""))
-                        (recur messages tools (inc turn) turns tool-calls usage turn-model))
-                    (let [r (finish! (assoc (run-result client text messages tool-calls turns usage false) :model turn-model))]
+                (let [text    (str (carry) (final-text client body))
+                      verdict (when verify-fn (run-verify verify-fn {:text text :messages messages :turn turn}))
+                      bad?    (and verdict (not (:ok verdict)))
+                      _       (when verdict
+                                (swap! vstate assoc :passed (boolean (:ok verdict)) :output (:output verdict)))]
+                  (if (and bad? (or (>= (:retries @vstate) max-verify)
+                                    (>= (inc turn) max-turns)))
+                    ;; SPEC §8E: retries exhausted OR no turn remains — loud, never a silent done.
+                    (let [r (finish! (assoc (run-result client text messages tool-calls turns usage false)
+                                            :model turn-model :status "incomplete" :limit "verify"))]
                       (emit! on-event {:type "done" :result r})
-                      r)))
+                      r)
+                    (if bad?
+                      (do (swap! vstate update :retries inc)
+                          (when recovery (swap! recovery assoc :carry ""))
+                          (recur (conj messages {:role "user" :content (:output verdict)})
+                                 tools (inc turn) turns tool-calls usage turn-model))
+                      (let [[more? messages] (round-end client messages turn true text max-turns)]
+                        (if more?
+                          (do (when recovery (swap! recovery assoc :carry ""))
+                              (recur messages tools (inc turn) turns tool-calls usage turn-model))
+                          (let [r (finish! (assoc (run-result client text messages tool-calls turns usage false) :model turn-model))]
+                            (emit! on-event {:type "done" :result r})
+                            r))))))
                 :else
                 (let [_       (when recovery (swap! recovery assoc :carry ""))
                       _       (doseq [c calls]
@@ -2276,7 +2341,7 @@
                       halted  (first (keep :halt settled))
                       msgs    (into messages (tool-result-messages client settled))]
                   (if halted
-                    (let [r (run-metric! (assoc (pending-result client halted msgs (into tool-calls records) turns usage) :model turn-model))]
+                    (let [r (run-metric! (decorate (assoc (pending-result client halted msgs (into tool-calls records) turns usage) :model turn-model)))]
                       (emit! on-event {:type "done" :result r})
                       r)
                     (recur (second (round-end client msgs turn false "" max-turns))

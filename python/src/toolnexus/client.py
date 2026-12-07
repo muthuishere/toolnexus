@@ -188,6 +188,7 @@ RUN_STATUSES = (RUN_STATUS_DONE, RUN_STATUS_PENDING, RUN_STATUS_INCOMPLETE)
 LIMIT_MAX_TURNS = "maxTurns"
 LIMIT_COMPLETION = "completion"
 LIMIT_TIMEOUT = "timeout"
+LIMIT_VERIFY = "verify"
 
 
 @dataclass
@@ -218,6 +219,12 @@ class RunResult:
     # ``{type, mimeType, url?, data?, name?, path?, from, callId}`` (``from`` = tool name, ``callId`` =
     # the model's tool-call id). Always a list ([] when none).
     files: list[dict[str, Any]] = field(default_factory=list)
+    # §8E: the verify outcome ``{passed, retries, output}`` — present iff ``verify`` was configured.
+    verify: Optional[dict[str, Any]] = None
+    # §8E: the id ask/stream used (empty for run() without an id).
+    conversation_id: str = ""
+    # §8E: True iff status == "incomplete" — ask again with the same id to continue.
+    resumable: bool = False
 
 
 class _CallRecord(dict):
@@ -753,6 +760,27 @@ def _malformed_json_args(raw: Any) -> bool:
         return True
 
 
+class _VerifyState:
+    """Per-run §8E verify-and-retry accounting."""
+
+    def __init__(self) -> None:
+        self.retries = 0
+        self.passed = False
+        self.output = ""
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"passed": self.passed, "retries": self.retries, "output": self.output}
+
+
+def _cache_hit_share(style: str, prompt: int, cache_read: int, cache_write: int) -> float:
+    """§8E: cacheRead / total input. Anthropic reports the prompt EXCLUDING cache tokens
+    (total = prompt + read + write); OpenAI's prompt already INCLUDES the cached part."""
+    if cache_read <= 0:
+        return 0.0
+    total = prompt if style != "anthropic" else prompt + cache_read + cache_write
+    return min(1.0, cache_read / total) if total > 0 else 0.0
+
+
 class _Recovery:
     """Per-run recovery budgets (SPEC §8 stop-reason recovery). ``decide`` returns the
     pinned message to append (spending its budget), or None to proceed as without it."""
@@ -825,6 +853,15 @@ def _ms_since(start: float) -> float:
     return (time.monotonic() - start) * 1000.0
 
 
+def _per_call_cache(raw: Any, style: ClientStyle) -> tuple[int, int]:
+    """Per-call (cache_read, cache_write) tokens from one raw usage payload; (0, 0) when
+    the provider reported none. prompt_tokens stays as the provider reports it: anthropic
+    EXCLUDES cache tokens, openai INCLUDES the cached part (do not add it again)."""
+    acc = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+    _add_usage(acc, raw, style)
+    return (acc.get("cache_read_tokens", 0), acc.get("cache_write_tokens", 0))
+
+
 def _per_call(raw: Any, style: ClientStyle) -> tuple[int, int]:
     """Per-call (prompt, completion) tokens from one raw usage payload (not summed)."""
     if not raw:
@@ -892,6 +929,12 @@ class MetricsRegistry:
             if ev["status"] == "ok":
                 self._inc(self._llm_tokens, _label_str([("type", "prompt")]), ev["prompt_tokens"])
                 self._inc(self._llm_tokens, _label_str([("type", "completion")]), ev["completion_tokens"])
+                # cache series only once a provider reported cache tokens: no cache data
+                # leaves the rendered output byte-identical to before.
+                if (ev.get("cache_read_tokens") or 0) > 0:
+                    self._inc(self._llm_tokens, _label_str([("type", "cache_read")]), ev["cache_read_tokens"])
+                if (ev.get("cache_write_tokens") or 0) > 0:
+                    self._inc(self._llm_tokens, _label_str([("type", "cache_write")]), ev["cache_write_tokens"])
             self._observe(self._llm_duration, _label_str([("model", ev["model"])]), ev["ms"] / 1000)
         elif et == "tool":
             self._inc(
@@ -1201,8 +1244,15 @@ class Client:
         stop_recovery: bool = False,
         compact_on_overflow: Optional[Callable[[dict[str, Any]], Any]] = None,
         fallback_models: Optional[list[str]] = None,
+        verify: Optional[Callable[[dict[str, Any]], Any]] = None,
+        max_verify_retries: int = 3,
     ) -> None:
         self.base_url = base_url
+        # §8E verify-and-retry: ``verify({text, messages, turn}) -> {ok, output}`` runs when the
+        # model finishes without tool calls; ok False appends ``output`` as a user message and
+        # continues (up to ``max_verify_retries``). None ⇒ the loop is byte-identical.
+        self.verify = verify
+        self.max_verify_retries = max_verify_retries
         # §8 stop-reason recovery: answer a malformed tool call, a truncated response and
         # an empty answer with one pinned user message and another turn. False ⇒ the loop
         # is byte-identical to before.
@@ -1494,6 +1544,8 @@ class Client:
         usage: dict[str, int],
         at_limit: bool = False,
         model: Optional[str] = None,
+        verify: Optional[_VerifyState] = None,
+        verify_stop: bool = False,
     ) -> RunResult:
         """Emit the terminal ``run`` metric event and build the RunResult.
 
@@ -1511,7 +1563,7 @@ class Client:
                 "ms": _ms_since(run_start),
             }
         )
-        return self._result(text, messages, tool_calls, turns, usage, at_limit=at_limit, model=model)
+        return self._result(text, messages, tool_calls, turns, usage, at_limit=at_limit, model=model, verify=verify, verify_stop=verify_stop)
 
     def _emit_run_error(
         self,
@@ -1552,7 +1604,10 @@ class Client:
         usage: dict[str, int],
         at_limit: bool = False,
         model: Optional[str] = None,
+        verify: Optional[_VerifyState] = None,
+        verify_stop: bool = False,
     ) -> RunResult:
+        incomplete = verify_stop or (at_limit and not text)
         return RunResult(
             text=text,
             messages=messages,
@@ -1561,10 +1616,39 @@ class Client:
             turns=turns,
             usage=usage,
             model=model or self.model,
-            status="incomplete" if at_limit and not text else "done",
-            limit="maxTurns" if at_limit and not text else None,
+            status="incomplete" if incomplete else "done",
+            limit=(LIMIT_VERIFY if verify_stop else "maxTurns") if incomplete else None,
             files=_run_files(tool_calls),
+            verify=verify.as_dict() if verify is not None else None,
+            resumable=incomplete,
         )
+
+    async def _verify_gate(
+        self, vs: Optional[_VerifyState], messages: list[dict[str, Any]], text: str, turn: int
+    ) -> str:
+        """§8E: run the caller's ``verify`` once the model finished without tool calls.
+        Returns "done" (no verify, or it passed), "retry" (the failure was appended as a
+        user message; loop again) or "stop" (retries exhausted or no turn remains)."""
+        if vs is None or self.verify is None:
+            return "done"
+        try:
+            r = self.verify({"text": text, "messages": messages, "turn": turn})
+            if inspect.isawaitable(r):
+                r = await r
+            ok = bool(r.get("ok") if isinstance(r, Mapping) else getattr(r, "ok", False))
+            out = r.get("output") if isinstance(r, Mapping) else getattr(r, "output", "")
+        except Exception as e:  # noqa: BLE001 - a throwing verify is a failed verify
+            ok, out = False, str(e)
+        vs.output = out if isinstance(out, str) else ("" if out is None else str(out))
+        if ok:
+            vs.passed = True
+            return "done"
+        vs.passed = False
+        if vs.retries >= self.max_verify_retries or turn + 1 >= self.max_turns:
+            return "stop"
+        vs.retries += 1
+        messages.append({"role": "user", "content": vs.output})
+        return "retry"
 
     # ----------------------------------------------------------------------- #
     # §10 Suspension — Pending / wait_for
@@ -2257,7 +2341,10 @@ class Client:
             if served_out is not None:
                 served_out.append(served)
             prompt, completion = _per_call(data.get("usage"), style)
-            ev: dict[str, Any] = {"event": "llm", "model": model, "status": "ok", "ms": _ms_since(t0), "prompt_tokens": prompt, "completion_tokens": completion}
+            cache_read, cache_write = _per_call_cache(data.get("usage"), style)
+            # prompt_tokens is provider-reported: anthropic EXCLUDES cache tokens, openai
+            # INCLUDES the cached part. cache_read_tokens / cache_write_tokens are 0 when none.
+            ev: dict[str, Any] = {"event": "llm", "model": model, "status": "ok", "ms": _ms_since(t0), "prompt_tokens": prompt, "completion_tokens": completion, "cache_read_tokens": cache_read, "cache_write_tokens": cache_write, "cache_hit_share": _cache_hit_share(style, prompt, cache_read, cache_write)}
             if parts:
                 ev["parts"] = parts
             self._emit(ev)
@@ -2544,6 +2631,7 @@ class Client:
         finally:
             _AGENT_FILES.reset(token)
         await self.store.save(id, result.messages)
+        result.conversation_id = id
         return result
 
     async def _save_interrupted(
@@ -2597,6 +2685,7 @@ class Client:
             async for ev in gen:
                 if ev["type"] == "done" and id:
                     await self.store.save(id, ev["result"].messages)
+                    ev["result"].conversation_id = id
                     saved = True
                 yield ev
         except BaseException:
@@ -2646,6 +2735,7 @@ class Client:
         run_start = _now()
         last_model = self.model
         rec = _Recovery(self.stop_recovery, self.max_turns)
+        vs = _VerifyState() if self.verify is not None else None
         overflow = _OverflowState()
 
         try:
@@ -2714,8 +2804,12 @@ class Client:
                     if await self._round_end(messages, turn, True, rec.carry + (msg.get("content") or "")):
                         rec.carry = ""
                         continue
+                    vres = await self._verify_gate(vs, messages, rec.carry + (msg.get("content") or ""), turn)
+                    if vres == "retry":
+                        rec.carry = ""
+                        continue
                     return self._end_run(
-                        run_start, rec.carry + (msg.get("content") or ""), messages, tool_calls, turns, usage, model=last_model
+                        run_start, rec.carry + (msg.get("content") or ""), messages, tool_calls, turns, usage, model=last_model, verify=vs, verify_stop=vres == "stop"
                     )
                 rec.carry = ""
 
@@ -2749,7 +2843,7 @@ class Client:
                 await self._round_end(messages, turn, False, "")
 
             return self._end_run(
-                run_start, _last_text(messages), messages, tool_calls, turns, usage, at_limit=True, model=last_model
+                run_start, _last_text(messages), messages, tool_calls, turns, usage, at_limit=True, model=last_model, verify=vs
             )
         except Exception as e:
             self._emit_run_error(run_start, tool_calls, turns, usage, e, model=last_model)
@@ -2791,6 +2885,7 @@ class Client:
         run_start = _now()
         last_model = self.model
         rec = _Recovery(self.stop_recovery, self.max_turns)
+        vs = _VerifyState() if self.verify is not None else None
         overflow = _OverflowState()
 
         try:
@@ -2865,7 +2960,11 @@ class Client:
                     if await self._round_end(messages, turn, True, rec.carry + text):
                         rec.carry = ""
                         continue
-                    return self._end_run(run_start, rec.carry + text, messages, tool_calls, turns, usage, model=last_model)
+                    vres = await self._verify_gate(vs, messages, rec.carry + text, turn)
+                    if vres == "retry":
+                        rec.carry = ""
+                        continue
+                    return self._end_run(run_start, rec.carry + text, messages, tool_calls, turns, usage, model=last_model, verify=vs, verify_stop=vres == "stop")
                 rec.carry = ""
 
                 # Execute the tool_use blocks concurrently (true parallel tool calling).
@@ -2897,7 +2996,7 @@ class Client:
                     return self._pending_run(run_start, halted, messages, tool_calls, turns, usage, model=last_model)
                 await self._round_end(messages, turn, False, "")
 
-            return self._end_run(run_start, "", messages, tool_calls, turns, usage, at_limit=True, model=last_model)
+            return self._end_run(run_start, "", messages, tool_calls, turns, usage, at_limit=True, model=last_model, verify=vs)
         except Exception as e:
             self._emit_run_error(run_start, tool_calls, turns, usage, e, model=last_model)
             raise
@@ -2936,6 +3035,7 @@ class Client:
         run_start = _now()
         last_model = self.model
         rec = _Recovery(self.stop_recovery, self.max_turns)
+        vs = _VerifyState() if self.verify is not None else None
         overflow = _OverflowState()
 
         try:
@@ -2976,6 +3076,7 @@ class Client:
                 model = last_model = turn_model
                 t0 = _now()
                 before_p, before_c = usage["prompt_tokens"], usage["completion_tokens"]
+                before_cr, before_cw = usage.get("cache_read_tokens", 0), usage.get("cache_write_tokens", 0)
                 content = ""
                 finish = ""
                 acc: dict[int, dict[str, str]] = {}
@@ -3020,7 +3121,7 @@ class Client:
                     raise
                 messages = box["messages"]
                 overflow.ok_since += 1
-                _ev: dict[str, Any] = {"event": "llm", "model": model, "status": "ok", "ms": _ms_since(t0), "prompt_tokens": usage["prompt_tokens"] - before_p, "completion_tokens": usage["completion_tokens"] - before_c}
+                _ev: dict[str, Any] = {"event": "llm", "model": model, "status": "ok", "ms": _ms_since(t0), "prompt_tokens": usage["prompt_tokens"] - before_p, "completion_tokens": usage["completion_tokens"] - before_c, "cache_read_tokens": usage.get("cache_read_tokens", 0) - before_cr, "cache_write_tokens": usage.get("cache_write_tokens", 0) - before_cw, "cache_hit_share": _cache_hit_share("openai", usage["prompt_tokens"] - before_p, usage.get("cache_read_tokens", 0) - before_cr, usage.get("cache_write_tokens", 0) - before_cw)}
                 _parts = self._part_summaries(messages)
                 if _parts:
                     _ev["parts"] = _parts
@@ -3047,8 +3148,12 @@ class Client:
                     if await self._round_end(messages, turn, True, rec.carry + content):
                         rec.carry = ""
                         continue
+                    vres = await self._verify_gate(vs, messages, rec.carry + content, turn)
+                    if vres == "retry":
+                        rec.carry = ""
+                        continue
                     yield {"type": "usage", "usage": usage}
-                    yield {"type": "done", "result": self._end_run(run_start, rec.carry + content, messages, tool_calls, turns, usage, model=last_model)}
+                    yield {"type": "done", "result": self._end_run(run_start, rec.carry + content, messages, tool_calls, turns, usage, model=last_model, verify=vs, verify_stop=vres == "stop")}
                     return
                 rec.carry = ""
 
@@ -3090,7 +3195,7 @@ class Client:
                     yield self._result_event(c["id"], c["name"], _safe_json(c["args"]), result)
                 await self._round_end(messages, turn, False, "")
 
-            yield {"type": "done", "result": self._end_run(run_start, _last_text(messages), messages, tool_calls, turns, usage, at_limit=True, model=last_model)}
+            yield {"type": "done", "result": self._end_run(run_start, _last_text(messages), messages, tool_calls, turns, usage, at_limit=True, model=last_model, verify=vs)}
         except Exception as e:
             self._emit_run_error(run_start, tool_calls, turns, usage, e, model=last_model)
             raise
@@ -3131,6 +3236,7 @@ class Client:
         run_start = _now()
         last_model = self.model
         rec = _Recovery(self.stop_recovery, self.max_turns)
+        vs = _VerifyState() if self.verify is not None else None
         overflow = _OverflowState()
 
         try:
@@ -3171,6 +3277,7 @@ class Client:
                 model = last_model = turn_model
                 t0 = _now()
                 before_p, before_c = usage["prompt_tokens"], usage["completion_tokens"]
+                before_cr, before_cw = usage.get("cache_read_tokens", 0), usage.get("cache_write_tokens", 0)
                 blocks: dict[int, dict[str, Any]] = {}
                 stop_reason = ""
                 try:
@@ -3216,7 +3323,7 @@ class Client:
                     raise
                 messages = box["messages"]
                 overflow.ok_since += 1
-                _ev: dict[str, Any] = {"event": "llm", "model": model, "status": "ok", "ms": _ms_since(t0), "prompt_tokens": usage["prompt_tokens"] - before_p, "completion_tokens": usage["completion_tokens"] - before_c}
+                _ev: dict[str, Any] = {"event": "llm", "model": model, "status": "ok", "ms": _ms_since(t0), "prompt_tokens": usage["prompt_tokens"] - before_p, "completion_tokens": usage["completion_tokens"] - before_c, "cache_read_tokens": usage.get("cache_read_tokens", 0) - before_cr, "cache_write_tokens": usage.get("cache_write_tokens", 0) - before_cw, "cache_hit_share": _cache_hit_share("anthropic", usage["prompt_tokens"] - before_p, usage.get("cache_read_tokens", 0) - before_cr, usage.get("cache_write_tokens", 0) - before_cw)}
                 _parts = self._part_summaries(messages)
                 if _parts:
                     _ev["parts"] = _parts
@@ -3259,8 +3366,12 @@ class Client:
                     if await self._round_end(messages, turn, True, rec.carry + text):
                         rec.carry = ""
                         continue
+                    vres = await self._verify_gate(vs, messages, rec.carry + text, turn)
+                    if vres == "retry":
+                        rec.carry = ""
+                        continue
                     yield {"type": "usage", "usage": usage}
-                    yield {"type": "done", "result": self._end_run(run_start, rec.carry + text, messages, tool_calls, turns, usage, model=last_model)}
+                    yield {"type": "done", "result": self._end_run(run_start, rec.carry + text, messages, tool_calls, turns, usage, model=last_model, verify=vs, verify_stop=vres == "stop")}
                     return
                 rec.carry = ""
 
@@ -3288,7 +3399,7 @@ class Client:
                 messages.append({"role": "user", "content": results})
                 await self._round_end(messages, turn, False, "")
 
-            yield {"type": "done", "result": self._end_run(run_start, "", messages, tool_calls, turns, usage, at_limit=True, model=last_model)}
+            yield {"type": "done", "result": self._end_run(run_start, "", messages, tool_calls, turns, usage, at_limit=True, model=last_model, verify=vs)}
         except Exception as e:
             self._emit_run_error(run_start, tool_calls, turns, usage, e, model=last_model)
             raise
@@ -3475,8 +3586,12 @@ def create_client(
     stop_recovery: bool = False,
     compact_on_overflow: Optional[Callable[[dict[str, Any]], Any]] = None,
     fallback_models: Optional[list[str]] = None,
+    verify: Optional[Callable[[dict[str, Any]], Any]] = None,
+    max_verify_retries: int = 3,
 ) -> Client:
     return Client(
+        verify=verify,
+        max_verify_retries=max_verify_retries,
         max_tool_concurrency=max_tool_concurrency,
         stop_recovery=stop_recovery,
         compact_on_overflow=compact_on_overflow,

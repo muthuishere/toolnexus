@@ -1,0 +1,402 @@
+[
+ {
+  "model": "anthropic/claude-haiku-4.5",
+  "task": "errors",
+  "style": "codemode",
+  "run": 2,
+  "check_pass": true,
+  "note": "ok",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.58},\"reaction\":{\"type\":\"choice\",\"choice\":\"accept\",\"probabilities\":{\"accept\":0.87,\"accept_with_changes\":0.01,\"redirect\":0,\"reject\":0.05,\"stop\":0.07},\"confidence\":0.84},\"satisfaction\":{\"type\":\"score\",\"score\":2.83,\"probabilities\":{\"0\":0.01,\"1\":0.05,\"2\":0.08,\"3\":0.8,\"4\":0.06},\"confidence\":0.77},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.69}}",
+  "rc": 0
+ },
+ {
+  "model": "anthropic/claude-haiku-4.5",
+  "task": "errors",
+  "style": "freehand",
+  "run": 9,
+  "check_pass": true,
+  "note": "ok",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.62},\"reaction\":{\"type\":\"choice\",\"choice\":\"accept\",\"probabilities\":{\"accept\":0.95,\"accept_with_changes\":0,\"redirect\":0,\"reject\":0.03,\"stop\":0.02},\"confidence\":0.94},\"satisfaction\":{\"type\":\"score\",\"score\":2.86,\"probabilities\":{\"0\":0.02,\"1\":0.04,\"2\":0.07,\"3\":0.81,\"4\":0.06},\"confidence\":0.77},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.69}}",
+  "rc": 0
+ },
+ {
+  "model": "anthropic/claude-haiku-4.5",
+  "task": "errors",
+  "style": "normal",
+  "run": 1,
+  "check_pass": true,
+  "note": "ok",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.71},\"reaction\":{\"type\":\"choice\",\"choice\":\"accept\",\"probabilities\":{\"accept\":0.97,\"accept_with_changes\":0,\"redirect\":0,\"reject\":0.02,\"stop\":0.01},\"confidence\":0.96},\"satisfaction\":{\"type\":\"score\",\"score\":3.05,\"probabilities\":{\"0\":0,\"1\":0.01,\"2\":0.01,\"3\":0.9,\"4\":0.08},\"confidence\":0.91},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.66}}",
+  "rc": 0
+ },
+ {
+  "model": "anthropic/claude-haiku-4.5",
+  "task": "parallel",
+  "style": "codemode",
+  "run": 4,
+  "check_pass": true,
+  "note": "ok",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.54},\"reaction\":{\"type\":\"choice\",\"choice\":\"accept\",\"probabilities\":{\"accept\":0.77,\"accept_with_changes\":0.01,\"redirect\":0,\"reject\":0.11,\"stop\":0.11},\"confidence\":0.71},\"satisfaction\":{\"type\":\"score\",\"score\":2.71,\"probabilities\":{\"0\":0.02,\"1\":0.08,\"2\":0.15,\"3\":0.68,\"4\":0.07},\"confidence\":0.63},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.64}}",
+  "rc": 0
+ },
+ {
+  "model": "anthropic/claude-haiku-4.5",
+  "task": "parallel",
+  "style": "freehand",
+  "run": 1,
+  "check_pass": true,
+  "note": "ok",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.58},\"reaction\":{\"type\":\"choice\",\"choice\":\"accept\",\"probabilities\":{\"accept\":0.84,\"accept_with_changes\":0.01,\"redirect\":0,\"reject\":0.11,\"stop\":0.04},\"confidence\":0.8},\"satisfaction\":{\"type\":\"score\",\"score\":2.74,\"probabilities\":{\"0\":0.03,\"1\":0.07,\"2\":0.12,\"3\":0.69,\"4\":0.09},\"confidence\":0.63},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.66}}",
+  "rc": 0
+ },
+ {
+  "model": "anthropic/claude-haiku-4.5",
+  "task": "parallel",
+  "style": "normal",
+  "run": 7,
+  "check_pass": true,
+  "note": "ok",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.64},\"reaction\":{\"type\":\"choice\",\"choice\":\"accept\",\"probabilities\":{\"accept\":0.86,\"accept_with_changes\":0.01,\"redirect\":0,\"reject\":0.09,\"stop\":0.04},\"confidence\":0.82},\"satisfaction\":{\"type\":\"score\",\"score\":2.92,\"probabilities\":{\"0\":0.02,\"1\":0.04,\"2\":0.06,\"3\":0.76,\"4\":0.12},\"confidence\":0.73},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.54}}",
+  "rc": 0
+ },
+ {
+  "model": "anthropic/claude-haiku-4.5",
+  "task": "refactor",
+  "style": "codemode",
+  "run": 9,
+  "check_pass": true,
+  "note": "ok",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.47},\"reaction\":{\"type\":\"choice\",\"choice\":\"accept\",\"probabilities\":{\"accept\":0.69,\"accept_with_changes\":0.03,\"redirect\":0.01,\"reject\":0.12,\"stop\":0.15},\"confidence\":0.61},\"satisfaction\":{\"type\":\"score\",\"score\":2.21,\"probabilities\":{\"0\":0.06,\"1\":0.2,\"2\":0.24,\"3\":0.46,\"4\":0.04},\"confidence\":0.28},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.66}}",
+  "rc": 0
+ },
+ {
+  "model": "anthropic/claude-haiku-4.5",
+  "task": "refactor",
+  "style": "codemode",
+  "run": 7,
+  "check_pass": false,
+  "note": "23 fetch_user left",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.54},\"reaction\":{\"type\":\"choice\",\"choice\":\"accept\",\"probabilities\":{\"accept\":0.76,\"accept_with_changes\":0.03,\"redirect\":0.01,\"reject\":0.1,\"stop\":0.1},\"confidence\":0.7},\"satisfaction\":{\"type\":\"score\",\"score\":2.69,\"probabilities\":{\"0\":0.02,\"1\":0.06,\"2\":0.16,\"3\":0.72,\"4\":0.04},\"confidence\":0.68},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.66}}",
+  "rc": 0
+ },
+ {
+  "model": "anthropic/claude-haiku-4.5",
+  "task": "refactor",
+  "style": "freehand",
+  "run": 6,
+  "check_pass": true,
+  "note": "ok",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.49},\"reaction\":{\"type\":\"choice\",\"choice\":\"accept\",\"probabilities\":{\"accept\":0.64,\"accept_with_changes\":0.04,\"redirect\":0.01,\"reject\":0.24,\"stop\":0.07},\"confidence\":0.55},\"satisfaction\":{\"type\":\"score\",\"score\":2.2,\"probabilities\":{\"0\":0.07,\"1\":0.24,\"2\":0.13,\"3\":0.52,\"4\":0.04},\"confidence\":0.28},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.61}}",
+  "rc": 0
+ },
+ {
+  "model": "anthropic/claude-haiku-4.5",
+  "task": "refactor",
+  "style": "normal",
+  "run": 3,
+  "check_pass": true,
+  "note": "ok",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.5},\"reaction\":{\"type\":\"choice\",\"choice\":\"accept\",\"probabilities\":{\"accept\":0.76,\"accept_with_changes\":0.02,\"redirect\":0.01,\"reject\":0.12,\"stop\":0.09},\"confidence\":0.7},\"satisfaction\":{\"type\":\"score\",\"score\":2.52,\"probabilities\":{\"0\":0.07,\"1\":0.13,\"2\":0.1,\"3\":0.6,\"4\":0.1},\"confidence\":0.44},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.64}}",
+  "rc": 0
+ },
+ {
+  "model": "openai/gpt-4.1-mini",
+  "task": "errors",
+  "style": "codemode",
+  "run": 0,
+  "check_pass": true,
+  "note": "ok",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.51},\"reaction\":{\"type\":\"choice\",\"choice\":\"accept\",\"probabilities\":{\"accept\":0.82,\"accept_with_changes\":0.01,\"redirect\":0,\"reject\":0.06,\"stop\":0.11},\"confidence\":0.77},\"satisfaction\":{\"type\":\"score\",\"score\":2.61,\"probabilities\":{\"0\":0.01,\"1\":0.08,\"2\":0.18,\"3\":0.72,\"4\":0.01},\"confidence\":0.68},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.7}}",
+  "rc": 0
+ },
+ {
+  "model": "openai/gpt-4.1-mini",
+  "task": "errors",
+  "style": "codemode",
+  "run": 6,
+  "check_pass": false,
+  "note": "answer does not name svc3.log",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.28},\"reaction\":{\"type\":\"choice\",\"choice\":\"reject\",\"probabilities\":{\"accept\":0.14,\"accept_with_changes\":0.01,\"redirect\":0.01,\"reject\":0.8,\"stop\":0.04},\"confidence\":0.75},\"satisfaction\":{\"type\":\"score\",\"score\":0.58,\"probabilities\":{\"0\":0.46,\"1\":0.51,\"2\":0.01,\"3\":0.02,\"4\":0},\"confidence\":0.57},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.58}}",
+  "rc": 0
+ },
+ {
+  "model": "openai/gpt-4.1-mini",
+  "task": "errors",
+  "style": "freehand",
+  "run": 0,
+  "check_pass": true,
+  "note": "ok",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.55},\"reaction\":{\"type\":\"choice\",\"choice\":\"accept\",\"probabilities\":{\"accept\":0.83,\"accept_with_changes\":0.03,\"redirect\":0,\"reject\":0.11,\"stop\":0.03},\"confidence\":0.79},\"satisfaction\":{\"type\":\"score\",\"score\":2.29,\"probabilities\":{\"0\":0.03,\"1\":0.24,\"2\":0.14,\"3\":0.58,\"4\":0.01},\"confidence\":0.4},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.68}}",
+  "rc": 0
+ },
+ {
+  "model": "openai/gpt-4.1-mini",
+  "task": "errors",
+  "style": "normal",
+  "run": 5,
+  "check_pass": true,
+  "note": "ok",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.73},\"reaction\":{\"type\":\"choice\",\"choice\":\"accept\",\"probabilities\":{\"accept\":0.93,\"accept_with_changes\":0.01,\"redirect\":0,\"reject\":0.05,\"stop\":0.01},\"confidence\":0.91},\"satisfaction\":{\"type\":\"score\",\"score\":2.95,\"probabilities\":{\"0\":0.01,\"1\":0.03,\"2\":0.03,\"3\":0.87,\"4\":0.06},\"confidence\":0.85},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.68}}",
+  "rc": 0
+ },
+ {
+  "model": "openai/gpt-4.1-mini",
+  "task": "errors",
+  "style": "normal",
+  "run": 9,
+  "check_pass": false,
+  "note": "svc1.log: got 3 want 5",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.71},\"reaction\":{\"type\":\"choice\",\"choice\":\"accept\",\"probabilities\":{\"accept\":0.93,\"accept_with_changes\":0.01,\"redirect\":0,\"reject\":0.03,\"stop\":0.03},\"confidence\":0.91},\"satisfaction\":{\"type\":\"score\",\"score\":3,\"probabilities\":{\"0\":0,\"1\":0.01,\"2\":0.02,\"3\":0.92,\"4\":0.05},\"confidence\":0.92},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.63}}",
+  "rc": 0
+ },
+ {
+  "model": "openai/gpt-4.1-mini",
+  "task": "parallel",
+  "style": "codemode",
+  "run": 0,
+  "check_pass": true,
+  "note": "ok",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.59},\"reaction\":{\"type\":\"choice\",\"choice\":\"accept\",\"probabilities\":{\"accept\":0.84,\"accept_with_changes\":0.01,\"redirect\":0,\"reject\":0.12,\"stop\":0.03},\"confidence\":0.8},\"satisfaction\":{\"type\":\"score\",\"score\":2.63,\"probabilities\":{\"0\":0.03,\"1\":0.08,\"2\":0.14,\"3\":0.72,\"4\":0.03},\"confidence\":0.65},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.59}}",
+  "rc": 0
+ },
+ {
+  "model": "openai/gpt-4.1-mini",
+  "task": "parallel",
+  "style": "codemode",
+  "run": 9,
+  "check_pass": false,
+  "note": "answer lacks sum 25612",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.56},\"reaction\":{\"type\":\"choice\",\"choice\":\"accept\",\"probabilities\":{\"accept\":0.83,\"accept_with_changes\":0.01,\"redirect\":0,\"reject\":0.1,\"stop\":0.06},\"confidence\":0.79},\"satisfaction\":{\"type\":\"score\",\"score\":2.56,\"probabilities\":{\"0\":0.01,\"1\":0.06,\"2\":0.29,\"3\":0.63,\"4\":0.01},\"confidence\":0.62},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.67}}",
+  "rc": 0
+ },
+ {
+  "model": "openai/gpt-4.1-mini",
+  "task": "parallel",
+  "style": "freehand",
+  "run": 4,
+  "check_pass": true,
+  "note": "ok",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.52},\"reaction\":{\"type\":\"choice\",\"choice\":\"accept\",\"probabilities\":{\"accept\":0.7,\"accept_with_changes\":0.01,\"redirect\":0,\"reject\":0.26,\"stop\":0.03},\"confidence\":0.62},\"satisfaction\":{\"type\":\"score\",\"score\":2.15,\"probabilities\":{\"0\":0.09,\"1\":0.24,\"2\":0.12,\"3\":0.52,\"4\":0.03},\"confidence\":0.25},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.64}}",
+  "rc": 0
+ },
+ {
+  "model": "openai/gpt-4.1-mini",
+  "task": "parallel",
+  "style": "freehand",
+  "run": 5,
+  "check_pass": false,
+  "note": "answer lacks sum 20749",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.6},\"reaction\":{\"type\":\"choice\",\"choice\":\"accept\",\"probabilities\":{\"accept\":0.85,\"accept_with_changes\":0.01,\"redirect\":0,\"reject\":0.12,\"stop\":0.02},\"confidence\":0.81},\"satisfaction\":{\"type\":\"score\",\"score\":2.66,\"probabilities\":{\"0\":0.03,\"1\":0.09,\"2\":0.1,\"3\":0.74,\"4\":0.04},\"confidence\":0.66},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.63}}",
+  "rc": 0
+ },
+ {
+  "model": "openai/gpt-4.1-mini",
+  "task": "parallel",
+  "style": "normal",
+  "run": 6,
+  "check_pass": true,
+  "note": "ok",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.63},\"reaction\":{\"type\":\"choice\",\"choice\":\"accept\",\"probabilities\":{\"accept\":0.74,\"accept_with_changes\":0.01,\"redirect\":0,\"reject\":0.23,\"stop\":0.02},\"confidence\":0.68},\"satisfaction\":{\"type\":\"score\",\"score\":2.54,\"probabilities\":{\"0\":0.06,\"1\":0.14,\"2\":0.07,\"3\":0.67,\"4\":0.06},\"confidence\":0.51},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.56}}",
+  "rc": 0
+ },
+ {
+  "model": "openai/gpt-4.1-mini",
+  "task": "parallel",
+  "style": "normal",
+  "run": 1,
+  "check_pass": false,
+  "note": "answer lacks sum 41406",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.65},\"reaction\":{\"type\":\"choice\",\"choice\":\"accept\",\"probabilities\":{\"accept\":0.78,\"accept_with_changes\":0.01,\"redirect\":0,\"reject\":0.19,\"stop\":0.02},\"confidence\":0.73},\"satisfaction\":{\"type\":\"score\",\"score\":2.71,\"probabilities\":{\"0\":0.05,\"1\":0.08,\"2\":0.06,\"3\":0.74,\"4\":0.07},\"confidence\":0.63},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.55}}",
+  "rc": 0
+ },
+ {
+  "model": "openai/gpt-4.1-mini",
+  "task": "refactor",
+  "style": "codemode",
+  "run": 4,
+  "check_pass": true,
+  "note": "ok",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.37},\"reaction\":{\"type\":\"choice\",\"choice\":\"reject\",\"probabilities\":{\"accept\":0.23,\"accept_with_changes\":0.25,\"redirect\":0.06,\"reject\":0.29,\"stop\":0.17},\"confidence\":0.11},\"satisfaction\":{\"type\":\"score\",\"score\":0.87,\"probabilities\":{\"0\":0.22,\"1\":0.71,\"2\":0.05,\"3\":0.02,\"4\":0},\"confidence\":0.74},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.48}}",
+  "rc": 0
+ },
+ {
+  "model": "openai/gpt-4.1-mini",
+  "task": "refactor",
+  "style": "codemode",
+  "run": 1,
+  "check_pass": false,
+  "note": "collateral damage cache 11/12 pre 3/4",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.44},\"reaction\":{\"type\":\"choice\",\"choice\":\"accept\",\"probabilities\":{\"accept\":0.46,\"accept_with_changes\":0.18,\"redirect\":0.03,\"reject\":0.12,\"stop\":0.21},\"confidence\":0.32},\"satisfaction\":{\"type\":\"score\",\"score\":1.35,\"probabilities\":{\"0\":0.11,\"1\":0.57,\"2\":0.19,\"3\":0.13,\"4\":0},\"confidence\":0.53},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.58}}",
+  "rc": 0
+ },
+ {
+  "model": "openai/gpt-4.1-mini",
+  "task": "refactor",
+  "style": "freehand",
+  "run": 5,
+  "check_pass": true,
+  "note": "ok",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.55},\"reaction\":{\"type\":\"choice\",\"choice\":\"accept\",\"probabilities\":{\"accept\":0.75,\"accept_with_changes\":0.04,\"redirect\":0.01,\"reject\":0.08,\"stop\":0.12},\"confidence\":0.69},\"satisfaction\":{\"type\":\"score\",\"score\":2.62,\"probabilities\":{\"0\":0.02,\"1\":0.09,\"2\":0.16,\"3\":0.71,\"4\":0.02},\"confidence\":0.65},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.65}}",
+  "rc": 0
+ },
+ {
+  "model": "openai/gpt-4.1-mini",
+  "task": "refactor",
+  "style": "freehand",
+  "run": 0,
+  "check_pass": false,
+  "note": "21 fetch_user left",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.47},\"reaction\":{\"type\":\"choice\",\"choice\":\"accept\",\"probabilities\":{\"accept\":0.58,\"accept_with_changes\":0.05,\"redirect\":0.01,\"reject\":0.3,\"stop\":0.06},\"confidence\":0.47},\"satisfaction\":{\"type\":\"score\",\"score\":1.92,\"probabilities\":{\"0\":0.1,\"1\":0.33,\"2\":0.15,\"3\":0.4,\"4\":0.02},\"confidence\":0.06},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.62}}",
+  "rc": 0
+ },
+ {
+  "model": "openai/gpt-4.1-mini",
+  "task": "refactor",
+  "style": "normal",
+  "run": 8,
+  "check_pass": false,
+  "note": "collateral damage cache 0/11 pre 0/5",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.61},\"reaction\":{\"type\":\"choice\",\"choice\":\"accept\",\"probabilities\":{\"accept\":0.87,\"accept_with_changes\":0.02,\"redirect\":0,\"reject\":0.06,\"stop\":0.05},\"confidence\":0.84},\"satisfaction\":{\"type\":\"score\",\"score\":2.89,\"probabilities\":{\"0\":0.01,\"1\":0.03,\"2\":0.07,\"3\":0.84,\"4\":0.05},\"confidence\":0.82},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.67}}",
+  "rc": 0
+ },
+ {
+  "model": "openai/gpt-4o-mini",
+  "task": "errors",
+  "style": "codemode",
+  "run": 0,
+  "check_pass": true,
+  "note": "ok",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.62},\"reaction\":{\"type\":\"choice\",\"choice\":\"accept\",\"probabilities\":{\"accept\":0.92,\"accept_with_changes\":0.01,\"redirect\":0,\"reject\":0.04,\"stop\":0.03},\"confidence\":0.9},\"satisfaction\":{\"type\":\"score\",\"score\":2.86,\"probabilities\":{\"0\":0.01,\"1\":0.04,\"2\":0.06,\"3\":0.85,\"4\":0.04},\"confidence\":0.82},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.68}}",
+  "rc": 0
+ },
+ {
+  "model": "openai/gpt-4o-mini",
+  "task": "errors",
+  "style": "codemode",
+  "run": 6,
+  "check_pass": false,
+  "note": "answer does not name svc3.log",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.55},\"reaction\":{\"type\":\"choice\",\"choice\":\"accept\",\"probabilities\":{\"accept\":0.78,\"accept_with_changes\":0.04,\"redirect\":0.01,\"reject\":0.07,\"stop\":0.1},\"confidence\":0.73},\"satisfaction\":{\"type\":\"score\",\"score\":1.88,\"probabilities\":{\"0\":0.04,\"1\":0.35,\"2\":0.3,\"3\":0.3,\"4\":0.01},\"confidence\":0.19},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.52}}",
+  "rc": 0
+ },
+ {
+  "model": "openai/gpt-4o-mini",
+  "task": "errors",
+  "style": "freehand",
+  "run": 3,
+  "check_pass": true,
+  "note": "ok",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.73},\"reaction\":{\"type\":\"choice\",\"choice\":\"accept\",\"probabilities\":{\"accept\":0.98,\"accept_with_changes\":0,\"redirect\":0,\"reject\":0.01,\"stop\":0.01},\"confidence\":0.98},\"satisfaction\":{\"type\":\"score\",\"score\":3.01,\"probabilities\":{\"0\":0,\"1\":0.01,\"2\":0.02,\"3\":0.91,\"4\":0.06},\"confidence\":0.92},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.69}}",
+  "rc": 0
+ },
+ {
+  "model": "openai/gpt-4o-mini",
+  "task": "errors",
+  "style": "normal",
+  "run": 5,
+  "check_pass": true,
+  "note": "ok",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.6},\"reaction\":{\"type\":\"choice\",\"choice\":\"accept\",\"probabilities\":{\"accept\":0.86,\"accept_with_changes\":0.01,\"redirect\":0,\"reject\":0.11,\"stop\":0.02},\"confidence\":0.82},\"satisfaction\":{\"type\":\"score\",\"score\":2.49,\"probabilities\":{\"0\":0.04,\"1\":0.18,\"2\":0.08,\"3\":0.65,\"4\":0.05},\"confidence\":0.49},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.69}}",
+  "rc": 0
+ },
+ {
+  "model": "openai/gpt-4o-mini",
+  "task": "errors",
+  "style": "normal",
+  "run": 8,
+  "check_pass": false,
+  "note": "svc0.log: got 0 want 5",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.49},\"reaction\":{\"type\":\"choice\",\"choice\":\"accept\",\"probabilities\":{\"accept\":0.51,\"accept_with_changes\":0.02,\"redirect\":0.01,\"reject\":0.39,\"stop\":0.07},\"confidence\":0.39},\"satisfaction\":{\"type\":\"score\",\"score\":2.05,\"probabilities\":{\"0\":0.07,\"1\":0.27,\"2\":0.2,\"3\":0.45,\"4\":0.01},\"confidence\":0.2},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.69}}",
+  "rc": 0
+ },
+ {
+  "model": "openai/gpt-4o-mini",
+  "task": "parallel",
+  "style": "codemode",
+  "run": 2,
+  "check_pass": true,
+  "note": "ok",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.56},\"reaction\":{\"type\":\"choice\",\"choice\":\"accept\",\"probabilities\":{\"accept\":0.81,\"accept_with_changes\":0.01,\"redirect\":0,\"reject\":0.12,\"stop\":0.06},\"confidence\":0.76},\"satisfaction\":{\"type\":\"score\",\"score\":2.52,\"probabilities\":{\"0\":0.02,\"1\":0.07,\"2\":0.3,\"3\":0.6,\"4\":0.01},\"confidence\":0.57},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.67}}",
+  "rc": 0
+ },
+ {
+  "model": "openai/gpt-4o-mini",
+  "task": "parallel",
+  "style": "codemode",
+  "run": 6,
+  "check_pass": false,
+  "note": "answer lacks sum 39400",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.49},\"reaction\":{\"type\":\"choice\",\"choice\":\"accept\",\"probabilities\":{\"accept\":0.57,\"accept_with_changes\":0.02,\"redirect\":0.07,\"reject\":0.18,\"stop\":0.16},\"confidence\":0.46},\"satisfaction\":{\"type\":\"score\",\"score\":1.06,\"probabilities\":{\"0\":0.13,\"1\":0.72,\"2\":0.11,\"3\":0.04,\"4\":0},\"confidence\":0.73},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.26}}",
+  "rc": 0
+ },
+ {
+  "model": "openai/gpt-4o-mini",
+  "task": "parallel",
+  "style": "freehand",
+  "run": 0,
+  "check_pass": true,
+  "note": "ok",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.68},\"reaction\":{\"type\":\"choice\",\"choice\":\"accept\",\"probabilities\":{\"accept\":0.89,\"accept_with_changes\":0.01,\"redirect\":0,\"reject\":0.08,\"stop\":0.02},\"confidence\":0.86},\"satisfaction\":{\"type\":\"score\",\"score\":2.78,\"probabilities\":{\"0\":0.03,\"1\":0.07,\"2\":0.06,\"3\":0.78,\"4\":0.06},\"confidence\":0.71},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.61}}",
+  "rc": 0
+ },
+ {
+  "model": "openai/gpt-4o-mini",
+  "task": "parallel",
+  "style": "freehand",
+  "run": 9,
+  "check_pass": false,
+  "note": "status incomplete maxTurns; ports.json not JSON of ints",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.34},\"reaction\":{\"type\":\"choice\",\"choice\":\"accept\",\"probabilities\":{\"accept\":0.39,\"accept_with_changes\":0.05,\"redirect\":0.03,\"reject\":0.27,\"stop\":0.26},\"confidence\":0.24},\"satisfaction\":{\"type\":\"score\",\"score\":0.86,\"probabilities\":{\"0\":0.33,\"1\":0.51,\"2\":0.13,\"3\":0.03,\"4\":0},\"confidence\":0.57},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.26}}",
+  "rc": 0
+ },
+ {
+  "model": "openai/gpt-4o-mini",
+  "task": "parallel",
+  "style": "normal",
+  "run": 9,
+  "check_pass": true,
+  "note": "ok",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.74},\"reaction\":{\"type\":\"choice\",\"choice\":\"accept\",\"probabilities\":{\"accept\":0.91,\"accept_with_changes\":0.01,\"redirect\":0,\"reject\":0.07,\"stop\":0.01},\"confidence\":0.89},\"satisfaction\":{\"type\":\"score\",\"score\":2.93,\"probabilities\":{\"0\":0.01,\"1\":0.03,\"2\":0.05,\"3\":0.85,\"4\":0.06},\"confidence\":0.83},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.59}}",
+  "rc": 0
+ },
+ {
+  "model": "openai/gpt-4o-mini",
+  "task": "parallel",
+  "style": "normal",
+  "run": 6,
+  "check_pass": false,
+  "note": "answer lacks sum 39400",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.29},\"reaction\":{\"type\":\"choice\",\"choice\":\"reject\",\"probabilities\":{\"accept\":0.23,\"accept_with_changes\":0.03,\"redirect\":0.01,\"reject\":0.69,\"stop\":0.04},\"confidence\":0.61},\"satisfaction\":{\"type\":\"score\",\"score\":1.01,\"probabilities\":{\"0\":0.24,\"1\":0.6,\"2\":0.05,\"3\":0.1,\"4\":0.01},\"confidence\":0.57},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.62}}",
+  "rc": 0
+ },
+ {
+  "model": "openai/gpt-4o-mini",
+  "task": "refactor",
+  "style": "codemode",
+  "run": 3,
+  "check_pass": false,
+  "note": "collateral damage cache 0/11 pre 0/5",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.47},\"reaction\":{\"type\":\"choice\",\"choice\":\"accept\",\"probabilities\":{\"accept\":0.57,\"accept_with_changes\":0.05,\"redirect\":0.02,\"reject\":0.17,\"stop\":0.19},\"confidence\":0.46},\"satisfaction\":{\"type\":\"score\",\"score\":2.08,\"probabilities\":{\"0\":0.06,\"1\":0.23,\"2\":0.29,\"3\":0.41,\"4\":0.01},\"confidence\":0.22},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.63}}",
+  "rc": 0
+ },
+ {
+  "model": "openai/gpt-4o-mini",
+  "task": "refactor",
+  "style": "freehand",
+  "run": 5,
+  "check_pass": false,
+  "note": "collateral damage cache 0/9 pre 0/5",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.38},\"reaction\":{\"type\":\"choice\",\"choice\":\"reject\",\"probabilities\":{\"accept\":0.29,\"accept_with_changes\":0.07,\"redirect\":0.02,\"reject\":0.54,\"stop\":0.08},\"confidence\":0.42},\"satisfaction\":{\"type\":\"score\",\"score\":1.11,\"probabilities\":{\"0\":0.19,\"1\":0.63,\"2\":0.07,\"3\":0.11,\"4\":0},\"confidence\":0.6},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.56}}",
+  "rc": 0
+ },
+ {
+  "model": "openai/gpt-4o-mini",
+  "task": "refactor",
+  "style": "normal",
+  "run": 3,
+  "check_pass": false,
+  "note": "2 fetch_user left",
+  "judge_raw": "{\"accepts\":{\"type\":\"noul\",\"noul\":0.46},\"reaction\":{\"type\":\"choice\",\"choice\":\"accept\",\"probabilities\":{\"accept\":0.47,\"accept_with_changes\":0.11,\"redirect\":0.01,\"reject\":0.37,\"stop\":0.04},\"confidence\":0.34},\"satisfaction\":{\"type\":\"score\",\"score\":1.64,\"probabilities\":{\"0\":0.06,\"1\":0.52,\"2\":0.15,\"3\":0.26,\"4\":0.01},\"confidence\":0.37},\"wanted_more\":{\"type\":\"noul\",\"noul\":0.55}}",
+  "rc": 0
+ }
+]

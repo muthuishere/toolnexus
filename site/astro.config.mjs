@@ -96,6 +96,15 @@ export default defineConfig({
 									],
 								},
 								{
+									label: 'Harness styles',
+									items: [
+										{ label: 'Default, freehand or codemode', slug: 'harness-styles' },
+										{ label: 'Freehand', slug: 'harness-styles/freehand' },
+										{ label: 'Codemode', slug: 'harness-styles/codemode' },
+										{ label: 'Long runs', slug: 'harness-styles/long-runs' },
+									],
+								},
+								{
 									label: 'Typed decisions',
 									items: [
 										{ label: 'What a Classifier is', slug: 'judge' },

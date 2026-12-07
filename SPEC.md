@@ -3605,7 +3605,7 @@ business becoming a label.
 into a tiny in-memory registry and renders the **Prometheus text exposition format** (no third-party
 dependency — the format is plain text). The host mounts it at `GET /metrics`. Metrics + labels
 (bounded cardinality — no `id`):
-- `toolnexus_llm_requests_total{model,status}` · `toolnexus_llm_tokens_total{type}` ·
+- `toolnexus_llm_requests_total{model,status}` · `toolnexus_llm_tokens_total{type}` (type: prompt, completion, plus cache_read / cache_write when > 0, §8D) ·
   `toolnexus_llm_request_duration_seconds{model}` (histogram) ·
   `toolnexus_tool_calls_total{tool,source,is_error}` · `toolnexus_tool_duration_seconds{tool}`
   (histogram) · `toolnexus_run_errors_total{model}`
@@ -4424,6 +4424,43 @@ vendor tool titles, isolation flags, stdio↔HTTP bridges, model lists.
 
 Conformance: `conformance/acp-client/cases.json` — `stream.inProcess`, `stream.acpDrip`,
 `passthrough`, `liveSwitch`, `agentExit`, `unknownRequest`, `asMcpServer`.
+
+## 8D. Harness styles — `freehand` and `codemode` (opt-in, issues #262 / #263)
+
+Two **separate, opt-in clients** built only on the public API of every port. Core is untouched and a port that never imports them behaves byte-identically. Each lives in its own package/module/assembly (`harness/freehand`, `harness/codemode` or the port's idiom). Naming: no library prefix (`FreehandClient`, `CodeModeClient`; Go `freehand.NewClient`, `codemode.NewClient`). Both expose `run(prompt)`.
+
+**Trusted mode.** Selecting either style drops the guard layer on purpose. On first construction in a process each MUST print ONE warning to stderr naming what is off; `acknowledgeTrusted: true` silences it.
+
+### freehand
+- System prompt: short, describes only the runtime (ours, not copied from FreeHand).
+- Tools: exactly `bash` (`command`, `timeout_seconds`; combined output; non-zero exit appended as `[exit: …]`) and `history` (`prune: true`).
+- After `history`, every later request replaces tool-message content with the stub `[pruned by model]` for all tool messages except the last two messages; the system prompt and tools prefix stay byte-identical and no tool result is ever orphaned.
+- No compaction, no stop-recovery.
+
+### codemode
+- The model sees exactly `REPL` (`code`, `detach?`) and `Poll`. The wrapped toolkit's tools exist only as `tools.<name>(args)` (returns a string) inside a Node subprocess; `log(...)` prints; `Promise.all` fans out.
+- RPC: the child prints `@@` + JSON `{id,name,args}`; the host answers one JSON line `{id,result}` on stdin. Inner calls do NOT pass BeforeTool/AfterTool/permission gating (trusted mode); the outer `REPL` call is an ordinary tool call a host can gate.
+- `detach:true` returns `script <n> detached; call Poll`; `Poll` waits for all detached scripts and returns `script <n>: <output>` lines, or `(no pending events)`.
+- A script is killed at `scriptTimeout` (default 120 s) and the model gets `error: script timed out`; no child process may outlive its run. A throwing script returns `error: <message>`. A missing runtime is a construction error.
+
+### Cache-token metrics (issue #261, item 1)
+The "llm" MetricEvent carries `cacheReadTokens` / `cacheWriteTokens` (default 0). `promptTokens` stays as the provider reports it: **anthropic excludes** cache tokens (context = prompt + cacheRead + cacheWrite), **openai includes** the cached part. `toolnexus_llm_tokens_total` gains `type="cache_read"` / `type="cache_write"` series ONLY when the value is > 0, so output with no cache data is unchanged.
+
+## 8E. Long autonomous runs - verify, resume, cache share (issue #261, items 2-5)
+
+All opt-in or additive; absent options leave every existing byte unchanged.
+
+### Verify-and-retry
+`ClientOptions.verify` (idiomatic casing) is a caller function `verify({text, messages, turn}) -> {ok, output}` (it may be async/throw; a throw counts as `ok:false` with the error text as output). It runs when the model finishes WITHOUT tool calls. On `ok:false` the loop appends `output` as one plain user message and continues, counting each as a verify retry (separate from the turn cap but a retry still consumes a turn). `maxVerifyRetries` default 3. Outcomes: `ok:true` -> normal `done`; retries exhausted OR no turn remains -> `status:"incomplete"`, `limit:"verify"` (never a silent done). `RunResult.verify = {passed, retries, output}` is present iff `verify` was configured. This replaces the afterRound workaround and works on the last allowed turn.
+
+### Resume after a limit stop
+`RunResult` gains `conversationId` (the id used by ask/askStream; empty/absent for run() without an id) and `resumable` (true iff status is "incomplete"). A run that stops "incomplete" (maxTurns, verify, budget) MUST have persisted its history; calling ask again with the same id continues from it. Stored history never holds an assistant tool call without its result: a cancelled or failing turn is stored whole, and any tool call left unanswered is closed with the existing synthetic `interrupted` result (§8), so a later resume sees a consistent transcript.
+
+### Cache-hit share
+The "llm" MetricEvent gains `cacheHitShare` (float 0..1, 0 when no cache data) = cacheRead / total input where total input = promptTokens + cacheRead (+ cacheWrite) for anthropic and = promptTokens for openai (which already includes cached). Compaction MUST keep the system prompt and tools prefix byte-identical and compact only whole older turns (stable boundary); a test pins this. Prometheus is unchanged (derive the share from the counters).
+
+### Minimal preset
+There is no separate preset: the `freehand` client (§8D) is the documented minimal harness (short prompt, bash only, no forced compaction). Weaker/local models keep the default client.
 
 ## 9. Go CLI (`toolnexus`)
 

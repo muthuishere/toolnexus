@@ -934,6 +934,46 @@
             (is (= 2 (:tool_calls r)))
             (is (pos? (:total_tokens r)))))))))
 
+;; #261 — the llm event carries per-call prompt-cache tokens. COUNTS per call, and
+;; one run with two calls so a total-only implementation cannot pass.
+(defn- llm-events [style script]
+  (let [seen (atom [])]
+    (with-llm style script
+      (fn [{:keys [base]}]
+        (let [c (client/create-client {:base-url base :style style :model "m" :api-key "k"
+                                       :on-metric (fn [m] (swap! seen conj m))})]
+          (client/run c "hi" {:toolkit (tool/toolkit tools)}))))
+    (filterv #(= "llm" (:event %)) @seen)))
+
+(deftest llm-event-carries-anthropic-cache-tokens
+  (let [evs (llm-events "anthropic"
+                        [{:raw {:content [{:type "tool_use" :id "1" :name "quick" :input {}}]
+                                :usage {:input_tokens 10 :output_tokens 5
+                                        :cache_read_input_tokens 700 :cache_creation_input_tokens 200}}}
+                         {:raw {:content [{:type "text" :text "done"}]
+                                :usage {:input_tokens 3 :output_tokens 2 :cache_read_input_tokens 900}}}])]
+    (is (= 2 (count evs)))
+    (is (= [10 700 200] ((juxt :prompt_tokens :cache_read_tokens :cache_write_tokens) (first evs)))
+        "anthropic prompt_tokens EXCLUDES cache tokens")
+    (is (= [3 900 0] ((juxt :prompt_tokens :cache_read_tokens :cache_write_tokens) (second evs))))))
+
+(deftest llm-event-carries-openai-cache-tokens
+  (let [evs (llm-events "openai"
+                        [{:raw {:choices [{:message {:role "assistant" :content "done"}}]
+                                :usage {:prompt_tokens 1000 :completion_tokens 5 :total_tokens 1005
+                                        :prompt_tokens_details {:cached_tokens 800}}}}])]
+    (is (= 1 (count evs)))
+    (is (= [1000 5 800 0]
+           ((juxt :prompt_tokens :completion_tokens :cache_read_tokens :cache_write_tokens) (first evs)))
+        "openai prompt_tokens INCLUDES the cached part")))
+
+(deftest llm-event-cache-tokens-are-zero-without-cache-data
+  (doseq [style ["openai" "anthropic"]]
+    (let [evs (llm-events style [{:text "done"}])]
+      (is (= 1 (count evs)))
+      (is (= [0 0] ((juxt :cache_read_tokens :cache_write_tokens) (first evs))) style)
+      (is (= (if (= style "anthropic") 7 10) (:prompt_tokens (first evs))) style))))
+
 (deftest a-client-without-on-metric-still-runs
   (with-llm "openai" [{:text "done"}]
     (fn [{:keys [base]}]

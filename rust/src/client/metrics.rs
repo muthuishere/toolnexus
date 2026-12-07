@@ -21,6 +21,15 @@ pub struct MetricEvent {
     pub turns: i64,
     pub tool_calls: i64,
     pub total_tokens: i64,
+    /// Per-call prompt-cache tokens ("llm"), 0 when the provider reports none.
+    /// `prompt_tokens` stays as the provider reports it: anthropic EXCLUDES cache
+    /// tokens (context = prompt + cache_read + cache_write), openai INCLUDES the
+    /// cached part in `prompt_tokens` (do not add `cache_read_tokens` again).
+    pub cache_read_tokens: i64,
+    pub cache_write_tokens: i64,
+    /// §8E "llm": cache_read / total input, 0..1 (0 with no cache data). Total input is
+    /// prompt + read + write for anthropic and prompt for openai (which includes cached).
+    pub cache_hit_share: f64,
     pub error: String,
     /// The question key a `classifier.warning` names (SPEC §8B).
     pub question: String,
@@ -157,6 +166,16 @@ impl Registry {
                     *r.llm_tokens
                         .entry(labels(&[("type", "completion")]))
                         .or_default() += ev.completion_tokens;
+                    if ev.cache_read_tokens > 0 {
+                        *r.llm_tokens
+                            .entry(labels(&[("type", "cache_read")]))
+                            .or_default() += ev.cache_read_tokens;
+                    }
+                    if ev.cache_write_tokens > 0 {
+                        *r.llm_tokens
+                            .entry(labels(&[("type", "cache_write")]))
+                            .or_default() += ev.cache_write_tokens;
+                    }
                 }
                 observe(
                     &mut r.llm_duration,

@@ -1,0 +1,5 @@
+;; Spike only. Uses the port's PUBLIC namespaces from source (toolnexus.core,
+;; toolnexus.client, toolnexus.tool) plus koine.json (the port's own JSON dep).
+{:paths ["." "../../../clojure/src"]
+ :deps  {org.clojure/clojure           {:mvn/version "1.12.5"}
+         net.clojars.muthuishere/koine {:mvn/version "0.11.0"}}}

@@ -181,23 +181,56 @@ public sealed partial class LlmClient
     private static long NowMs() => Stopwatch.GetTimestamp() * 1000L / Stopwatch.Frequency;
 
     /// <summary>Per-call token counts from one raw usage payload (not summed).</summary>
-    private static (long Prompt, long Completion) PerCall(IDictionary<string, object?>? raw, string style)
+    private static (long Prompt, long Completion, long CacheRead, long CacheWrite) PerCall(IDictionary<string, object?>? raw, string style)
     {
-        if (raw == null) return (0, 0);
-        return style == "anthropic"
-            ? (AsLong(raw.Get("input_tokens")), AsLong(raw.Get("output_tokens")))
-            : (AsLong(raw.Get("prompt_tokens")), AsLong(raw.Get("completion_tokens")));
+        if (raw == null) return (0, 0, 0, 0);
+        var u = new Usage();
+        AddUsage(u, raw, style); // same parsing as RunResult.Usage, so the two never disagree
+        return (u.PromptTokens, u.CompletionTokens, u.CacheReadTokens, u.CacheWriteTokens);
+    }
+
+    /// <summary>(SPEC §8E) What <see cref="Options.Verify"/> receives: the model's final text, the working
+    /// transcript, and the 0-based turn.</summary>
+    public sealed record VerifyEvent(string Text, List<object?> Messages, int Turn);
+    /// <summary>(SPEC §8E) A verify verdict; <c>Output</c> is appended as a user message on <c>Ok=false</c>.</summary>
+    public sealed record VerifyResult(bool Ok, string Output = "");
+    /// <summary>(SPEC §8E) <see cref="RunResult.Verify"/> — present iff <see cref="Options.Verify"/> was configured.</summary>
+    public sealed record VerifyOutcome(bool Passed, int Retries, string Output);
+
+    private sealed class VerifyState
+    {
+        public int Retries; public bool Passed; public string Output = "";
+        public VerifyOutcome ToOutcome() => new(Passed, Retries, Output);
+    }
+
+    private VerifyState? NewVerify() => _opts.Verify == null ? null : new VerifyState();
+
+    /// <summary>(SPEC §8E) 0 = passed, 1 = failed and a retry message was appended (continue the loop),
+    /// 2 = failed with retries exhausted or no turn left (stop incomplete, limit "verify").</summary>
+    private async Task<int> VerifyStepAsync(VerifyState vs, string text, List<object?> messages, int turn, CancellationToken ct)
+    {
+        VerifyResult r;
+        try { r = await _opts.Verify!(new VerifyEvent(text, messages, turn)).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception e) { r = new VerifyResult(false, e.Message); }
+        vs.Output = r.Output ?? "";
+        vs.Passed = r.Ok;
+        if (r.Ok) return 0;
+        if (vs.Retries >= (_opts.MaxVerifyRetries ?? 3) || turn + 1 >= MaxTurns()) return 2;
+        vs.Retries++;
+        messages.Add(Msg("user", vs.Output.Length > 0 ? vs.Output : "verification failed"));
+        return 1;
     }
 
     /// <summary>Emit the terminal <c>run</c> metric event and build the <see cref="RunResult"/>.
     /// <paramref name="status"/> is <c>"done"</c> for a final answer, <c>"incomplete"</c> when the
     /// loop stopped at <c>MaxTurns</c> still emitting tool calls (SPEC §8 addendum — loud, never a
     /// silent done).</summary>
-    private RunResult EndRun(long runStart, string text, List<object?> messages, List<ToolCall> toolCalls, int turns, Usage usage, string model, string status = "done")
+    private RunResult EndRun(long runStart, string text, List<object?> messages, List<ToolCall> toolCalls, int turns, Usage usage, string model, string status = "done", VerifyState? vs = null, string? limit = null)
     {
         Emit(MetricEvent.Run(model, turns, toolCalls.Count, usage.TotalTokens, NowMs() - runStart));
         return new RunResult(text, messages, toolCalls, turns, usage, model, status,
-            limit: status == "incomplete" ? "maxTurns" : null);
+            limit: status == "incomplete" ? limit ?? "maxTurns" : null) { Verify = vs?.ToOutcome() };
     }
 
     /// <summary>Emit a <c>run</c> error metric event (once, on a thrown run).</summary>
@@ -232,6 +265,13 @@ public sealed partial class LlmClient
         /// to 3 times, text joined) and an empty answer (e.g. thinking-only) with a nudge (once). Off ⇒
         /// the loop is unchanged.</summary>
         public bool StopRecovery { get; set; }
+
+        /// <summary>(SPEC §8E) Verify-and-retry: runs when the model finishes WITHOUT tool calls. A throw
+        /// counts as <c>Ok=false</c> with the error text as output. Null ⇒ byte-identical.</summary>
+        public Func<VerifyEvent, Task<VerifyResult>>? Verify { get; set; }
+
+        /// <summary>(SPEC §8E) Cap on verify retries (default 3).</summary>
+        public int? MaxVerifyRetries { get; set; }
         /// <summary>(SPEC §8 "Tool scheduling") Cap on concurrency-safe tool calls of one response
         /// running at once. <c>null</c> ⇒ env <c>TOOLNEXUS_MAX_TOOL_CONCURRENCY</c> when a positive
         /// integer, else 10. Unsafe calls (anything not read-only) always run alone.</summary>
@@ -389,6 +429,9 @@ public sealed partial class LlmClient
         public Options WithSystemPrompt(string v) { SystemPrompt = v; return this; }
         public Options WithMaxTurns(int v) { MaxTurns = v; return this; }
         public Options WithStopRecovery(bool v = true) { StopRecovery = v; return this; }
+        public Options WithVerify(Func<VerifyEvent, VerifyResult> v) { Verify = e => Task.FromResult(v(e)); return this; }
+        public Options WithVerifyAsync(Func<VerifyEvent, Task<VerifyResult>> v) { Verify = v; return this; }
+        public Options WithMaxVerifyRetries(int v) { MaxVerifyRetries = v; return this; }
         public Options WithMaxToolConcurrency(int v) { MaxToolConcurrency = v; return this; }
         public Options WithHooks(Hooks v) { Hooks = v; return this; }
         public Options WithRetries(int v) { Retries = v; return this; }
@@ -770,10 +813,10 @@ public sealed partial class LlmClient
     }
 
     /// <summary>§10: build the terminal <see cref="RunResult"/> for a run halted by an unresolved suspension.</summary>
-    private RunResult PendingRun(long runStart, Request request, List<object?> messages, List<ToolCall> toolCalls, int turns, Usage usage, string model)
+    private RunResult PendingRun(long runStart, Request request, List<object?> messages, List<ToolCall> toolCalls, int turns, Usage usage, string model, VerifyState? vs = null)
     {
         Emit(MetricEvent.Run(model, turns, toolCalls.Count, usage.TotalTokens, NowMs() - runStart));
-        return new RunResult(request.Prompt, messages, toolCalls, turns, usage, model, "pending", request);
+        return new RunResult(request.Prompt, messages, toolCalls, turns, usage, model, "pending", request) { Verify = vs?.ToOutcome() };
     }
 
     // ---------------------------------------------------------------- results
@@ -867,6 +910,16 @@ public sealed partial class LlmClient
         /// <summary>§7D: which limit stopped the run (e.g. <c>"maxTurns"</c>) — set ONLY when
         /// <see cref="Status"/> == "incomplete"; null otherwise.</summary>
         public string? Limit { get; }
+
+        /// <summary>(SPEC §8E) The conversation id the run used (AskAsync/StreamAsync); empty without one.</summary>
+        public string ConversationId { get; internal set; } = "";
+
+        /// <summary>(SPEC §8E) True iff <see cref="Status"/> is "incomplete": asking again with the same
+        /// <see cref="ConversationId"/> continues from the persisted history.</summary>
+        public bool Resumable => Status == "incomplete";
+
+        /// <summary>(SPEC §8E) Verify outcome; present iff <see cref="Options.Verify"/> was configured.</summary>
+        public VerifyOutcome? Verify { get; internal set; }
 
         public RunResult(string text, List<object?> messages, List<ToolCall> toolCalls, int turns, Usage usage,
             string model, string status = "done", Request? pending = null, string? limit = null)
@@ -1119,6 +1172,7 @@ public sealed partial class LlmClient
             throw;
         }
         await _store.SaveAsync(id, result.Messages).ConfigureAwait(false);
+        result.ConversationId = id; // §8E
         return result;
     }
 
@@ -1176,7 +1230,7 @@ public sealed partial class LlmClient
             await SaveInterruptedAsync(id, intr!, history!, prompt, toolkit).ConfigureAwait(false);
             throw;
         }
-        if (id != null) await _store.SaveAsync(id, result.Messages).ConfigureAwait(false);
+        if (id != null) { await _store.SaveAsync(id, result.Messages).ConfigureAwait(false); result.ConversationId = id; } // §8E
         return result;
     }
 
@@ -1505,6 +1559,7 @@ public sealed partial class LlmClient
         var runStart = NowMs();
         var lastModel = _opts.Model; // §8: the model of the last call this run made
         var rec = new StopRecoveryState(_opts.StopRecovery);
+        var vs = NewVerify(); // §8E
         var finished = new ConcurrentDictionary<string, ToolResult>(); // finished tool results, for an interrupted save
         var overflow = new OverflowState(); // §7F.1 reactive-compaction breaker
         var relocated = new Relocated(); // §8A adapter artifact — never enters `messages`
@@ -1569,7 +1624,8 @@ public sealed partial class LlmClient
                 {
                     var content = message.Get("content");
                     if (RoundEnd(messages, turn, true, rec.Final(content?.ToString() ?? ""))) { rec.Carry = ""; continue; }
-                    return EndRun(runStart, rec.Final(content?.ToString() ?? ""), messages, toolCalls, turns, usage, lastModel);
+                    if (vs != null) { var vr = await VerifyStepAsync(vs, rec.Final(content?.ToString() ?? ""), messages, turn, external).ConfigureAwait(false); if (vr == 1) { rec.Carry = ""; continue; } if (vr == 2) return EndRun(runStart, rec.Final(content?.ToString() ?? ""), messages, toolCalls, turns, usage, lastModel, "incomplete", vs, "verify"); }
+                    return EndRun(runStart, rec.Final(content?.ToString() ?? ""), messages, toolCalls, turns, usage, lastModel, "done", vs);
                 }
                 rec.Carry = "";
 
@@ -1619,14 +1675,14 @@ public sealed partial class LlmClient
                     if (halted != null)
                     {
                         RecordRelocation(relocated, relocations, messages.Count);
-                        return PendingRun(runStart, halted, messages, toolCalls, turns, usage, lastModel);
+                        return PendingRun(runStart, halted, messages, toolCalls, turns, usage, lastModel, vs);
                     }
                 }
                 RecordRelocation(relocated, relocations, messages.Count);
                 RoundEnd(messages, turn, false, "");
             }
             // MaxTurns exhausted while the model was still emitting tool calls (§8 addendum).
-            return EndRun(runStart, LastAssistantText(messages), messages, toolCalls, turns, usage, lastModel, "incomplete");
+            return EndRun(runStart, LastAssistantText(messages), messages, toolCalls, turns, usage, lastModel, "incomplete", vs);
         }
         catch (Exception e)
         {
@@ -1653,6 +1709,7 @@ public sealed partial class LlmClient
         var runStart = NowMs();
         var lastModel = _opts.Model; // §8: the model of the last call this run made
         var rec = new StopRecoveryState(_opts.StopRecovery);
+        var vs = NewVerify(); // §8E
         var finished = new ConcurrentDictionary<string, ToolResult>(); // finished tool results, for an interrupted save
         var overflow = new OverflowState(); // §7F.1 reactive-compaction breaker
 
@@ -1720,7 +1777,8 @@ public sealed partial class LlmClient
                     if (uses.Count == 0)
                     {
                         if (RoundEnd(messages, turn, true, rec.Final(text.ToString()))) { rec.Carry = ""; continue; }
-                        return EndRun(runStart, rec.Final(text.ToString()), messages, toolCalls, turns, usage, lastModel);
+                        if (vs != null) { var vr = await VerifyStepAsync(vs, rec.Final(text.ToString()), messages, turn, external).ConfigureAwait(false); if (vr == 1) { rec.Carry = ""; continue; } if (vr == 2) return EndRun(runStart, rec.Final(text.ToString()), messages, toolCalls, turns, usage, lastModel, "incomplete", vs, "verify"); }
+                        return EndRun(runStart, rec.Final(text.ToString()), messages, toolCalls, turns, usage, lastModel, "done", vs);
                     }
                     rec.Carry = "";
                 }
@@ -1771,14 +1829,14 @@ public sealed partial class LlmClient
                     if (halted != null)
                     {
                         messages.Add(new Dictionary<string, object?> { ["role"] = "user", ["content"] = resultBlocks });
-                        return PendingRun(runStart, halted, messages, toolCalls, turns, usage, lastModel);
+                        return PendingRun(runStart, halted, messages, toolCalls, turns, usage, lastModel, vs);
                     }
                 }
                 messages.Add(new Dictionary<string, object?> { ["role"] = "user", ["content"] = resultBlocks });
                 RoundEnd(messages, turn, false, "");
             }
             // MaxTurns exhausted while the model was still emitting tool calls (§8 addendum).
-            return EndRun(runStart, "", messages, toolCalls, turns, usage, lastModel, "incomplete");
+            return EndRun(runStart, "", messages, toolCalls, turns, usage, lastModel, "incomplete", vs);
         }
         catch (Exception e)
         {
@@ -1828,6 +1886,7 @@ public sealed partial class LlmClient
         var runStart = NowMs();
         var lastModel = _opts.Model; // §8: the model of the last call this run made
         var rec = new StopRecoveryState(_opts.StopRecovery);
+        var vs = NewVerify(); // §8E
         var finished = new ConcurrentDictionary<string, ToolResult>(); // finished tool results, for an interrupted save
         var overflow = new OverflowState(); // §7F.1 reactive-compaction breaker
         var relocated = new Relocated(); // §8A adapter artifact — never enters `messages`
@@ -1867,6 +1926,8 @@ public sealed partial class LlmClient
                 var t0 = NowMs();
                 var beforeP = usage.PromptTokens;
                 var beforeC = usage.CompletionTokens;
+                var beforeCR = usage.CacheReadTokens;
+                var beforeCW = usage.CacheWriteTokens;
                 while (true)
                 {
                     try
@@ -1923,7 +1984,7 @@ public sealed partial class LlmClient
                     }
                 }
                 overflow.OkSince++;
-                Emit(MetricEvent.Llm(turnModel, "ok", NowMs() - t0, usage.PromptTokens - beforeP, usage.CompletionTokens - beforeC));
+                Emit(MetricEvent.Llm(turnModel, "ok", NowMs() - t0, usage.PromptTokens - beforeP, usage.CompletionTokens - beforeC, usage.CacheReadTokens - beforeCR, usage.CacheWriteTokens - beforeCW, _opts.Style));
                 _opts.Hooks?.AfterLLM?.Invoke(new AfterLLMEvent(new Dictionary<string, object?> { ["streamed"] = true }, turnModel, turn));
 
                 var (nudgeS, dropS) = rec.Decide(turn == MaxTurns() - 1, order.Count > 0,
@@ -1938,8 +1999,9 @@ public sealed partial class LlmClient
                 {
                     messages.Add(Msg("assistant", content.ToString()));
                     if (RoundEnd(messages, turn, true, rec.Final(content.ToString()))) { rec.Carry = ""; continue; }
+                    if (vs != null) { var vr = await VerifyStepAsync(vs, rec.Final(content.ToString()), messages, turn, external).ConfigureAwait(false); if (vr == 1) { rec.Carry = ""; continue; } if (vr == 2) { onEvent(StreamEvent.UsageEvent(usage.Copy())); var vdone = EndRun(runStart, rec.Final(content.ToString()), messages, toolCalls, turns, usage, lastModel, "incomplete", vs, "verify"); onEvent(StreamEvent.DoneEvent(vdone)); return vdone; } }
                     onEvent(StreamEvent.UsageEvent(usage.Copy()));
-                    var done0 = EndRun(runStart, rec.Final(content.ToString()), messages, toolCalls, turns, usage, lastModel);
+                    var done0 = EndRun(runStart, rec.Final(content.ToString()), messages, toolCalls, turns, usage, lastModel, "done", vs);
                     onEvent(StreamEvent.DoneEvent(done0));
                     return done0;
                 }
@@ -2004,7 +2066,7 @@ public sealed partial class LlmClient
                     if (halted != null)
                     {
                         RecordRelocation(relocated, relocations, messages.Count);
-                        var p = PendingRun(runStart, halted, messages, toolCalls, turns, usage, lastModel);
+                        var p = PendingRun(runStart, halted, messages, toolCalls, turns, usage, lastModel, vs);
                         onEvent(StreamEvent.DoneEvent(p));
                         return p;
                     }
@@ -2014,7 +2076,7 @@ public sealed partial class LlmClient
                 RoundEnd(messages, turn, false, "");
             }
             // MaxTurns exhausted while the model was still emitting tool calls (§8 addendum).
-            var done = EndRun(runStart, LastAssistantText(messages), messages, toolCalls, turns, usage, lastModel, "incomplete");
+            var done = EndRun(runStart, LastAssistantText(messages), messages, toolCalls, turns, usage, lastModel, "incomplete", vs);
             onEvent(StreamEvent.DoneEvent(done));
             return done;
         }
@@ -2043,6 +2105,7 @@ public sealed partial class LlmClient
         var runStart = NowMs();
         var lastModel = _opts.Model; // §8: the model of the last call this run made
         var rec = new StopRecoveryState(_opts.StopRecovery);
+        var vs = NewVerify(); // §8E
         var finished = new ConcurrentDictionary<string, ToolResult>(); // finished tool results, for an interrupted save
         var overflow = new OverflowState(); // §7F.1 reactive-compaction breaker
 
@@ -2076,6 +2139,8 @@ public sealed partial class LlmClient
                 var t0 = NowMs();
                 var beforeP = usage.PromptTokens;
                 var beforeC = usage.CompletionTokens;
+                var beforeCR = usage.CacheReadTokens;
+                var beforeCW = usage.CacheWriteTokens;
                 while (true)
                 {
                     try
@@ -2149,7 +2214,7 @@ public sealed partial class LlmClient
                     }
                 }
                 overflow.OkSince++;
-                Emit(MetricEvent.Llm(turnModel, "ok", NowMs() - t0, usage.PromptTokens - beforeP, usage.CompletionTokens - beforeC));
+                Emit(MetricEvent.Llm(turnModel, "ok", NowMs() - t0, usage.PromptTokens - beforeP, usage.CompletionTokens - beforeC, usage.CacheReadTokens - beforeCR, usage.CacheWriteTokens - beforeCW, _opts.Style));
                 _opts.Hooks?.AfterLLM?.Invoke(new AfterLLMEvent(new Dictionary<string, object?> { ["streamed"] = true }, turnModel, turn));
 
                 var contentBlocks = new List<object?>();
@@ -2194,8 +2259,9 @@ public sealed partial class LlmClient
                 if (stopReason != "tool_use" || uses.Count == 0)
                 {
                     if (RoundEnd(messages, turn, true, rec.Final(textS.ToString()))) { rec.Carry = ""; continue; }
+                    if (vs != null) { var vr = await VerifyStepAsync(vs, rec.Final(textS.ToString()), messages, turn, external).ConfigureAwait(false); if (vr == 1) { rec.Carry = ""; continue; } if (vr == 2) { onEvent(StreamEvent.UsageEvent(usage.Copy())); var vdone = EndRun(runStart, rec.Final(textS.ToString()), messages, toolCalls, turns, usage, lastModel, "incomplete", vs, "verify"); onEvent(StreamEvent.DoneEvent(vdone)); return vdone; } }
                     onEvent(StreamEvent.UsageEvent(usage.Copy()));
-                    var done0 = EndRun(runStart, rec.Final(textS.ToString()), messages, toolCalls, turns, usage, lastModel);
+                    var done0 = EndRun(runStart, rec.Final(textS.ToString()), messages, toolCalls, turns, usage, lastModel, "done", vs);
                     onEvent(StreamEvent.DoneEvent(done0));
                     return done0;
                 }
@@ -2248,7 +2314,7 @@ public sealed partial class LlmClient
                     if (halted != null)
                     {
                         messages.Add(new Dictionary<string, object?> { ["role"] = "user", ["content"] = results });
-                        var p = PendingRun(runStart, halted, messages, toolCalls, turns, usage, lastModel);
+                        var p = PendingRun(runStart, halted, messages, toolCalls, turns, usage, lastModel, vs);
                         onEvent(StreamEvent.DoneEvent(p));
                         return p;
                     }
@@ -2258,7 +2324,7 @@ public sealed partial class LlmClient
                 RoundEnd(messages, turn, false, "");
             }
             // MaxTurns exhausted while the model was still emitting tool calls (§8 addendum).
-            var done = EndRun(runStart, "", messages, toolCalls, turns, usage, lastModel, "incomplete");
+            var done = EndRun(runStart, "", messages, toolCalls, turns, usage, lastModel, "incomplete", vs);
             onEvent(StreamEvent.DoneEvent(done));
             return done;
         }
@@ -2461,7 +2527,7 @@ public sealed partial class LlmClient
             var data = await PostJsonAsync(url, headers, body, deadline, external).ConfigureAwait(false);
             var callModel = body.Get("model")?.ToString() ?? _opts.Model;
             var tok = PerCall(data.Get("usage") as IDictionary<string, object?>, style);
-            Emit(MetricEvent.Llm(callModel, "ok", NowMs() - t0, tok.Prompt, tok.Completion));
+            Emit(MetricEvent.Llm(callModel, "ok", NowMs() - t0, tok.Prompt, tok.Completion, tok.CacheRead, tok.CacheWrite, _opts.Style));
             return data;
         }
         catch (Exception)

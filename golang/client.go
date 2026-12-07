@@ -177,6 +177,16 @@ type ClientOptions struct {
 	// MCP result degrades to a text placeholder and warns once. "error" ⇒ always
 	// error; "text" ⇒ always degrade. A part is NEVER dropped silently.
 	OnUnsupportedPart string
+	// Verify (§8E), when set, runs each time the model finishes WITHOUT tool
+	// calls. A failed outcome (OK false, or a returned error whose text becomes
+	// the output) appends Output as one plain user message and continues; each
+	// such retry consumes a turn. Passing gives a normal "done". Retries
+	// exhausted (MaxVerifyRetries) or no turn left gives Status "incomplete",
+	// Limit "verify". Works on the last allowed turn, in every loop (streaming
+	// included). Nil is byte-identical to today.
+	Verify func(ctx context.Context, ev VerifyEvent) (VerifyOutcome, error)
+	// MaxVerifyRetries caps the verify retries; 0 means 3.
+	MaxVerifyRetries int
 }
 
 // Tier (§8 Resilience) is what to do with a failed LLM call: retry it (within the
@@ -231,6 +241,17 @@ type MetricEvent struct {
 	// PromptTokens / CompletionTokens are the per-call token counts ("llm").
 	PromptTokens     int
 	CompletionTokens int
+	// CacheReadTokens / CacheWriteTokens are the per-call prompt-cache tokens ("llm"),
+	// 0 when the provider reports none. PromptTokens stays as the provider reports it:
+	// anthropic EXCLUDES cache tokens (context = prompt+cacheRead+cacheWrite), openai
+	// INCLUDES the cached part in PromptTokens (do not add CacheReadTokens again).
+	CacheReadTokens  int
+	CacheWriteTokens int
+	// CacheHitShare (§8E, "llm") is CacheReadTokens over the total input of the
+	// call, 0..1 and 0 when there is no cache data. Total input is
+	// PromptTokens+CacheReadTokens+CacheWriteTokens under anthropic and
+	// PromptTokens under openai (which already includes the cached part).
+	CacheHitShare float64
 	// Tool is the tool name ("tool").
 	Tool string
 	// Source is where the tool came from ("mcp"/"skill"/"native"/… else "custom") ("tool").
@@ -512,6 +533,15 @@ type RunResult struct {
 	Limit string `json:"limit,omitempty"`
 	// Pending is the unresolved suspension — present iff Status == "pending" (§10).
 	Pending *Request `json:"pending,omitempty"`
+	// ConversationID is the id the run was stored under (Ask / AskStream /
+	// StreamWithID with a non-empty id); empty for Run and id-less calls (§8E).
+	ConversationID string `json:"conversationId,omitempty"`
+	// Resumable is true iff Status == "incomplete" (§8E): the stored history is
+	// safe to continue by calling Ask again with the same id.
+	Resumable bool `json:"resumable,omitempty"`
+	// Verify reports the verify-and-retry outcome; non-nil iff
+	// ClientOptions.Verify was configured (§8E).
+	Verify *VerifyReport `json:"verify,omitempty"`
 }
 
 // StreamEvent is one event emitted on the channel returned by Client.Stream.
@@ -653,8 +683,13 @@ func (c *Client) emit(ev MetricEvent) {
 }
 
 // emitLLM emits an "llm" metric event for one model call.
-func (c *Client) emitLLM(model, status string, start time.Time, prompt, completion int) {
-	c.emit(MetricEvent{Event: "llm", Model: model, Status: status, Ms: msSince(start), PromptTokens: prompt, CompletionTokens: completion})
+func (c *Client) emitLLM(model, status string, start time.Time, prompt, completion int, cache ...int) {
+	ev := MetricEvent{Event: "llm", Model: model, Status: status, Ms: msSince(start), PromptTokens: prompt, CompletionTokens: completion}
+	if len(cache) == 2 {
+		ev.CacheReadTokens, ev.CacheWriteTokens = cache[0], cache[1]
+		ev.CacheHitShare = c.cacheHitShare(prompt, cache[0], cache[1])
+	}
+	c.emit(ev)
 }
 
 // endRun emits the terminal (success) "run" metric event and builds the
@@ -674,6 +709,7 @@ func (c *Client) endRunExhausted(model string, start time.Time, text string, mes
 	if text == "" {
 		res.Status = "incomplete"
 		res.Limit = "maxTurns"
+		res.Resumable = true
 	}
 	return res
 }
@@ -777,6 +813,7 @@ func (c *Client) timedOutRun(model string, messages []any, toolCalls []ToolCall,
 	res := c.result(model, "", messages, toolCalls, turns, usage)
 	res.Status = "incomplete"
 	res.Limit = "timeout"
+	res.Resumable = true
 	return res, &RunTimeoutError{TimeoutMs: c.opts.TimeoutMs}
 }
 
@@ -1030,6 +1067,7 @@ func (c *Client) AskStream(ctx context.Context, prompt string, tk *Toolkit, id s
 	}
 	sink := &partialTranscript{}
 	res, err := c.RunWithHistory(withPartialSink(ctx, sink), prompt, tk, history)
+	res.ConversationID = id
 	if err != nil {
 		c.savePartial(id, history, prompt, tk, sink) // an interrupted turn is still saved; the error wins
 		return res, err
@@ -1351,6 +1389,7 @@ func (c *Client) runOpenAI(ctx context.Context, prompt any, tk *Toolkit, history
 	runStart := time.Now()
 	lastModel := c.opts.Model // the model of the last call made (SPEC §8: reported = transmitted)
 	rec := &stopRecovery{on: c.opts.StopRecovery}
+	vs := c.newVerify()
 	// Any error path emits the terminal "run" error event exactly once; success
 	// paths emit via endRun (so err is nil here and this is a no-op).
 	defer func() {
@@ -1440,7 +1479,9 @@ func (c *Client) runOpenAI(ctx context.Context, prompt any, tk *Toolkit, history
 			return RunResult{}, err
 		}
 		p, cp := perCall(data.Usage, string(StyleOpenAI))
-		c.emitLLM(turnModel, "ok", t0, p, cp)
+		var cu Usage
+		addUsage(&cu, data.Usage, string(StyleOpenAI))
+		c.emitLLM(turnModel, "ok", t0, p, cp, cu.CacheReadTokens, cu.CacheWriteTokens)
 		addUsage(&usage, data.Usage, string(StyleOpenAI))
 		if c.opts.Hooks != nil && c.opts.Hooks.AfterLLM != nil {
 			if err := c.opts.Hooks.AfterLLM(ctx, AfterLLMEvent{Response: decodeResponse(raw), Model: turnModel, Turn: turn}); err != nil {
@@ -1489,7 +1530,14 @@ func (c *Client) runOpenAI(ctx context.Context, prompt any, tk *Toolkit, history
 				rec.carry = ""
 				continue
 			}
-			return c.endRun(lastModel, runStart, rec.final(msg.Content), messages, toolCalls, turns, usage), nil
+			if v := rec.final(msg.Content); vs != nil {
+				var vmore bool
+				if messages, vmore = c.verifyTurn(ctx, vs, messages, turn, v); vmore {
+					rec.carry = ""
+					continue
+				}
+			}
+			return c.endRunVerified(vs, c.endRun(lastModel, runStart, rec.final(msg.Content), messages, toolCalls, turns, usage)), nil
 		}
 		rec.carry = ""
 
@@ -1673,6 +1721,7 @@ func (c *Client) runAnthropic(ctx context.Context, prompt any, tk *Toolkit, hist
 	turns := 0
 	runStart := time.Now()
 	rec := &stopRecovery{on: c.opts.StopRecovery}
+	vs := c.newVerify()
 	lastModel := c.opts.Model // the model of the last call made (SPEC §8: reported = transmitted)
 	defer func() {
 		if err != nil {
@@ -1762,7 +1811,9 @@ func (c *Client) runAnthropic(ctx context.Context, prompt any, tk *Toolkit, hist
 			return RunResult{}, err
 		}
 		p, cp := perCall(data.Usage, string(StyleAnthropic))
-		c.emitLLM(turnModel, "ok", t0, p, cp)
+		var cu Usage
+		addUsage(&cu, data.Usage, string(StyleAnthropic))
+		c.emitLLM(turnModel, "ok", t0, p, cp, cu.CacheReadTokens, cu.CacheWriteTokens)
 		addUsage(&usage, data.Usage, string(StyleAnthropic))
 		if c.opts.Hooks != nil && c.opts.Hooks.AfterLLM != nil {
 			if err := c.opts.Hooks.AfterLLM(ctx, AfterLLMEvent{Response: decodeResponse(raw), Model: turnModel, Turn: turn}); err != nil {
@@ -1823,7 +1874,14 @@ func (c *Client) runAnthropic(ctx context.Context, prompt any, tk *Toolkit, hist
 				rec.carry = ""
 				continue
 			}
-			return c.endRun(lastModel, runStart, rec.final(strings.Join(textParts, "")), messages, toolCalls, turns, usage), nil
+			if v := rec.final(strings.Join(textParts, "")); vs != nil {
+				var vmore bool
+				if messages, vmore = c.verifyTurn(ctx, vs, messages, turn, v); vmore {
+					rec.carry = ""
+					continue
+				}
+			}
+			return c.endRunVerified(vs, c.endRun(lastModel, runStart, rec.final(strings.Join(textParts, "")), messages, toolCalls, turns, usage)), nil
 		}
 		rec.carry = ""
 
@@ -2003,6 +2061,9 @@ func (c *Client) StreamWithID(ctx context.Context, prompt string, tk *Toolkit, i
 			}
 		}()
 		for ev := range inner {
+			if ev.Type == "done" && ev.Result != nil {
+				ev.Result.ConversationID = id
+			}
 			if ev.Type == "error" {
 				c.savePartial(id, history, prompt, tk, sink) // interrupted turn: save, still emit the error
 			}
@@ -2043,6 +2104,7 @@ func (c *Client) streamOpenAI(ctx context.Context, prompt any, tk *Toolkit, hist
 	turns := 0
 	runStart := time.Now()
 	rec := &stopRecovery{on: c.opts.StopRecovery}
+	vs := c.newVerify()
 	lastModel := c.opts.Model // the model of the last call made (SPEC §8: reported = transmitted)
 	defer func() {
 		if err != nil {
@@ -2126,6 +2188,7 @@ func (c *Client) streamOpenAI(ctx context.Context, prompt any, tk *Toolkit, hist
 			messages = compacted
 		}
 		beforeP, beforeC := usage.PromptTokens, usage.CompletionTokens
+		beforeCR, beforeCW := usage.CacheReadTokens, usage.CacheWriteTokens
 
 		var content strings.Builder
 		// acc maps tool_call index -> assembled call; order preserves first-seen index.
@@ -2194,7 +2257,7 @@ func (c *Client) streamOpenAI(ctx context.Context, prompt any, tk *Toolkit, hist
 			c.emitLLM(turnModel, "error", t0, 0, 0)
 			return sErr
 		}
-		c.emitLLM(turnModel, "ok", t0, usage.PromptTokens-beforeP, usage.CompletionTokens-beforeC)
+		c.emitLLM(turnModel, "ok", t0, usage.PromptTokens-beforeP, usage.CompletionTokens-beforeC, usage.CacheReadTokens-beforeCR, usage.CacheWriteTokens-beforeCW)
 		if c.opts.Hooks != nil && c.opts.Hooks.AfterLLM != nil {
 			if err := c.opts.Hooks.AfterLLM(ctx, AfterLLMEvent{Response: map[string]any{"streamed": true}, Model: turnModel, Turn: turn}); err != nil {
 				return err
@@ -2226,9 +2289,16 @@ func (c *Client) streamOpenAI(ctx context.Context, prompt any, tk *Toolkit, hist
 				rec.carry = ""
 				continue
 			}
+			if v := rec.final(text); vs != nil {
+				var vmore bool
+				if messages, vmore = c.verifyTurn(ctx, vs, messages, turn, v); vmore {
+					rec.carry = ""
+					continue
+				}
+			}
 			u := usage
 			ch <- StreamEvent{Type: "usage", Usage: &u}
-			res := c.endRun(lastModel, runStart, rec.final(text), messages, toolCalls, turns, usage)
+			res := c.endRunVerified(vs, c.endRun(lastModel, runStart, rec.final(text), messages, toolCalls, turns, usage))
 			withAgentFilesResult(ctx, &res)
 			ch <- StreamEvent{Type: "done", Result: &res, Usage: &u}
 			return nil
@@ -2370,6 +2440,7 @@ func (c *Client) streamAnthropic(ctx context.Context, prompt any, tk *Toolkit, h
 	turns := 0
 	runStart := time.Now()
 	rec := &stopRecovery{on: c.opts.StopRecovery}
+	vs := c.newVerify()
 	lastModel := c.opts.Model // the model of the last call made (SPEC §8: reported = transmitted)
 	defer func() {
 		if err != nil {
@@ -2457,6 +2528,7 @@ func (c *Client) streamAnthropic(ctx context.Context, prompt any, tk *Toolkit, h
 			messages = compacted
 		}
 		beforeP, beforeC := usage.PromptTokens, usage.CompletionTokens
+		beforeCR, beforeCW := usage.CacheReadTokens, usage.CacheWriteTokens
 
 		blocks := map[int]*streamBlock{}
 		var order []int
@@ -2522,7 +2594,7 @@ func (c *Client) streamAnthropic(ctx context.Context, prompt any, tk *Toolkit, h
 			c.emitLLM(turnModel, "error", t0, 0, 0)
 			return sErr
 		}
-		c.emitLLM(turnModel, "ok", t0, usage.PromptTokens-beforeP, usage.CompletionTokens-beforeC)
+		c.emitLLM(turnModel, "ok", t0, usage.PromptTokens-beforeP, usage.CompletionTokens-beforeC, usage.CacheReadTokens-beforeCR, usage.CacheWriteTokens-beforeCW)
 		if c.opts.Hooks != nil && c.opts.Hooks.AfterLLM != nil {
 			if err := c.opts.Hooks.AfterLLM(ctx, AfterLLMEvent{Response: map[string]any{"streamed": true}, Model: turnModel, Turn: turn}); err != nil {
 				return err
@@ -2570,9 +2642,16 @@ func (c *Client) streamAnthropic(ctx context.Context, prompt any, tk *Toolkit, h
 				rec.carry = ""
 				continue
 			}
+			if vs != nil {
+				var vmore bool
+				if messages, vmore = c.verifyTurn(ctx, vs, messages, turn, text); vmore {
+					rec.carry = ""
+					continue
+				}
+			}
 			u := usage
 			ch <- StreamEvent{Type: "usage", Usage: &u}
-			res := c.endRun(lastModel, runStart, text, messages, toolCalls, turns, usage)
+			res := c.endRunVerified(vs, c.endRun(lastModel, runStart, text, messages, toolCalls, turns, usage))
 			withAgentFilesResult(ctx, &res)
 			ch <- StreamEvent{Type: "done", Result: &res, Usage: &u}
 			return nil

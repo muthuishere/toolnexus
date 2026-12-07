@@ -1,0 +1,48 @@
+---
+title: "Harness styles: default, freehand, codemode"
+description: "Three ways to drive a model with the same toolkit. Default is the guarded client; freehand and codemode are opt-in trusted styles. Pick by model strength and by how much you trust the box."
+---
+
+import { Tabs, TabItem, Aside } from '@astrojs/starlight/components';
+
+Toolnexus ships one client loop (the **default**) and two opt-in styles built only on its public API:
+**freehand** (one `bash` tool, the model manages its own context) and **codemode** (one `REPL`
+tool, the toolkit becomes a JavaScript API). Core is untouched: a program that never imports them
+behaves byte-identically. All three exist in all eight languages. Contract: SPEC section 8D.
+
+## Choose
+
+| | Default client | Freehand | Codemode |
+|---|---|---|---|
+| What the model sees | every tool, full schema (or tiers) | `bash`, `history` | `REPL`, `Poll` |
+| Your MCP / skills / native tools | direct tool calls | not exposed; the model uses the shell | `tools.<name>(args)` inside scripts |
+| Context management | automatic compaction, stop-recovery | **none**; the model prunes via `history` | the default loop's |
+| Guards (`beforeTool`, permissions, completion gate) | on | **off** | off for inner calls; the outer `REPL` call is gateable |
+| Parallel fan-out in one turn | tool scheduling | the shell's own | `Promise.all` in one script |
+| Prompt size | grows with tool count | a few lines | a few lines plus tool names |
+| Runs code on your machine | only if you enable builtins | always | always (Node subprocess) |
+| Best with | any model | strong frontier models | models that write reliable JavaScript |
+
+<Aside type="caution" title="Freehand wins on frontier models and loses on weaker ones">
+Freehand removes the scaffolding: no compaction, no stop-recovery, no schema guidance. A frontier
+model that plans well and prunes its own history gets a smaller prompt, a stable cache prefix and
+fewer wasted turns. A weaker model drifts, forgets to prune, loops on a failing command or stops
+early, and nothing catches it. If you have not measured your model on your task, start with the
+default client.
+</Aside>
+
+<Aside type="danger" title="Trusted mode">
+Choosing freehand or codemode drops the guard layer on purpose. Freehand runs whatever shell
+command the model writes. Codemode runs whatever JavaScript the model writes, and the tool calls
+made inside the script do **not** pass `beforeTool` / `afterTool` or permission gating. On first
+construction in a process each style prints one warning to stderr naming what is off. Pass
+`acknowledgeTrusted: true` (idiomatic casing per language: `acknowledge_trusted`,
+`AcknowledgeTrusted`, `:acknowledge-trusted`) only after you have decided that is acceptable,
+for example inside a disposable container.
+</Aside>
+
+## Pages
+
+- [Freehand](/toolnexus/harness-styles/freehand/): bash plus self-pruned history.
+- [Codemode](/toolnexus/harness-styles/codemode/): the toolkit as a JavaScript API.
+- [Long runs](/toolnexus/harness-styles/long-runs/): cache tokens, verify-and-retry, resume by id, cache-hit share. These work with every style.

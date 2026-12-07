@@ -11,8 +11,8 @@ use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    AfterLlmEvent, BeforeLlmEvent, Client, ClientError, Style, Usage, add_usage, emit, per_call,
-    safe_json_args,
+    AfterLlmEvent, BeforeLlmEvent, Client, ClientError, Style, Usage, add_usage, cache_per_call,
+    emit, per_call, safe_json_args,
 };
 use crate::tool::ContentPart;
 use crate::toolkit::Toolkit;
@@ -180,29 +180,29 @@ impl Client {
         let resp = match self.llm_fetch(endpoint, headers, &raw, cancel, None).await {
             Ok(r) => r,
             Err(e) => {
-                self.emit_llm(model, "error", t0, 0, 0);
+                self.emit_llm(model, "error", t0, 0, 0, (0, 0));
                 return Err(e);
             }
         };
         if !(200..300).contains(&resp.status) {
-            self.emit_llm(model, "error", t0, 0, 0);
+            self.emit_llm(model, "error", t0, 0, 0, (0, 0));
             return Err(Self::provider_error(resp).await);
         }
         let bytes = match resp.read_all().await {
             Ok(b) => b,
             Err(e) => {
-                self.emit_llm(model, "error", t0, 0, 0);
+                self.emit_llm(model, "error", t0, 0, 0, (0, 0));
                 return Err(e);
             }
         };
         let data: Value = match serde_json::from_slice(&bytes) {
             Ok(v @ Value::Object(_)) => v,
             Ok(_) => {
-                self.emit_llm(model, "error", t0, 0, 0);
+                self.emit_llm(model, "error", t0, 0, 0, (0, 0));
                 return Err(ClientError::Decode("response is not an object".into()));
             }
             Err(e) => {
-                self.emit_llm(model, "error", t0, 0, 0);
+                self.emit_llm(model, "error", t0, 0, 0, (0, 0));
                 return Err(ClientError::Decode(e.to_string()));
             }
         };
@@ -253,7 +253,14 @@ impl Client {
             .await?;
         let usage = data.get("usage").cloned().unwrap_or(Value::Null);
         let (p, c) = per_call(&usage, Style::OpenAI);
-        self.emit_llm(&model, "ok", t0, p, c);
+        self.emit_llm(
+            &model,
+            "ok",
+            t0,
+            p,
+            c,
+            cache_per_call(&usage, Style::OpenAI),
+        );
         let mut out = TranslateResult {
             model: model.clone(),
             raw,
@@ -341,7 +348,14 @@ impl Client {
             .await?;
         let usage = data.get("usage").cloned().unwrap_or(Value::Null);
         let (p, c) = per_call(&usage, Style::Anthropic);
-        self.emit_llm(&model, "ok", t0, p, c);
+        self.emit_llm(
+            &model,
+            "ok",
+            t0,
+            p,
+            c,
+            cache_per_call(&usage, Style::Anthropic),
+        );
         let mut out = TranslateResult {
             model: model.clone(),
             raw,

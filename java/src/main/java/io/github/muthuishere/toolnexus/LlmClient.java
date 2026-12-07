@@ -92,6 +92,13 @@ public final class LlmClient {
      */
     public record ErrorInfo(Throwable error, int status, int attempt, boolean retryable) {}
 
+    /** SPEC 8E: what {@link Options#verify} receives. */
+    public record VerifyInput(String text, List<Object> messages, int turn) {}
+    /** SPEC 8E: what {@link Options#verify} returns. */
+    public record VerifyResult(boolean ok, String output) {}
+    /** SPEC 8E: {@link RunResult#verify} - present iff verify was configured. */
+    public record VerifyReport(boolean passed, int retries, String output) {}
+
     public static final class Options {
         public String baseUrl;
         public String style; // "openai" | "anthropic"
@@ -109,6 +116,12 @@ public final class LlmClient {
         public Map<String, String> headers;
         public String systemPrompt;
         public Integer maxTurns;       // default 10
+        /** SPEC 8E verify-and-retry: runs when the model finishes WITHOUT tool calls. {@code ok=false}
+         * appends {@code output} as one user message and continues (a throw counts as
+         * {@code ok=false} with the error text). Null (default) => unchanged. */
+        public Function<VerifyInput, VerifyResult> verify;
+        /** Verify retries before the run stops {@code incomplete}/{@code "verify"}. Default 3. */
+        public Integer maxVerifyRetries;
         /** SPEC §8 "Stop-reason recovery" (default false): answer a malformed tool call with a
          * corrective message (once), a truncated reply (length/max_tokens) with a continue message
          * (up to 3 times, text joined) and an empty answer with a nudge (once). Off ⇒ unchanged. */
@@ -214,6 +227,8 @@ public final class LlmClient {
         public Options headers(Map<String, String> v) { this.headers = v; return this; }
         public Options systemPrompt(String v) { this.systemPrompt = v; return this; }
         public Options maxTurns(int v) { this.maxTurns = v; return this; }
+        public Options verify(Function<VerifyInput, VerifyResult> v) { this.verify = v; return this; }
+        public Options maxVerifyRetries(int v) { this.maxVerifyRetries = v; return this; }
         public Options stopRecovery(boolean v) { this.stopRecovery = v; return this; }
         public Options maxToolConcurrency(int v) { this.maxToolConcurrency = v; return this; }
         public Options hooks(Hooks v) { this.hooks = v; return this; }
@@ -255,9 +270,31 @@ public final class LlmClient {
         String event();
 
         /** One LLM round trip. */
-        record Llm(String model, String status, long ms, long promptTokens, long completionTokens)
-                implements MetricEvent {
+        record Llm(String model, String status, long ms, long promptTokens, long completionTokens,
+                   long cacheReadTokens, long cacheWriteTokens, double cacheHitShare) implements MetricEvent {
+            /** Cache fields but no share (0.0; the loop sites pass the computed share). */
+            public Llm(String model, String status, long ms, long promptTokens, long completionTokens,
+                       long cacheReadTokens, long cacheWriteTokens) {
+                this(model, status, ms, promptTokens, completionTokens, cacheReadTokens, cacheWriteTokens, 0.0);
+            }
+            /** Without cache data (both cache fields 0). */
+            public Llm(String model, String status, long ms, long promptTokens, long completionTokens) {
+                this(model, status, ms, promptTokens, completionTokens, 0, 0);
+            }
+            // cacheHitShare (SPEC 8E): cacheRead / total input in 0..1, 0 when no cache data. Total input
+            // = promptTokens + cacheRead + cacheWrite for anthropic, = promptTokens for openai.
+            // cacheReadTokens / cacheWriteTokens: per-call prompt-cache tokens, 0 when the provider
+            // reports none. promptTokens stays as the provider reports it: anthropic EXCLUDES cache
+            // tokens (context = prompt + cacheRead + cacheWrite), openai INCLUDES the cached part in
+            // promptTokens (do not add cacheReadTokens again).
             @Override public String event() { return "llm"; }
+        }
+
+        /** SPEC 8E cache-hit share of one call: 0..1, 0 when there is no cache data. */
+        static double cacheShare(String style, long promptTokens, long cacheRead, long cacheWrite) {
+            long total = "anthropic".equals(style) ? promptTokens + cacheRead + cacheWrite : promptTokens;
+            if (cacheRead <= 0 || total <= 0) return 0.0;
+            return Math.min(1.0, (double) cacheRead / (double) total);
         }
 
         /** One tool call. {@code pending} marks a §10 suspension (never counted as an error). */
@@ -1146,6 +1183,12 @@ public final class LlmClient {
         /** §8/§7G: every non-text part produced by tool calls this run, in call order
          * ({@code from} = tool name, {@code callId} = the model's tool-call id). Never null. */
         public final List<RunFile> files;
+        /** SPEC 8E: the conversation id used by ask/stream; {@code ""} for a run without an id. */
+        public String conversationId = "";
+        /** SPEC 8E: true iff {@code status == "incomplete"} (ask again with the same id continues). */
+        public final boolean resumable;
+        /** SPEC 8E: verify outcome - non-null iff {@link Options#verify} was configured. */
+        public VerifyReport verify;
 
         RunResult(String text, List<Object> messages, List<ToolCall> toolCalls,
                   int turns, Usage usage, String model) {
@@ -1170,6 +1213,7 @@ public final class LlmClient {
             this.status = status;
             this.pending = pending;
             this.limit = limit;
+            this.resumable = "incomplete".equals(status);
             List<RunFile> fs = runFiles(toolCalls);
             List<RunFile> agent = InProcess.AGENT_FILES.get();
             if (agent != null) {
@@ -2020,6 +2064,7 @@ public final class LlmClient {
             throw e;
         }
         store.save(id, result.messages);
+        result.conversationId = id;
         return result;
     }
 
@@ -2192,6 +2237,7 @@ public final class LlmClient {
             throw e;
         }
         store.save(id, result.messages);
+        result.conversationId = id;
         return result;
     }
 
@@ -2482,32 +2528,78 @@ public final class LlmClient {
     }
 
     /** Emit the terminal {@code run} metric event and build the {@link RunResult}. */
-    private RunResult endRun(String model, long runStart, String text, List<Object> messages,
+    private RunResult endRun(VerifyState vs, String model, long runStart, String text, List<Object> messages,
                              List<ToolCall> toolCalls, int turns, Usage usage) {
         emit(new MetricEvent.Run(model, turns, toolCalls.size(), usage.totalTokens,
                 System.currentTimeMillis() - runStart, null));
-        return new RunResult(text, messages, toolCalls, turns, usage, model);
+        return attach(new RunResult(text, messages, toolCalls, turns, usage, model), vs);
     }
 
     /** §7D/§8 addendum: the run hit its turn cap while the model was still emitting tool calls —
      * a loud limit stop ({@code status="incomplete"}), never a silent {@code "done"}. The partial
      * transcript and tool calls are preserved. */
-    private RunResult incompleteRun(String model, long runStart, String text, List<Object> messages,
+    private RunResult incompleteRun(VerifyState vs, String model, long runStart, String text, List<Object> messages,
                                     List<ToolCall> toolCalls, int turns, Usage usage) {
+        return incompleteRun(vs, "maxTurns", model, runStart, text, messages, toolCalls, turns, usage);
+    }
+
+    private RunResult incompleteRun(VerifyState vs, String limit, String model, long runStart, String text,
+                                    List<Object> messages, List<ToolCall> toolCalls, int turns, Usage usage) {
         emit(new MetricEvent.Run(model, turns, toolCalls.size(), usage.totalTokens,
                 System.currentTimeMillis() - runStart, null));
-        return new RunResult(text, messages, toolCalls, turns, usage, model, "incomplete", null,
-                "maxTurns");
+        return attach(new RunResult(text, messages, toolCalls, turns, usage, model, "incomplete", null,
+                limit), vs);
     }
 
     /** §10: a run halted because a tool suspended and no {@code waitFor} was configured. Returns a
      * {@link RunResult} with {@code status="pending"} and the {@code request} to resume later. */
-    private RunResult pendingRun(String model, long runStart, Request request, List<Object> messages,
+    private RunResult pendingRun(VerifyState vs, String model, long runStart, Request request, List<Object> messages,
                                  List<ToolCall> toolCalls, int turns, Usage usage) {
         emit(new MetricEvent.Run(model, turns, toolCalls.size(), usage.totalTokens,
                 System.currentTimeMillis() - runStart, null));
-        return new RunResult(request.prompt(), messages, toolCalls, turns, usage, model,
-                "pending", request);
+        return attach(new RunResult(request.prompt(), messages, toolCalls, turns, usage, model,
+                "pending", request), vs);
+    }
+
+    /** SPEC 8E per-run verify bookkeeping; null when {@link Options#verify} is not set. */
+    private static final class VerifyState {
+        int retries;
+        boolean passed;
+        String output = "";
+    }
+
+    private VerifyState newVerify() {
+        return opts.verify != null ? new VerifyState() : null;
+    }
+
+    private static RunResult attach(RunResult r, VerifyState vs) {
+        if (vs != null) r.verify = new VerifyReport(vs.passed, vs.retries, vs.output);
+        return r;
+    }
+
+    private static final int VERIFY_NONE = 0, VERIFY_RETRY = 1, VERIFY_EXHAUSTED = 2;
+
+    /** SPEC 8E: judge a final (no-tool-call) answer. NONE => proceed to done; RETRY => the feedback
+     * was appended as a user message, run another turn; EXHAUSTED => stop incomplete/"verify". */
+    private int verifyGate(VerifyState vs, List<Object> messages, String text, int turn) {
+        if (vs == null) return VERIFY_NONE;
+        VerifyResult res;
+        try {
+            res = opts.verify.apply(new VerifyInput(text, List.copyOf(messages), turn));
+            if (res == null) res = new VerifyResult(false, "verify returned no result");
+        } catch (CancelledException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            res = new VerifyResult(false, e.getMessage() != null ? e.getMessage() : e.toString());
+        }
+        vs.output = res.output() == null ? "" : res.output();
+        if (res.ok()) { vs.passed = true; return VERIFY_NONE; }
+        vs.passed = false;
+        int max = opts.maxVerifyRetries != null ? opts.maxVerifyRetries : 3;
+        if (vs.retries >= max || turn + 1 >= maxTurns()) return VERIFY_EXHAUSTED;
+        vs.retries++;
+        messages.add(msg("user", vs.output));
+        return VERIFY_RETRY;
     }
 
     /** Emit a {@code run} error metric event (once, on a thrown run). */
@@ -2537,6 +2629,7 @@ public final class LlmClient {
         Usage usage = new Usage();
         int turns = 0;
         long runStart = System.currentTimeMillis();
+        VerifyState vs = newVerify();
         String[] lastModel = {opts.model}; // §8: the model of the last model call (reported)
         StopRecovery rec = new StopRecovery(opts.stopRecovery);
         // §8A: tool message -> the synthetic user message spliced in after it on the wire only.
@@ -2616,7 +2709,11 @@ public final class LlmClient {
                 }
                 if (calls == null || calls.isEmpty()) {
                     if (roundEnd(messages, turn, true, rec.carry + msgText)) { rec.carry = ""; continue; }
-                    return endRun(lastModel[0], runStart, rec.carry + msgText,
+                    int vr = verifyGate(vs, messages, rec.carry + msgText, turn);
+                    if (vr == VERIFY_RETRY) { rec.carry = ""; continue; }
+                    if (vr == VERIFY_EXHAUSTED) return incompleteRun(vs, "verify", lastModel[0], runStart, rec.carry + msgText,
+                            messages, toolCalls, turns, usage);
+                    return endRun(vs, lastModel[0], runStart, rec.carry + msgText,
                             messages, toolCalls, turns, usage);
                 }
                 rec.carry = "";
@@ -2670,7 +2767,7 @@ public final class LlmClient {
                     messages.add(toolMsgs[i]);
                     collectRelocated(relocatedBlocks, callNames[i], callIds[i], results[i]);
                     if (haltedAt[i] != null) {
-                        return pendingRun(lastModel[0], runStart, haltedAt[i], messages, toolCalls, turns, usage);
+                        return pendingRun(vs, lastModel[0], runStart, haltedAt[i], messages, toolCalls, turns, usage);
                     }
                 }
                 // §8A: ONE synthetic user message per assistant turn, in tool-call order, spliced
@@ -2680,7 +2777,7 @@ public final class LlmClient {
                 }
                 roundEnd(messages, turn, false, "");
             }
-            return incompleteRun(lastModel[0], runStart, lastAssistantText(messages), messages, toolCalls, turns, usage);
+            return incompleteRun(vs, lastModel[0], runStart, lastAssistantText(messages), messages, toolCalls, turns, usage);
         } catch (RuntimeException e) {
             emitRunError(lastModel[0], runStart, toolCalls, turns, usage, e);
             reportAbort(onAbort, messages, inflight);
@@ -2710,6 +2807,7 @@ public final class LlmClient {
         Usage usage = new Usage();
         int turns = 0;
         long runStart = System.currentTimeMillis();
+        VerifyState vs = newVerify();
         String[] lastModel = {opts.model}; // §8: the model of the last model call (reported)
         StopRecovery rec = new StopRecovery(opts.stopRecovery);
 
@@ -2805,7 +2903,11 @@ public final class LlmClient {
                 }
                 if (uses.isEmpty()) {
                     if (roundEnd(messages, turn, true, rec.carry + text)) { rec.carry = ""; continue; }
-                    return endRun(lastModel[0], runStart, rec.carry + text, messages, toolCalls, turns, usage);
+                    int vr = verifyGate(vs, messages, rec.carry + text, turn);
+                    if (vr == VERIFY_RETRY) { rec.carry = ""; continue; }
+                    if (vr == VERIFY_EXHAUSTED) return incompleteRun(vs, "verify", lastModel[0], runStart, rec.carry + text,
+                            messages, toolCalls, turns, usage);
+                    return endRun(vs, lastModel[0], runStart, rec.carry + text, messages, toolCalls, turns, usage);
                 }
                 rec.carry = "";
 
@@ -2864,11 +2966,11 @@ public final class LlmClient {
                 userMsg.put("content", resultTurn);
                 messages.add(userMsg);
                 if (halted != null) {
-                    return pendingRun(lastModel[0], runStart, halted, messages, toolCalls, turns, usage);
+                    return pendingRun(vs, lastModel[0], runStart, halted, messages, toolCalls, turns, usage);
                 }
                 roundEnd(messages, turn, false, "");
             }
-            return incompleteRun(lastModel[0], runStart, "", messages, toolCalls, turns, usage);
+            return incompleteRun(vs, lastModel[0], runStart, "", messages, toolCalls, turns, usage);
         } catch (RuntimeException e) {
             emitRunError(lastModel[0], runStart, toolCalls, turns, usage, e);
             reportAbort(onAbort, messages, inflight);
@@ -2899,6 +3001,7 @@ public final class LlmClient {
         Usage usage = new Usage();
         int turns = 0;
         long runStart = System.currentTimeMillis();
+        VerifyState vs = newVerify();
         String[] lastModel = {opts.model}; // §8: the model of the last model call (reported)
         StopRecovery rec = new StopRecovery(opts.stopRecovery);
         // §8A: tool message -> the synthetic user message spliced in after it on the wire only.
@@ -2946,6 +3049,7 @@ public final class LlmClient {
 
                 long t0 = System.currentTimeMillis();
                 long beforeP = usage.promptTokens, beforeC = usage.completionTokens;
+                long beforeCR = usage.cacheReadTokens, beforeCW = usage.cacheWriteTokens;
                 StringBuilder content = new StringBuilder();
                 // index -> accumulated tool call (id/name/args assembled across deltas).
                 Map<Integer, String[]> acc = new LinkedHashMap<>(); // [id, name, args]
@@ -3011,7 +3115,10 @@ public final class LlmClient {
                 }
                 overflow.okSince++;
                 emit(new MetricEvent.Llm(turnModel, "ok", System.currentTimeMillis() - t0,
-                        usage.promptTokens - beforeP, usage.completionTokens - beforeC));
+                        usage.promptTokens - beforeP, usage.completionTokens - beforeC,
+                        usage.cacheReadTokens - beforeCR, usage.cacheWriteTokens - beforeCW,
+                        MetricEvent.cacheShare("openai", usage.promptTokens - beforeP,
+                                usage.cacheReadTokens - beforeCR, usage.cacheWriteTokens - beforeCW)));
                 if (opts.hooks != null && opts.hooks.afterLLM != null) {
                     Map<String, Object> resp = new LinkedHashMap<>();
                     resp.put("streamed", true);
@@ -3031,8 +3138,16 @@ public final class LlmClient {
                 if (order.isEmpty()) {
                     messages.add(msg("assistant", content.toString()));
                     if (roundEnd(messages, turn, true, rec.carry + content)) { rec.carry = ""; continue; }
+                    int vr = verifyGate(vs, messages, rec.carry + content, turn);
+                    if (vr == VERIFY_RETRY) { rec.carry = ""; continue; }
                     onEvent.accept(StreamEvent.usage(copyUsage(usage)));
-                    RunResult done = endRun(lastModel[0], runStart, rec.carry + content, messages, toolCalls, turns, usage);
+                    if (vr == VERIFY_EXHAUSTED) {
+                        RunResult stopped = incompleteRun(vs, "verify", lastModel[0], runStart, rec.carry + content,
+                                messages, toolCalls, turns, usage);
+                        onEvent.accept(StreamEvent.done(stopped));
+                        return stopped;
+                    }
+                    RunResult done = endRun(vs, lastModel[0], runStart, rec.carry + content, messages, toolCalls, turns, usage);
                     onEvent.accept(StreamEvent.done(done));
                     return done;
                 }
@@ -3105,13 +3220,13 @@ public final class LlmClient {
                     relocated.put(lastToolMsg, syntheticUserMessage(relocatedBlocks));
                 }
                 if (halted != null) {
-                    RunResult done = pendingRun(lastModel[0], runStart, halted, messages, toolCalls, turns, usage);
+                    RunResult done = pendingRun(vs, lastModel[0], runStart, halted, messages, toolCalls, turns, usage);
                     onEvent.accept(StreamEvent.done(done));
                     return done;
                 }
                 roundEnd(messages, turn, false, "");
             }
-            RunResult done = incompleteRun(lastModel[0], runStart, lastAssistantText(messages), messages, toolCalls, turns, usage);
+            RunResult done = incompleteRun(vs, lastModel[0], runStart, lastAssistantText(messages), messages, toolCalls, turns, usage);
             onEvent.accept(StreamEvent.done(done));
             return done;
         } catch (RuntimeException e) {
@@ -3143,6 +3258,7 @@ public final class LlmClient {
         Usage usage = new Usage();
         int turns = 0;
         long runStart = System.currentTimeMillis();
+        VerifyState vs = newVerify();
         String[] lastModel = {opts.model}; // §8: the model of the last model call (reported)
         StopRecovery rec = new StopRecovery(opts.stopRecovery);
 
@@ -3180,6 +3296,7 @@ public final class LlmClient {
 
                 long t0 = System.currentTimeMillis();
                 long beforeP = usage.promptTokens, beforeC = usage.completionTokens;
+                long beforeCR = usage.cacheReadTokens, beforeCW = usage.cacheWriteTokens;
                 // index -> block being assembled: {type, text, id, name, json}
                 Map<Integer, Map<String, Object>> blocks = new LinkedHashMap<>();
                 List<Integer> order = new ArrayList<>();
@@ -3250,7 +3367,10 @@ public final class LlmClient {
                 }
                 overflow.okSince++;
                 emit(new MetricEvent.Llm(turnModel, "ok", System.currentTimeMillis() - t0,
-                        usage.promptTokens - beforeP, usage.completionTokens - beforeC));
+                        usage.promptTokens - beforeP, usage.completionTokens - beforeC,
+                        usage.cacheReadTokens - beforeCR, usage.cacheWriteTokens - beforeCW,
+                        MetricEvent.cacheShare("anthropic", usage.promptTokens - beforeP,
+                                usage.cacheReadTokens - beforeCR, usage.cacheWriteTokens - beforeCW)));
                 if (opts.hooks != null && opts.hooks.afterLLM != null) {
                     Map<String, Object> resp = new LinkedHashMap<>();
                     resp.put("streamed", true);
@@ -3300,8 +3420,16 @@ public final class LlmClient {
                 }
                 if (!"tool_use".equals(stopReason[0]) || uses.isEmpty()) {
                     if (roundEnd(messages, turn, true, rec.carry + text)) { rec.carry = ""; continue; }
+                    int vr = verifyGate(vs, messages, rec.carry + text, turn);
+                    if (vr == VERIFY_RETRY) { rec.carry = ""; continue; }
                     onEvent.accept(StreamEvent.usage(copyUsage(usage)));
-                    RunResult done = endRun(lastModel[0], runStart, rec.carry + text, messages, toolCalls, turns, usage);
+                    if (vr == VERIFY_EXHAUSTED) {
+                        RunResult stopped = incompleteRun(vs, "verify", lastModel[0], runStart, rec.carry + text,
+                                messages, toolCalls, turns, usage);
+                        onEvent.accept(StreamEvent.done(stopped));
+                        return stopped;
+                    }
+                    RunResult done = endRun(vs, lastModel[0], runStart, rec.carry + text, messages, toolCalls, turns, usage);
                     onEvent.accept(StreamEvent.done(done));
                     return done;
                 }
@@ -3359,13 +3487,13 @@ public final class LlmClient {
                 userMsg.put("content", results);
                 messages.add(userMsg);
                 if (halted != null) {
-                    RunResult done = pendingRun(lastModel[0], runStart, halted, messages, toolCalls, turns, usage);
+                    RunResult done = pendingRun(vs, lastModel[0], runStart, halted, messages, toolCalls, turns, usage);
                     onEvent.accept(StreamEvent.done(done));
                     return done;
                 }
                 roundEnd(messages, turn, false, "");
             }
-            RunResult done = incompleteRun(lastModel[0], runStart, "", messages, toolCalls, turns, usage);
+            RunResult done = incompleteRun(vs, lastModel[0], runStart, "", messages, toolCalls, turns, usage);
             onEvent.accept(StreamEvent.done(done));
             return done;
         } catch (RuntimeException e) {
@@ -3409,6 +3537,8 @@ public final class LlmClient {
                 if ("ok".equals(e.status())) {
                     inc(llmTokens, labelStr(pair("type", "prompt")), e.promptTokens());
                     inc(llmTokens, labelStr(pair("type", "completion")), e.completionTokens());
+                    if (e.cacheReadTokens() > 0) inc(llmTokens, labelStr(pair("type", "cache_read")), e.cacheReadTokens());
+                    if (e.cacheWriteTokens() > 0) inc(llmTokens, labelStr(pair("type", "cache_write")), e.cacheWriteTokens());
                 }
                 observe(llmDuration, labelStr(pair("model", e.model())), e.ms() / 1000.0);
             } else if (ev instanceof MetricEvent.Tool e) {
@@ -3788,7 +3918,11 @@ public final class LlmClient {
             }
             Map<String, Object> data = Json.toMap(res.body());
             long[] tok = perCall((Map<String, Object>) data.get("usage"), style);
-            emit(new MetricEvent.Llm(model[0], "ok", System.currentTimeMillis() - t0, tok[0], tok[1]));
+            Usage cu = new Usage();
+            addUsage(cu, (Map<String, Object>) data.get("usage"), style);
+            emit(new MetricEvent.Llm(model[0], "ok", System.currentTimeMillis() - t0, tok[0], tok[1],
+                    cu.cacheReadTokens, cu.cacheWriteTokens,
+                    MetricEvent.cacheShare(style, tok[0], cu.cacheReadTokens, cu.cacheWriteTokens)));
             return data;
         } catch (RuntimeException e) {
             if (served != null && model[0] != null) served[0] = model[0];
