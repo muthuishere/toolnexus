@@ -52,7 +52,11 @@ defmodule Toolnexus.CodeRuntimeTest do
 
     test "the command override and the default look_path/exec" do
       assert {:error, %RuntimeUnavailableError{reason: "missing"}} = CodeRuntime.new("node", command: "/no/such/engine")
-      assert {:error, %RuntimeUnavailableError{reason: "broken"}} = CodeRuntime.new("node", command: "/usr/bin/true")
+      broken = Path.join(System.tmp_dir!(), "tn-broken-engine-#{System.unique_integer([:positive])}")
+      File.write!(broken, "#!/bin/sh\necho garbage\n")
+      File.chmod!(broken, 0o755)
+      on_exit(fn -> File.rm(broken) end)
+      assert {:error, %RuntimeUnavailableError{reason: "broken"}} = CodeRuntime.new("node", command: broken)
 
       if @engines != [] do
         {:ok, rt} = CodeRuntime.new("auto")
