@@ -37,6 +37,7 @@
             [toolnexus.adapter :as adapter]
             [toolnexus.builtin :as builtin]
             [toolnexus.content :as content]
+            [toolnexus.harness :as harness]
             [toolnexus.media :as media]
             [toolnexus.tool :as tool]))
 
@@ -502,6 +503,7 @@
   [opts]
   {:pre [(some? (:base-url opts)) (some? (:model opts))]}
   (-> opts
+      (dissoc :harness :harness-name :harness-config)
       (assoc :style (style-of opts))
       (update :max-turns #(or % default-max-turns))
       ;; :retries is explicitly given a value at construction time so that
@@ -514,7 +516,25 @@
       ;; clients never share a transcript by accident.
       (update :store #(or % (in-memory-store)))
       ;; SPEC §4C tool tiers: one frozen plan per toolkit identity.
-      (cond-> (:tool-tiers opts) (assoc ::tier-plans (atom {})))))
+      (cond-> (:tool-tiers opts) (assoc ::tier-plans (atom {})))
+      ;; SPEC §8D.1: whether the HOST set :max-turns, so a harness's suggested cap
+      ;; applies only when it did not (the default above is not a host choice).
+      (assoc ::harness/max-turns-host (some? (:max-turns opts)))
+      ;; SPEC §8D.1: opt-in harness. Absent => nothing changes.
+      (harness/with-harness (harness/resolve-harness opts))))
+
+(defn with-harness
+  "SPEC §8D.1 — a client that runs harness `h` over this one (see
+  `toolnexus.harness`): host options intact, h's hooks chained after the host's,
+  its prompt applied and its tools added. The receiver is not modified."
+  [client h]
+  (harness/with-harness client h))
+
+(defn close
+  "SPEC §8D.1 — close every harness layered on this client (idempotent). A client
+  with no harness has nothing to close."
+  [client]
+  (harness/close! client))
 
 ;; ---------------------------------------------------------------------------
 ;; In-process models (SPEC §8 Gap 2, semantic form)
@@ -2124,6 +2144,9 @@
                      on-event (assoc ::on-event on-event)
                      ;; agent-side files an in-process model reports (SPEC §8C)
                      true (assoc ::agent-files (atom [])))
+        ;; SPEC §8D.1: the toolkit the loop runs, passed through every layered harness
+        ;; (a no-op, and nil stays nil, when there is none).
+        toolkit    (harness/apply-tools client toolkit)
         anthropic? (= "anthropic" (:style client))
         system     (system-message client toolkit)
         ;; §0.7 schema comes from toolnexus.adapter — one source of truth for

@@ -196,6 +196,18 @@
 (defn all-tools [tk]
   (mapv #(get (:tools tk) %) (tool-names tk)))
 
+(defn map-tools
+  "A new toolkit that shares `tk`'s other keys (sources, skills prompt, ...) and
+  whose tools are `tk`'s passed through `f`: `f` returns the tool to keep
+  (possibly replaced) or nil to drop it. `tk` is not modified and may be nil
+  (an empty toolkit). The result carries a NEW identity (see `toolkit`)."
+  [tk f]
+  (let [base (or tk {:tools {} :sources {}})
+        out  (reduce (fn [acc n]
+                       (if-let [t (f (get (:tools tk) n))] (assoc acc (:name t) t) acc))
+                     {} (tool-names tk))]
+    (with-meta (assoc base :tools out) {::id (swap! toolkit-counter inc)})))
+
 (defn execute
   "Run a tool by name. A THROW from a tool becomes an error ToolResult — a
   misbehaving tool must not take down the loop (SPEC §0.8)."
