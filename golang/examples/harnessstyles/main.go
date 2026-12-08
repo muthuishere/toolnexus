@@ -70,17 +70,29 @@ func main() {
 	fm := &mock{tool: "bash", args: `{"command":"echo hi"}`, answer: "the shell said hi"}
 	fs := httptest.NewServer(fm)
 	defer fs.Close()
-	fc, err := freehand.NewClient(freehand.Options{Client: opts(fs), AcknowledgeTrusted: true})
+	// The host's own client, toolkit and hooks; freehand layers on top of them.
+	var hostSaw []string
+	host := toolnexus.CreateClient(toolnexus.ClientOptions{BaseURL: fs.URL, Style: toolnexus.StyleOpenAI, Model: "mock", APIKey: "YOUR_KEY_HERE",
+		SystemPrompt: "You are the host agent.",
+		Hooks: &toolnexus.Hooks{BeforeTool: func(_ context.Context, ev toolnexus.BeforeToolEvent) (*toolnexus.ToolOverride, error) {
+			hostSaw = append(hostSaw, ev.Name) // the host's policy gate still sees freehand's bash
+			return nil, nil
+		}}})
+	fc, err := freehand.Attach(host, freehand.Options{AcknowledgeTrusted: true})
 	if err != nil {
 		log.Fatal(err)
 	}
-	fr, err := fc.Run(ctx, "say hi using the shell")
+	hostTk, err := toolnexus.CreateToolkit(ctx, toolnexus.Options{Builtins: false})
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println("freehand answer:", fr.Text, "| tool result:", strings.TrimSpace(fm.seen))
-	if fr.Text != "the shell said hi" || !strings.Contains(fm.seen, "hi") {
-		log.Fatalf("freehand unexpected: %q / %q", fr.Text, fm.seen)
+	fr, err := fc.Run(ctx, "say hi using the shell", hostTk)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("freehand answer:", fr.Text, "| tool result:", strings.TrimSpace(fm.seen), "| host hook saw:", hostSaw)
+	if fr.Text != "the shell said hi" || !strings.Contains(fm.seen, "hi") || len(hostSaw) != 1 || hostSaw[0] != "bash" {
+		log.Fatalf("freehand unexpected: %q / %q / %v", fr.Text, fm.seen, hostSaw)
 	}
 
 	// 2. Code mode: REPL + Poll over a toolkit with one native tool.

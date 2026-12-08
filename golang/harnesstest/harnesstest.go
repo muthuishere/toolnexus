@@ -87,7 +87,9 @@ func Run(t *testing.T, c Case) {
 			t.Fatal(err)
 		}
 		tk.Register(tn.Tool{Name: "host_echo", Description: "echo", InputSchema: tn.JSONSchema{"type": "object"},
-			Execute: func(map[string]any, *tn.ToolContext) (tn.ToolResult, error) { return tn.ToolResult{Output: "echoed"}, nil }})
+			Execute: func(map[string]any, *tn.ToolContext) (tn.ToolResult, error) {
+				return tn.ToolResult{Output: "echoed"}, nil
+			}})
 		res, err := client.Run(context.Background(), "go", tk)
 		if err != nil || res.Status != "done" {
 			t.Fatalf("run: status %q err %v", res.Status, err)
