@@ -1,0 +1,3518 @@
+{
+  "go": "go1.27.4",
+  "os": "darwin",
+  "arch": "arm64",
+  "node": "v24.18.0",
+  "bun": "1.4.5",
+  "scenarios": [
+    {
+      "id": "prefix",
+      "title": "S1 Fixed cost of the first request (no tool is ever called)",
+      "variants": [
+        {
+          "id": "builtins-only/standard",
+          "label": "builtins-only standard",
+          "style": "standard",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 5439,
+              "systemBytes": 68,
+              "toolsBytes": 5247,
+              "messagesBytes": 134,
+              "numTools": 10,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite"
+              ],
+              "tokens": 1172
+            }
+          ],
+          "numRequests": 1,
+          "totalBytes": 5439,
+          "maxBytes": 5439,
+          "lastBytes": 5439,
+          "finalText": "ok",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 1172,
+          "maxTokens": 1172
+        },
+        {
+          "id": "builtins-only/freehand",
+          "label": "builtins-only freehand (default)",
+          "style": "freehand",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 5918,
+              "systemBytes": 397,
+              "toolsBytes": 5395,
+              "messagesBytes": 465,
+              "numTools": 11,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "history"
+              ],
+              "tokens": 1275
+            }
+          ],
+          "numRequests": 1,
+          "totalBytes": 5918,
+          "maxBytes": 5918,
+          "lastBytes": 5918,
+          "finalText": "ok",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 1275,
+          "maxTokens": 1275
+        },
+        {
+          "id": "builtins-only/freehand-hide",
+          "label": "builtins-only freehand (HideOtherBuiltins)",
+          "style": "freehand",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 1266,
+              "systemBytes": 416,
+              "toolsBytes": 724,
+              "messagesBytes": 484,
+              "numTools": 2,
+              "toolNames": [
+                "bash",
+                "history"
+              ],
+              "tokens": 274
+            }
+          ],
+          "numRequests": 1,
+          "totalBytes": 1266,
+          "maxBytes": 1266,
+          "lastBytes": 1266,
+          "finalText": "ok",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 274,
+          "maxTokens": 274
+        },
+        {
+          "id": "builtins-only/codemode",
+          "label": "builtins-only codemode",
+          "style": "codemode",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 2738,
+              "systemBytes": 1868,
+              "toolsBytes": 708,
+              "messagesBytes": 1972,
+              "numTools": 2,
+              "toolNames": [
+                "REPL",
+                "Poll"
+              ],
+              "tokens": 653
+            }
+          ],
+          "numRequests": 1,
+          "totalBytes": 2738,
+          "maxBytes": 2738,
+          "lastBytes": 2738,
+          "finalText": "ok",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 653,
+          "maxTokens": 653
+        },
+        {
+          "id": "10-custom/standard",
+          "label": "10-custom standard",
+          "style": "standard",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 4543,
+              "systemBytes": 68,
+              "toolsBytes": 4351,
+              "messagesBytes": 134,
+              "numTools": 10,
+              "toolNames": [
+                "svc_00_lookup",
+                "svc_01_lookup",
+                "svc_02_lookup",
+                "svc_03_lookup",
+                "svc_04_lookup",
+                "svc_05_lookup",
+                "svc_06_lookup",
+                "svc_07_lookup",
+                "svc_08_lookup",
+                "svc_09_lookup"
+              ],
+              "tokens": 1025
+            }
+          ],
+          "numRequests": 1,
+          "totalBytes": 4543,
+          "maxBytes": 4543,
+          "lastBytes": 4543,
+          "finalText": "ok",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 1025,
+          "maxTokens": 1025
+        },
+        {
+          "id": "10-custom/freehand",
+          "label": "10-custom freehand (default)",
+          "style": "freehand",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 5597,
+              "systemBytes": 397,
+              "toolsBytes": 5074,
+              "messagesBytes": 465,
+              "numTools": 12,
+              "toolNames": [
+                "svc_00_lookup",
+                "svc_01_lookup",
+                "svc_02_lookup",
+                "svc_03_lookup",
+                "svc_04_lookup",
+                "svc_05_lookup",
+                "svc_06_lookup",
+                "svc_07_lookup",
+                "svc_08_lookup",
+                "svc_09_lookup",
+                "bash",
+                "history"
+              ],
+              "tokens": 1247
+            }
+          ],
+          "numRequests": 1,
+          "totalBytes": 5597,
+          "maxBytes": 5597,
+          "lastBytes": 5597,
+          "finalText": "ok",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 1247,
+          "maxTokens": 1247
+        },
+        {
+          "id": "10-custom/freehand-hide",
+          "label": "10-custom freehand (HideOtherBuiltins)",
+          "style": "freehand",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 5616,
+              "systemBytes": 416,
+              "toolsBytes": 5074,
+              "messagesBytes": 484,
+              "numTools": 12,
+              "toolNames": [
+                "svc_00_lookup",
+                "svc_01_lookup",
+                "svc_02_lookup",
+                "svc_03_lookup",
+                "svc_04_lookup",
+                "svc_05_lookup",
+                "svc_06_lookup",
+                "svc_07_lookup",
+                "svc_08_lookup",
+                "svc_09_lookup",
+                "bash",
+                "history"
+              ],
+              "tokens": 1254
+            }
+          ],
+          "numRequests": 1,
+          "totalBytes": 5616,
+          "maxBytes": 5616,
+          "lastBytes": 5616,
+          "finalText": "ok",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 1254,
+          "maxTokens": 1254
+        },
+        {
+          "id": "10-custom/codemode",
+          "label": "10-custom codemode",
+          "style": "codemode",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 2619,
+              "systemBytes": 1751,
+              "toolsBytes": 708,
+              "messagesBytes": 1853,
+              "numTools": 2,
+              "toolNames": [
+                "REPL",
+                "Poll"
+              ],
+              "tokens": 661
+            }
+          ],
+          "numRequests": 1,
+          "totalBytes": 2619,
+          "maxBytes": 2619,
+          "lastBytes": 2619,
+          "finalText": "ok",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 661,
+          "maxTokens": 661
+        },
+        {
+          "id": "30-custom/standard",
+          "label": "30-custom standard",
+          "style": "standard",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 13243,
+              "systemBytes": 68,
+              "toolsBytes": 13051,
+              "messagesBytes": 134,
+              "numTools": 30,
+              "toolNames": [
+                "svc_00_lookup",
+                "svc_01_lookup",
+                "svc_02_lookup",
+                "svc_03_lookup",
+                "svc_04_lookup",
+                "svc_05_lookup",
+                "svc_06_lookup",
+                "svc_07_lookup",
+                "svc_08_lookup",
+                "svc_09_lookup",
+                "svc_10_lookup",
+                "svc_11_lookup",
+                "svc_12_lookup",
+                "svc_13_lookup",
+                "svc_14_lookup",
+                "svc_15_lookup",
+                "svc_16_lookup",
+                "svc_17_lookup",
+                "svc_18_lookup",
+                "svc_19_lookup",
+                "svc_20_lookup",
+                "svc_21_lookup",
+                "svc_22_lookup",
+                "svc_23_lookup",
+                "svc_24_lookup",
+                "svc_25_lookup",
+                "svc_26_lookup",
+                "svc_27_lookup",
+                "svc_28_lookup",
+                "svc_29_lookup"
+              ],
+              "tokens": 2985
+            }
+          ],
+          "numRequests": 1,
+          "totalBytes": 13243,
+          "maxBytes": 13243,
+          "lastBytes": 13243,
+          "finalText": "ok",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 2985,
+          "maxTokens": 2985
+        },
+        {
+          "id": "30-custom/freehand",
+          "label": "30-custom freehand (default)",
+          "style": "freehand",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 14297,
+              "systemBytes": 397,
+              "toolsBytes": 13774,
+              "messagesBytes": 465,
+              "numTools": 32,
+              "toolNames": [
+                "svc_00_lookup",
+                "svc_01_lookup",
+                "svc_02_lookup",
+                "svc_03_lookup",
+                "svc_04_lookup",
+                "svc_05_lookup",
+                "svc_06_lookup",
+                "svc_07_lookup",
+                "svc_08_lookup",
+                "svc_09_lookup",
+                "svc_10_lookup",
+                "svc_11_lookup",
+                "svc_12_lookup",
+                "svc_13_lookup",
+                "svc_14_lookup",
+                "svc_15_lookup",
+                "svc_16_lookup",
+                "svc_17_lookup",
+                "svc_18_lookup",
+                "svc_19_lookup",
+                "svc_20_lookup",
+                "svc_21_lookup",
+                "svc_22_lookup",
+                "svc_23_lookup",
+                "svc_24_lookup",
+                "svc_25_lookup",
+                "svc_26_lookup",
+                "svc_27_lookup",
+                "svc_28_lookup",
+                "svc_29_lookup",
+                "bash",
+                "history"
+              ],
+              "tokens": 3207
+            }
+          ],
+          "numRequests": 1,
+          "totalBytes": 14297,
+          "maxBytes": 14297,
+          "lastBytes": 14297,
+          "finalText": "ok",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 3207,
+          "maxTokens": 3207
+        },
+        {
+          "id": "30-custom/freehand-hide",
+          "label": "30-custom freehand (HideOtherBuiltins)",
+          "style": "freehand",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 14316,
+              "systemBytes": 416,
+              "toolsBytes": 13774,
+              "messagesBytes": 484,
+              "numTools": 32,
+              "toolNames": [
+                "svc_00_lookup",
+                "svc_01_lookup",
+                "svc_02_lookup",
+                "svc_03_lookup",
+                "svc_04_lookup",
+                "svc_05_lookup",
+                "svc_06_lookup",
+                "svc_07_lookup",
+                "svc_08_lookup",
+                "svc_09_lookup",
+                "svc_10_lookup",
+                "svc_11_lookup",
+                "svc_12_lookup",
+                "svc_13_lookup",
+                "svc_14_lookup",
+                "svc_15_lookup",
+                "svc_16_lookup",
+                "svc_17_lookup",
+                "svc_18_lookup",
+                "svc_19_lookup",
+                "svc_20_lookup",
+                "svc_21_lookup",
+                "svc_22_lookup",
+                "svc_23_lookup",
+                "svc_24_lookup",
+                "svc_25_lookup",
+                "svc_26_lookup",
+                "svc_27_lookup",
+                "svc_28_lookup",
+                "svc_29_lookup",
+                "bash",
+                "history"
+              ],
+              "tokens": 3214
+            }
+          ],
+          "numRequests": 1,
+          "totalBytes": 14316,
+          "maxBytes": 14316,
+          "lastBytes": 14316,
+          "finalText": "ok",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 3214,
+          "maxTokens": 3214
+        },
+        {
+          "id": "30-custom/codemode",
+          "label": "30-custom codemode",
+          "style": "codemode",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 4999,
+              "systemBytes": 4111,
+              "toolsBytes": 708,
+              "messagesBytes": 4233,
+              "numTools": 2,
+              "toolNames": [
+                "REPL",
+                "Poll"
+              ],
+              "tokens": 1341
+            }
+          ],
+          "numRequests": 1,
+          "totalBytes": 4999,
+          "maxBytes": 4999,
+          "lastBytes": 4999,
+          "finalText": "ok",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 1341,
+          "maxTokens": 1341
+        },
+        {
+          "id": "10-custom+builtins/standard",
+          "label": "10-custom+builtins standard",
+          "style": "standard",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 9789,
+              "systemBytes": 68,
+              "toolsBytes": 9597,
+              "messagesBytes": 134,
+              "numTools": 20,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "svc_00_lookup",
+                "svc_01_lookup",
+                "svc_02_lookup",
+                "svc_03_lookup",
+                "svc_04_lookup",
+                "svc_05_lookup",
+                "svc_06_lookup",
+                "svc_07_lookup",
+                "svc_08_lookup",
+                "svc_09_lookup"
+              ],
+              "tokens": 2152
+            }
+          ],
+          "numRequests": 1,
+          "totalBytes": 9789,
+          "maxBytes": 9789,
+          "lastBytes": 9789,
+          "finalText": "ok",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 2152,
+          "maxTokens": 2152
+        },
+        {
+          "id": "10-custom+builtins/freehand",
+          "label": "10-custom+builtins freehand (default)",
+          "style": "freehand",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 10268,
+              "systemBytes": 397,
+              "toolsBytes": 9745,
+              "messagesBytes": 465,
+              "numTools": 21,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "svc_00_lookup",
+                "svc_01_lookup",
+                "svc_02_lookup",
+                "svc_03_lookup",
+                "svc_04_lookup",
+                "svc_05_lookup",
+                "svc_06_lookup",
+                "svc_07_lookup",
+                "svc_08_lookup",
+                "svc_09_lookup",
+                "history"
+              ],
+              "tokens": 2255
+            }
+          ],
+          "numRequests": 1,
+          "totalBytes": 10268,
+          "maxBytes": 10268,
+          "lastBytes": 10268,
+          "finalText": "ok",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 2255,
+          "maxTokens": 2255
+        },
+        {
+          "id": "10-custom+builtins/freehand-hide",
+          "label": "10-custom+builtins freehand (HideOtherBuiltins)",
+          "style": "freehand",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 5616,
+              "systemBytes": 416,
+              "toolsBytes": 5074,
+              "messagesBytes": 484,
+              "numTools": 12,
+              "toolNames": [
+                "bash",
+                "svc_00_lookup",
+                "svc_01_lookup",
+                "svc_02_lookup",
+                "svc_03_lookup",
+                "svc_04_lookup",
+                "svc_05_lookup",
+                "svc_06_lookup",
+                "svc_07_lookup",
+                "svc_08_lookup",
+                "svc_09_lookup",
+                "history"
+              ],
+              "tokens": 1254
+            }
+          ],
+          "numRequests": 1,
+          "totalBytes": 5616,
+          "maxBytes": 5616,
+          "lastBytes": 5616,
+          "finalText": "ok",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 1254,
+          "maxTokens": 1254
+        },
+        {
+          "id": "10-custom+builtins/codemode",
+          "label": "10-custom+builtins codemode",
+          "style": "codemode",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 3928,
+              "systemBytes": 3048,
+              "toolsBytes": 708,
+              "messagesBytes": 3162,
+              "numTools": 2,
+              "toolNames": [
+                "REPL",
+                "Poll"
+              ],
+              "tokens": 993
+            }
+          ],
+          "numRequests": 1,
+          "totalBytes": 3928,
+          "maxBytes": 3928,
+          "lastBytes": 3928,
+          "finalText": "ok",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 993,
+          "maxTokens": 993
+        },
+        {
+          "id": "30-custom+builtins/standard",
+          "label": "30-custom+builtins standard",
+          "style": "standard",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 18489,
+              "systemBytes": 68,
+              "toolsBytes": 18297,
+              "messagesBytes": 134,
+              "numTools": 40,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "svc_00_lookup",
+                "svc_01_lookup",
+                "svc_02_lookup",
+                "svc_03_lookup",
+                "svc_04_lookup",
+                "svc_05_lookup",
+                "svc_06_lookup",
+                "svc_07_lookup",
+                "svc_08_lookup",
+                "svc_09_lookup",
+                "svc_10_lookup",
+                "svc_11_lookup",
+                "svc_12_lookup",
+                "svc_13_lookup",
+                "svc_14_lookup",
+                "svc_15_lookup",
+                "svc_16_lookup",
+                "svc_17_lookup",
+                "svc_18_lookup",
+                "svc_19_lookup",
+                "svc_20_lookup",
+                "svc_21_lookup",
+                "svc_22_lookup",
+                "svc_23_lookup",
+                "svc_24_lookup",
+                "svc_25_lookup",
+                "svc_26_lookup",
+                "svc_27_lookup",
+                "svc_28_lookup",
+                "svc_29_lookup"
+              ],
+              "tokens": 4112
+            }
+          ],
+          "numRequests": 1,
+          "totalBytes": 18489,
+          "maxBytes": 18489,
+          "lastBytes": 18489,
+          "finalText": "ok",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 4112,
+          "maxTokens": 4112
+        },
+        {
+          "id": "30-custom+builtins/freehand",
+          "label": "30-custom+builtins freehand (default)",
+          "style": "freehand",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 18968,
+              "systemBytes": 397,
+              "toolsBytes": 18445,
+              "messagesBytes": 465,
+              "numTools": 41,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "svc_00_lookup",
+                "svc_01_lookup",
+                "svc_02_lookup",
+                "svc_03_lookup",
+                "svc_04_lookup",
+                "svc_05_lookup",
+                "svc_06_lookup",
+                "svc_07_lookup",
+                "svc_08_lookup",
+                "svc_09_lookup",
+                "svc_10_lookup",
+                "svc_11_lookup",
+                "svc_12_lookup",
+                "svc_13_lookup",
+                "svc_14_lookup",
+                "svc_15_lookup",
+                "svc_16_lookup",
+                "svc_17_lookup",
+                "svc_18_lookup",
+                "svc_19_lookup",
+                "svc_20_lookup",
+                "svc_21_lookup",
+                "svc_22_lookup",
+                "svc_23_lookup",
+                "svc_24_lookup",
+                "svc_25_lookup",
+                "svc_26_lookup",
+                "svc_27_lookup",
+                "svc_28_lookup",
+                "svc_29_lookup",
+                "history"
+              ],
+              "tokens": 4215
+            }
+          ],
+          "numRequests": 1,
+          "totalBytes": 18968,
+          "maxBytes": 18968,
+          "lastBytes": 18968,
+          "finalText": "ok",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 4215,
+          "maxTokens": 4215
+        },
+        {
+          "id": "30-custom+builtins/freehand-hide",
+          "label": "30-custom+builtins freehand (HideOtherBuiltins)",
+          "style": "freehand",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 14316,
+              "systemBytes": 416,
+              "toolsBytes": 13774,
+              "messagesBytes": 484,
+              "numTools": 32,
+              "toolNames": [
+                "bash",
+                "svc_00_lookup",
+                "svc_01_lookup",
+                "svc_02_lookup",
+                "svc_03_lookup",
+                "svc_04_lookup",
+                "svc_05_lookup",
+                "svc_06_lookup",
+                "svc_07_lookup",
+                "svc_08_lookup",
+                "svc_09_lookup",
+                "svc_10_lookup",
+                "svc_11_lookup",
+                "svc_12_lookup",
+                "svc_13_lookup",
+                "svc_14_lookup",
+                "svc_15_lookup",
+                "svc_16_lookup",
+                "svc_17_lookup",
+                "svc_18_lookup",
+                "svc_19_lookup",
+                "svc_20_lookup",
+                "svc_21_lookup",
+                "svc_22_lookup",
+                "svc_23_lookup",
+                "svc_24_lookup",
+                "svc_25_lookup",
+                "svc_26_lookup",
+                "svc_27_lookup",
+                "svc_28_lookup",
+                "svc_29_lookup",
+                "history"
+              ],
+              "tokens": 3214
+            }
+          ],
+          "numRequests": 1,
+          "totalBytes": 14316,
+          "maxBytes": 14316,
+          "lastBytes": 14316,
+          "finalText": "ok",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 3214,
+          "maxTokens": 3214
+        },
+        {
+          "id": "30-custom+builtins/codemode",
+          "label": "30-custom+builtins codemode",
+          "style": "codemode",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 6308,
+              "systemBytes": 5408,
+              "toolsBytes": 708,
+              "messagesBytes": 5542,
+              "numTools": 2,
+              "toolNames": [
+                "REPL",
+                "Poll"
+              ],
+              "tokens": 1673
+            }
+          ],
+          "numRequests": 1,
+          "totalBytes": 6308,
+          "maxBytes": 6308,
+          "lastBytes": 6308,
+          "finalText": "ok",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 1673,
+          "maxTokens": 1673
+        }
+      ]
+    },
+    {
+      "id": "fanout-5",
+      "title": "S2 Fan-out: fetch 5 independent tickets and count them by status",
+      "variants": [
+        {
+          "id": "standard-parallel",
+          "label": "standard, all calls in one turn",
+          "style": "standard",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 510,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 200,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 121
+            },
+            {
+              "n": 2,
+              "bodyBytes": 3294,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 2984,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 839
+            }
+          ],
+          "numRequests": 2,
+          "totalBytes": 3804,
+          "maxBytes": 3294,
+          "lastBytes": 3294,
+          "finalText": "counts: {\"blocked\":1,\"closed\":1,\"in_review\":1,\"open\":2}",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 960,
+          "maxTokens": 839
+        },
+        {
+          "id": "standard-sequential",
+          "label": "standard, one call per turn",
+          "style": "standard",
+          "note": "worst case for standard tools: the model does not batch independent calls",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 510,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 200,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 121
+            },
+            {
+              "n": 2,
+              "bodyBytes": 1104,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 794,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 274
+            },
+            {
+              "n": 3,
+              "bodyBytes": 1698,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 1388,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 427
+            },
+            {
+              "n": 4,
+              "bodyBytes": 2295,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 1985,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 580
+            },
+            {
+              "n": 5,
+              "bodyBytes": 2894,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 2584,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 734
+            },
+            {
+              "n": 6,
+              "bodyBytes": 3490,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 3180,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 887
+            }
+          ],
+          "numRequests": 6,
+          "totalBytes": 11991,
+          "maxBytes": 3490,
+          "lastBytes": 3490,
+          "finalText": "counts: {\"blocked\":1,\"closed\":1,\"in_review\":1,\"open\":2}",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 3023,
+          "maxTokens": 887
+        },
+        {
+          "id": "freehand-parallel",
+          "label": "freehand (default), same plan as standard-parallel",
+          "style": "freehand",
+          "note": "freehand adds bash and history to the toolkit; get_ticket is still a normal tool",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 1564,
+              "systemBytes": 397,
+              "toolsBytes": 975,
+              "messagesBytes": 531,
+              "numTools": 3,
+              "toolNames": [
+                "get_ticket",
+                "bash",
+                "history"
+              ],
+              "tokens": 343
+            },
+            {
+              "n": 2,
+              "bodyBytes": 4348,
+              "systemBytes": 397,
+              "toolsBytes": 975,
+              "messagesBytes": 3315,
+              "numTools": 3,
+              "toolNames": [
+                "get_ticket",
+                "bash",
+                "history"
+              ],
+              "tokens": 1061
+            }
+          ],
+          "numRequests": 2,
+          "totalBytes": 5912,
+          "maxBytes": 4348,
+          "lastBytes": 4348,
+          "finalText": "counts: {\"blocked\":1,\"closed\":1,\"in_review\":1,\"open\":2}",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 1404,
+          "maxTokens": 1061
+        },
+        {
+          "id": "codemode",
+          "label": "codemode, one REPL script with Promise.all",
+          "style": "codemode",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 1575,
+              "systemBytes": 650,
+              "toolsBytes": 708,
+              "messagesBytes": 809,
+              "numTools": 2,
+              "toolNames": [
+                "REPL",
+                "Poll"
+              ],
+              "tokens": 361
+            },
+            {
+              "n": 2,
+              "bodyBytes": 2131,
+              "systemBytes": 650,
+              "toolsBytes": 708,
+              "messagesBytes": 1365,
+              "numTools": 2,
+              "toolNames": [
+                "REPL",
+                "Poll"
+              ],
+              "tokens": 544
+            }
+          ],
+          "numRequests": 2,
+          "totalBytes": 3706,
+          "maxBytes": 2131,
+          "lastBytes": 2131,
+          "finalText": "counts: {\"open\":2,\"blocked\":1,\"in_review\":1,\"closed\":1}",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 905,
+          "maxTokens": 544
+        }
+      ]
+    },
+    {
+      "id": "fanout-20",
+      "title": "S2 Fan-out: fetch 20 independent tickets and count them by status",
+      "variants": [
+        {
+          "id": "standard-parallel",
+          "label": "standard, all calls in one turn",
+          "style": "standard",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 510,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 200,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 121
+            },
+            {
+              "n": 2,
+              "bodyBytes": 11531,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 11221,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 2957
+            }
+          ],
+          "numRequests": 2,
+          "totalBytes": 12041,
+          "maxBytes": 11531,
+          "lastBytes": 11531,
+          "finalText": "counts: {\"blocked\":4,\"closed\":4,\"in_review\":4,\"open\":8}",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 3078,
+          "maxTokens": 2957
+        },
+        {
+          "id": "standard-sequential",
+          "label": "standard, one call per turn",
+          "style": "standard",
+          "note": "worst case for standard tools: the model does not batch independent calls",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 510,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 200,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 121
+            },
+            {
+              "n": 2,
+              "bodyBytes": 1104,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 794,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 274
+            },
+            {
+              "n": 3,
+              "bodyBytes": 1698,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 1388,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 427
+            },
+            {
+              "n": 4,
+              "bodyBytes": 2295,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 1985,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 580
+            },
+            {
+              "n": 5,
+              "bodyBytes": 2894,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 2584,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 734
+            },
+            {
+              "n": 6,
+              "bodyBytes": 3490,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 3180,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 887
+            },
+            {
+              "n": 7,
+              "bodyBytes": 4084,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 3774,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 1040
+            },
+            {
+              "n": 8,
+              "bodyBytes": 4678,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 4368,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 1193
+            },
+            {
+              "n": 9,
+              "bodyBytes": 5275,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 4965,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 1346
+            },
+            {
+              "n": 10,
+              "bodyBytes": 5874,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 5564,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 1500
+            },
+            {
+              "n": 11,
+              "bodyBytes": 6472,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 6162,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 1653
+            },
+            {
+              "n": 12,
+              "bodyBytes": 7069,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 6759,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 1806
+            },
+            {
+              "n": 13,
+              "bodyBytes": 7666,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 7356,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 1959
+            },
+            {
+              "n": 14,
+              "bodyBytes": 8266,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 7956,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 2112
+            },
+            {
+              "n": 15,
+              "bodyBytes": 8868,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 8558,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 2266
+            },
+            {
+              "n": 16,
+              "bodyBytes": 9467,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 9157,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 2419
+            },
+            {
+              "n": 17,
+              "bodyBytes": 10064,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 9754,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 2572
+            },
+            {
+              "n": 18,
+              "bodyBytes": 10661,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 10351,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 2725
+            },
+            {
+              "n": 19,
+              "bodyBytes": 11261,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 10951,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 2878
+            },
+            {
+              "n": 20,
+              "bodyBytes": 11863,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 11553,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 3032
+            },
+            {
+              "n": 21,
+              "bodyBytes": 12462,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 12152,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 3185
+            }
+          ],
+          "numRequests": 21,
+          "totalBytes": 136021,
+          "maxBytes": 12462,
+          "lastBytes": 12462,
+          "finalText": "counts: {\"blocked\":4,\"closed\":4,\"in_review\":4,\"open\":8}",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 34709,
+          "maxTokens": 3185
+        },
+        {
+          "id": "freehand-parallel",
+          "label": "freehand (default), same plan as standard-parallel",
+          "style": "freehand",
+          "note": "freehand adds bash and history to the toolkit; get_ticket is still a normal tool",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 1564,
+              "systemBytes": 397,
+              "toolsBytes": 975,
+              "messagesBytes": 531,
+              "numTools": 3,
+              "toolNames": [
+                "get_ticket",
+                "bash",
+                "history"
+              ],
+              "tokens": 343
+            },
+            {
+              "n": 2,
+              "bodyBytes": 12585,
+              "systemBytes": 397,
+              "toolsBytes": 975,
+              "messagesBytes": 11552,
+              "numTools": 3,
+              "toolNames": [
+                "get_ticket",
+                "bash",
+                "history"
+              ],
+              "tokens": 3179
+            }
+          ],
+          "numRequests": 2,
+          "totalBytes": 14149,
+          "maxBytes": 12585,
+          "lastBytes": 12585,
+          "finalText": "counts: {\"blocked\":4,\"closed\":4,\"in_review\":4,\"open\":8}",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 3522,
+          "maxTokens": 3179
+        },
+        {
+          "id": "codemode",
+          "label": "codemode, one REPL script with Promise.all",
+          "style": "codemode",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 1575,
+              "systemBytes": 650,
+              "toolsBytes": 708,
+              "messagesBytes": 809,
+              "numTools": 2,
+              "toolNames": [
+                "REPL",
+                "Poll"
+              ],
+              "tokens": 361
+            },
+            {
+              "n": 2,
+              "bodyBytes": 2132,
+              "systemBytes": 650,
+              "toolsBytes": 708,
+              "messagesBytes": 1366,
+              "numTools": 2,
+              "toolNames": [
+                "REPL",
+                "Poll"
+              ],
+              "tokens": 544
+            }
+          ],
+          "numRequests": 2,
+          "totalBytes": 3707,
+          "maxBytes": 2132,
+          "lastBytes": 2132,
+          "finalText": "counts: {\"open\":8,\"blocked\":4,\"in_review\":4,\"closed\":4}",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 905,
+          "maxTokens": 544
+        }
+      ]
+    },
+    {
+      "id": "fanout-50",
+      "title": "S2 Fan-out: fetch 50 independent tickets and count them by status",
+      "variants": [
+        {
+          "id": "standard-parallel",
+          "label": "standard, all calls in one turn",
+          "style": "standard",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 510,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 200,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 121
+            },
+            {
+              "n": 2,
+              "bodyBytes": 28031,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 27721,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 7193
+            }
+          ],
+          "numRequests": 2,
+          "totalBytes": 28541,
+          "maxBytes": 28031,
+          "lastBytes": 28031,
+          "finalText": "counts: {\"blocked\":10,\"closed\":10,\"in_review\":10,\"open\":20}",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 7314,
+          "maxTokens": 7193
+        },
+        {
+          "id": "standard-sequential",
+          "label": "standard, one call per turn",
+          "style": "standard",
+          "note": "worst case for standard tools: the model does not batch independent calls",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 510,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 200,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 121
+            },
+            {
+              "n": 2,
+              "bodyBytes": 1104,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 794,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 274
+            },
+            {
+              "n": 3,
+              "bodyBytes": 1698,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 1388,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 427
+            },
+            {
+              "n": 4,
+              "bodyBytes": 2295,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 1985,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 580
+            },
+            {
+              "n": 5,
+              "bodyBytes": 2894,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 2584,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 734
+            },
+            {
+              "n": 6,
+              "bodyBytes": 3490,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 3180,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 887
+            },
+            {
+              "n": 7,
+              "bodyBytes": 4084,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 3774,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 1040
+            },
+            {
+              "n": 8,
+              "bodyBytes": 4678,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 4368,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 1193
+            },
+            {
+              "n": 9,
+              "bodyBytes": 5275,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 4965,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 1346
+            },
+            {
+              "n": 10,
+              "bodyBytes": 5874,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 5564,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 1500
+            },
+            {
+              "n": 11,
+              "bodyBytes": 6472,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 6162,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 1653
+            },
+            {
+              "n": 12,
+              "bodyBytes": 7069,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 6759,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 1806
+            },
+            {
+              "n": 13,
+              "bodyBytes": 7666,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 7356,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 1959
+            },
+            {
+              "n": 14,
+              "bodyBytes": 8266,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 7956,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 2112
+            },
+            {
+              "n": 15,
+              "bodyBytes": 8868,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 8558,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 2266
+            },
+            {
+              "n": 16,
+              "bodyBytes": 9467,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 9157,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 2419
+            },
+            {
+              "n": 17,
+              "bodyBytes": 10064,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 9754,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 2572
+            },
+            {
+              "n": 18,
+              "bodyBytes": 10661,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 10351,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 2725
+            },
+            {
+              "n": 19,
+              "bodyBytes": 11261,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 10951,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 2878
+            },
+            {
+              "n": 20,
+              "bodyBytes": 11863,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 11553,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 3032
+            },
+            {
+              "n": 21,
+              "bodyBytes": 12462,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 12152,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 3185
+            },
+            {
+              "n": 22,
+              "bodyBytes": 13059,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 12749,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 3338
+            },
+            {
+              "n": 23,
+              "bodyBytes": 13656,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 13346,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 3491
+            },
+            {
+              "n": 24,
+              "bodyBytes": 14256,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 13946,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 3644
+            },
+            {
+              "n": 25,
+              "bodyBytes": 14858,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 14548,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 3798
+            },
+            {
+              "n": 26,
+              "bodyBytes": 15457,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 15147,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 3951
+            },
+            {
+              "n": 27,
+              "bodyBytes": 16054,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 15744,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 4104
+            },
+            {
+              "n": 28,
+              "bodyBytes": 16651,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 16341,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 4257
+            },
+            {
+              "n": 29,
+              "bodyBytes": 17251,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 16941,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 4410
+            },
+            {
+              "n": 30,
+              "bodyBytes": 17853,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 17543,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 4564
+            },
+            {
+              "n": 31,
+              "bodyBytes": 18452,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 18142,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 4717
+            },
+            {
+              "n": 32,
+              "bodyBytes": 19049,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 18739,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 4870
+            },
+            {
+              "n": 33,
+              "bodyBytes": 19646,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 19336,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 5023
+            },
+            {
+              "n": 34,
+              "bodyBytes": 20246,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 19936,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 5176
+            },
+            {
+              "n": 35,
+              "bodyBytes": 20848,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 20538,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 5330
+            },
+            {
+              "n": 36,
+              "bodyBytes": 21447,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 21137,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 5483
+            },
+            {
+              "n": 37,
+              "bodyBytes": 22044,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 21734,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 5636
+            },
+            {
+              "n": 38,
+              "bodyBytes": 22641,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 22331,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 5789
+            },
+            {
+              "n": 39,
+              "bodyBytes": 23241,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 22931,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 5942
+            },
+            {
+              "n": 40,
+              "bodyBytes": 23843,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 23533,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 6096
+            },
+            {
+              "n": 41,
+              "bodyBytes": 24442,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 24132,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 6249
+            },
+            {
+              "n": 42,
+              "bodyBytes": 25039,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 24729,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 6402
+            },
+            {
+              "n": 43,
+              "bodyBytes": 25636,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 25326,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 6555
+            },
+            {
+              "n": 44,
+              "bodyBytes": 26236,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 25926,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 6708
+            },
+            {
+              "n": 45,
+              "bodyBytes": 26838,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 26528,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 6862
+            },
+            {
+              "n": 46,
+              "bodyBytes": 27437,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 27127,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 7015
+            },
+            {
+              "n": 47,
+              "bodyBytes": 28034,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 27724,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 7168
+            },
+            {
+              "n": 48,
+              "bodyBytes": 28631,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 28321,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 7321
+            },
+            {
+              "n": 49,
+              "bodyBytes": 29231,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 28921,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 7474
+            },
+            {
+              "n": 50,
+              "bodyBytes": 29833,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 29523,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 7628
+            },
+            {
+              "n": 51,
+              "bodyBytes": 30432,
+              "systemBytes": 68,
+              "toolsBytes": 252,
+              "messagesBytes": 30122,
+              "numTools": 1,
+              "toolNames": [
+                "get_ticket"
+              ],
+              "tokens": 7781
+            }
+          ],
+          "numRequests": 51,
+          "totalBytes": 788362,
+          "maxBytes": 30432,
+          "lastBytes": 30432,
+          "finalText": "counts: {\"blocked\":10,\"closed\":10,\"in_review\":10,\"open\":20}",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 201491,
+          "maxTokens": 7781
+        },
+        {
+          "id": "freehand-parallel",
+          "label": "freehand (default), same plan as standard-parallel",
+          "style": "freehand",
+          "note": "freehand adds bash and history to the toolkit; get_ticket is still a normal tool",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 1564,
+              "systemBytes": 397,
+              "toolsBytes": 975,
+              "messagesBytes": 531,
+              "numTools": 3,
+              "toolNames": [
+                "get_ticket",
+                "bash",
+                "history"
+              ],
+              "tokens": 343
+            },
+            {
+              "n": 2,
+              "bodyBytes": 29085,
+              "systemBytes": 397,
+              "toolsBytes": 975,
+              "messagesBytes": 28052,
+              "numTools": 3,
+              "toolNames": [
+                "get_ticket",
+                "bash",
+                "history"
+              ],
+              "tokens": 7415
+            }
+          ],
+          "numRequests": 2,
+          "totalBytes": 30649,
+          "maxBytes": 29085,
+          "lastBytes": 29085,
+          "finalText": "counts: {\"blocked\":10,\"closed\":10,\"in_review\":10,\"open\":20}",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 7758,
+          "maxTokens": 7415
+        },
+        {
+          "id": "codemode",
+          "label": "codemode, one REPL script with Promise.all",
+          "style": "codemode",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 1575,
+              "systemBytes": 650,
+              "toolsBytes": 708,
+              "messagesBytes": 809,
+              "numTools": 2,
+              "toolNames": [
+                "REPL",
+                "Poll"
+              ],
+              "tokens": 361
+            },
+            {
+              "n": 2,
+              "bodyBytes": 2136,
+              "systemBytes": 650,
+              "toolsBytes": 708,
+              "messagesBytes": 1370,
+              "numTools": 2,
+              "toolNames": [
+                "REPL",
+                "Poll"
+              ],
+              "tokens": 544
+            }
+          ],
+          "numRequests": 2,
+          "totalBytes": 3711,
+          "maxBytes": 2136,
+          "lastBytes": 2136,
+          "finalText": "counts: {\"open\":20,\"blocked\":10,\"in_review\":10,\"closed\":10}",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 905,
+          "maxTokens": 544
+        }
+      ]
+    },
+    {
+      "id": "chain",
+      "title": "S3 Dependent chain: follow 8 'next:' pointers through ~6308-byte files, then report the final code",
+      "variants": [
+        {
+          "id": "standard-read",
+          "label": "standard, builtin read, one file per turn",
+          "style": "standard",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 5564,
+              "systemBytes": 68,
+              "toolsBytes": 5247,
+              "messagesBytes": 259,
+              "numTools": 10,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite"
+              ],
+              "tokens": 1203
+            },
+            {
+              "n": 2,
+              "bodyBytes": 12176,
+              "systemBytes": 68,
+              "toolsBytes": 5247,
+              "messagesBytes": 6871,
+              "numTools": 10,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite"
+              ],
+              "tokens": 3974
+            },
+            {
+              "n": 3,
+              "bodyBytes": 18787,
+              "systemBytes": 68,
+              "toolsBytes": 5247,
+              "messagesBytes": 13482,
+              "numTools": 10,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite"
+              ],
+              "tokens": 6745
+            },
+            {
+              "n": 4,
+              "bodyBytes": 25391,
+              "systemBytes": 68,
+              "toolsBytes": 5247,
+              "messagesBytes": 20086,
+              "numTools": 10,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite"
+              ],
+              "tokens": 9516
+            },
+            {
+              "n": 5,
+              "bodyBytes": 31997,
+              "systemBytes": 68,
+              "toolsBytes": 5247,
+              "messagesBytes": 26692,
+              "numTools": 10,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite"
+              ],
+              "tokens": 12287
+            },
+            {
+              "n": 6,
+              "bodyBytes": 38608,
+              "systemBytes": 68,
+              "toolsBytes": 5247,
+              "messagesBytes": 33303,
+              "numTools": 10,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite"
+              ],
+              "tokens": 15058
+            },
+            {
+              "n": 7,
+              "bodyBytes": 45219,
+              "systemBytes": 68,
+              "toolsBytes": 5247,
+              "messagesBytes": 39914,
+              "numTools": 10,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite"
+              ],
+              "tokens": 17829
+            },
+            {
+              "n": 8,
+              "bodyBytes": 51830,
+              "systemBytes": 68,
+              "toolsBytes": 5247,
+              "messagesBytes": 46525,
+              "numTools": 10,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite"
+              ],
+              "tokens": 20600
+            },
+            {
+              "n": 9,
+              "bodyBytes": 58449,
+              "systemBytes": 68,
+              "toolsBytes": 5247,
+              "messagesBytes": 53144,
+              "numTools": 10,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite"
+              ],
+              "tokens": 23374
+            }
+          ],
+          "numRequests": 9,
+          "totalBytes": 288021,
+          "maxBytes": 58449,
+          "lastBytes": 58449,
+          "finalText": "final-code is ZX-4471",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 110586,
+          "maxTokens": 23374
+        },
+        {
+          "id": "freehand-no-prune",
+          "label": "freehand (default), bash cat, never calls history",
+          "style": "freehand",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 6043,
+              "systemBytes": 397,
+              "toolsBytes": 5395,
+              "messagesBytes": 590,
+              "numTools": 11,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "history"
+              ],
+              "tokens": 1306
+            },
+            {
+              "n": 2,
+              "bodyBytes": 12662,
+              "systemBytes": 397,
+              "toolsBytes": 5395,
+              "messagesBytes": 7209,
+              "numTools": 11,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "history"
+              ],
+              "tokens": 4078
+            },
+            {
+              "n": 3,
+              "bodyBytes": 19280,
+              "systemBytes": 397,
+              "toolsBytes": 5395,
+              "messagesBytes": 13827,
+              "numTools": 11,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "history"
+              ],
+              "tokens": 6850
+            },
+            {
+              "n": 4,
+              "bodyBytes": 25891,
+              "systemBytes": 397,
+              "toolsBytes": 5395,
+              "messagesBytes": 20438,
+              "numTools": 11,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "history"
+              ],
+              "tokens": 9622
+            },
+            {
+              "n": 5,
+              "bodyBytes": 32504,
+              "systemBytes": 397,
+              "toolsBytes": 5395,
+              "messagesBytes": 27051,
+              "numTools": 11,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "history"
+              ],
+              "tokens": 12394
+            },
+            {
+              "n": 6,
+              "bodyBytes": 39122,
+              "systemBytes": 397,
+              "toolsBytes": 5395,
+              "messagesBytes": 33669,
+              "numTools": 11,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "history"
+              ],
+              "tokens": 15166
+            },
+            {
+              "n": 7,
+              "bodyBytes": 45740,
+              "systemBytes": 397,
+              "toolsBytes": 5395,
+              "messagesBytes": 40287,
+              "numTools": 11,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "history"
+              ],
+              "tokens": 17938
+            },
+            {
+              "n": 8,
+              "bodyBytes": 52358,
+              "systemBytes": 397,
+              "toolsBytes": 5395,
+              "messagesBytes": 46905,
+              "numTools": 11,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "history"
+              ],
+              "tokens": 20710
+            },
+            {
+              "n": 9,
+              "bodyBytes": 58984,
+              "systemBytes": 397,
+              "toolsBytes": 5395,
+              "messagesBytes": 53531,
+              "numTools": 11,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "history"
+              ],
+              "tokens": 23485
+            }
+          ],
+          "numRequests": 9,
+          "totalBytes": 292584,
+          "maxBytes": 58984,
+          "lastBytes": 58984,
+          "finalText": "final-code is ZX-4471",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 111549,
+          "maxTokens": 23485
+        },
+        {
+          "id": "freehand-prune-once-every1",
+          "label": "freehand, drop 4 results on turn 5, PruneEveryTurns=1",
+          "style": "freehand",
+          "note": "the history call rides in the same assistant turn as the next bash call, so it costs no extra request here",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 6043,
+              "systemBytes": 397,
+              "toolsBytes": 5395,
+              "messagesBytes": 590,
+              "numTools": 11,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "history"
+              ],
+              "tokens": 1306
+            },
+            {
+              "n": 2,
+              "bodyBytes": 12662,
+              "systemBytes": 397,
+              "toolsBytes": 5395,
+              "messagesBytes": 7209,
+              "numTools": 11,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "history"
+              ],
+              "tokens": 4078
+            },
+            {
+              "n": 3,
+              "bodyBytes": 19280,
+              "systemBytes": 397,
+              "toolsBytes": 5395,
+              "messagesBytes": 13827,
+              "numTools": 11,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "history"
+              ],
+              "tokens": 6850
+            },
+            {
+              "n": 4,
+              "bodyBytes": 25891,
+              "systemBytes": 397,
+              "toolsBytes": 5395,
+              "messagesBytes": 20438,
+              "numTools": 11,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "history"
+              ],
+              "tokens": 9622
+            },
+            {
+              "n": 5,
+              "bodyBytes": 32504,
+              "systemBytes": 397,
+              "toolsBytes": 5395,
+              "messagesBytes": 27051,
+              "numTools": 11,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "history"
+              ],
+              "tokens": 12394
+            },
+            {
+              "n": 6,
+              "bodyBytes": 13910,
+              "systemBytes": 397,
+              "toolsBytes": 5395,
+              "messagesBytes": 8457,
+              "numTools": 11,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "history"
+              ],
+              "tokens": 4464
+            },
+            {
+              "n": 7,
+              "bodyBytes": 20528,
+              "systemBytes": 397,
+              "toolsBytes": 5395,
+              "messagesBytes": 15075,
+              "numTools": 11,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "history"
+              ],
+              "tokens": 7236
+            },
+            {
+              "n": 8,
+              "bodyBytes": 27146,
+              "systemBytes": 397,
+              "toolsBytes": 5395,
+              "messagesBytes": 21693,
+              "numTools": 11,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "history"
+              ],
+              "tokens": 10008
+            },
+            {
+              "n": 9,
+              "bodyBytes": 33772,
+              "systemBytes": 397,
+              "toolsBytes": 5395,
+              "messagesBytes": 28319,
+              "numTools": 11,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "history"
+              ],
+              "tokens": 12783
+            }
+          ],
+          "numRequests": 9,
+          "totalBytes": 191736,
+          "maxBytes": 33772,
+          "lastBytes": 33772,
+          "finalText": "final-code is ZX-4471",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 68741,
+          "maxTokens": 12783
+        },
+        {
+          "id": "freehand-prune-once-default",
+          "label": "freehand, drop 4 results on turn 5, default PruneEveryTurns (4)",
+          "style": "freehand",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 6043,
+              "systemBytes": 397,
+              "toolsBytes": 5395,
+              "messagesBytes": 590,
+              "numTools": 11,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "history"
+              ],
+              "tokens": 1306
+            },
+            {
+              "n": 2,
+              "bodyBytes": 12662,
+              "systemBytes": 397,
+              "toolsBytes": 5395,
+              "messagesBytes": 7209,
+              "numTools": 11,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "history"
+              ],
+              "tokens": 4078
+            },
+            {
+              "n": 3,
+              "bodyBytes": 19280,
+              "systemBytes": 397,
+              "toolsBytes": 5395,
+              "messagesBytes": 13827,
+              "numTools": 11,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "history"
+              ],
+              "tokens": 6850
+            },
+            {
+              "n": 4,
+              "bodyBytes": 25891,
+              "systemBytes": 397,
+              "toolsBytes": 5395,
+              "messagesBytes": 20438,
+              "numTools": 11,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "history"
+              ],
+              "tokens": 9622
+            },
+            {
+              "n": 5,
+              "bodyBytes": 32504,
+              "systemBytes": 397,
+              "toolsBytes": 5395,
+              "messagesBytes": 27051,
+              "numTools": 11,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "history"
+              ],
+              "tokens": 12394
+            },
+            {
+              "n": 6,
+              "bodyBytes": 13910,
+              "systemBytes": 397,
+              "toolsBytes": 5395,
+              "messagesBytes": 8457,
+              "numTools": 11,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "history"
+              ],
+              "tokens": 4464
+            },
+            {
+              "n": 7,
+              "bodyBytes": 20528,
+              "systemBytes": 397,
+              "toolsBytes": 5395,
+              "messagesBytes": 15075,
+              "numTools": 11,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "history"
+              ],
+              "tokens": 7236
+            },
+            {
+              "n": 8,
+              "bodyBytes": 27146,
+              "systemBytes": 397,
+              "toolsBytes": 5395,
+              "messagesBytes": 21693,
+              "numTools": 11,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "history"
+              ],
+              "tokens": 10008
+            },
+            {
+              "n": 9,
+              "bodyBytes": 33772,
+              "systemBytes": 397,
+              "toolsBytes": 5395,
+              "messagesBytes": 28319,
+              "numTools": 11,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "history"
+              ],
+              "tokens": 12783
+            }
+          ],
+          "numRequests": 9,
+          "totalBytes": 191736,
+          "maxBytes": 33772,
+          "lastBytes": 33772,
+          "finalText": "final-code is ZX-4471",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 68741,
+          "maxTokens": 12783
+        },
+        {
+          "id": "freehand-prune-rolling",
+          "label": "freehand, drop every older result each turn, PruneEveryTurns=1",
+          "style": "freehand",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 6043,
+              "systemBytes": 397,
+              "toolsBytes": 5395,
+              "messagesBytes": 590,
+              "numTools": 11,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "history"
+              ],
+              "tokens": 1306
+            },
+            {
+              "n": 2,
+              "bodyBytes": 12662,
+              "systemBytes": 397,
+              "toolsBytes": 5395,
+              "messagesBytes": 7209,
+              "numTools": 11,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "history"
+              ],
+              "tokens": 4078
+            },
+            {
+              "n": 3,
+              "bodyBytes": 19280,
+              "systemBytes": 397,
+              "toolsBytes": 5395,
+              "messagesBytes": 13827,
+              "numTools": 11,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "history"
+              ],
+              "tokens": 6850
+            },
+            {
+              "n": 4,
+              "bodyBytes": 19726,
+              "systemBytes": 397,
+              "toolsBytes": 5395,
+              "messagesBytes": 14273,
+              "numTools": 11,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "history"
+              ],
+              "tokens": 6990
+            },
+            {
+              "n": 5,
+              "bodyBytes": 20188,
+              "systemBytes": 397,
+              "toolsBytes": 5395,
+              "messagesBytes": 14735,
+              "numTools": 11,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "history"
+              ],
+              "tokens": 7136
+            },
+            {
+              "n": 6,
+              "bodyBytes": 20675,
+              "systemBytes": 397,
+              "toolsBytes": 5395,
+              "messagesBytes": 15222,
+              "numTools": 11,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "history"
+              ],
+              "tokens": 7288
+            },
+            {
+              "n": 7,
+              "bodyBytes": 21173,
+              "systemBytes": 397,
+              "toolsBytes": 5395,
+              "messagesBytes": 15720,
+              "numTools": 11,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "history"
+              ],
+              "tokens": 7446
+            },
+            {
+              "n": 8,
+              "bodyBytes": 21679,
+              "systemBytes": 397,
+              "toolsBytes": 5395,
+              "messagesBytes": 16226,
+              "numTools": 11,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "history"
+              ],
+              "tokens": 7610
+            },
+            {
+              "n": 9,
+              "bodyBytes": 22206,
+              "systemBytes": 397,
+              "toolsBytes": 5395,
+              "messagesBytes": 16753,
+              "numTools": 11,
+              "toolNames": [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "grep",
+                "glob",
+                "webfetch",
+                "question",
+                "apply_patch",
+                "todowrite",
+                "history"
+              ],
+              "tokens": 7783
+            }
+          ],
+          "numRequests": 9,
+          "totalBytes": 163632,
+          "maxBytes": 22206,
+          "lastBytes": 22206,
+          "finalText": "final-code is ZX-4471",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 56487,
+          "maxTokens": 7783
+        },
+        {
+          "id": "codemode-loop",
+          "label": "codemode, one script follows the whole chain",
+          "style": "codemode",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 2863,
+              "systemBytes": 1868,
+              "toolsBytes": 708,
+              "messagesBytes": 2097,
+              "numTools": 2,
+              "toolNames": [
+                "REPL",
+                "Poll"
+              ],
+              "tokens": 684
+            },
+            {
+              "n": 2,
+              "bodyBytes": 3383,
+              "systemBytes": 1868,
+              "toolsBytes": 708,
+              "messagesBytes": 2617,
+              "numTools": 2,
+              "toolNames": [
+                "REPL",
+                "Poll"
+              ],
+              "tokens": 861
+            }
+          ],
+          "numRequests": 2,
+          "totalBytes": 6246,
+          "maxBytes": 3383,
+          "lastBytes": 3383,
+          "finalText": "final-code is ZX-4471",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 1545,
+          "maxTokens": 861
+        },
+        {
+          "id": "codemode-stepwise",
+          "label": "codemode, one REPL per file, prints one line",
+          "style": "codemode",
+          "note": "the model writes no loop; each file is its own REPL call whose output is one line",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 2863,
+              "systemBytes": 1868,
+              "toolsBytes": 708,
+              "messagesBytes": 2097,
+              "numTools": 2,
+              "toolNames": [
+                "REPL",
+                "Poll"
+              ],
+              "tokens": 684
+            },
+            {
+              "n": 2,
+              "bodyBytes": 3288,
+              "systemBytes": 1868,
+              "toolsBytes": 708,
+              "messagesBytes": 2522,
+              "numTools": 2,
+              "toolNames": [
+                "REPL",
+                "Poll"
+              ],
+              "tokens": 822
+            },
+            {
+              "n": 3,
+              "bodyBytes": 3713,
+              "systemBytes": 1868,
+              "toolsBytes": 708,
+              "messagesBytes": 2947,
+              "numTools": 2,
+              "toolNames": [
+                "REPL",
+                "Poll"
+              ],
+              "tokens": 960
+            },
+            {
+              "n": 4,
+              "bodyBytes": 4138,
+              "systemBytes": 1868,
+              "toolsBytes": 708,
+              "messagesBytes": 3372,
+              "numTools": 2,
+              "toolNames": [
+                "REPL",
+                "Poll"
+              ],
+              "tokens": 1098
+            },
+            {
+              "n": 5,
+              "bodyBytes": 4563,
+              "systemBytes": 1868,
+              "toolsBytes": 708,
+              "messagesBytes": 3797,
+              "numTools": 2,
+              "toolNames": [
+                "REPL",
+                "Poll"
+              ],
+              "tokens": 1236
+            },
+            {
+              "n": 6,
+              "bodyBytes": 4988,
+              "systemBytes": 1868,
+              "toolsBytes": 708,
+              "messagesBytes": 4222,
+              "numTools": 2,
+              "toolNames": [
+                "REPL",
+                "Poll"
+              ],
+              "tokens": 1374
+            },
+            {
+              "n": 7,
+              "bodyBytes": 5413,
+              "systemBytes": 1868,
+              "toolsBytes": 708,
+              "messagesBytes": 4647,
+              "numTools": 2,
+              "toolNames": [
+                "REPL",
+                "Poll"
+              ],
+              "tokens": 1512
+            },
+            {
+              "n": 8,
+              "bodyBytes": 5838,
+              "systemBytes": 1868,
+              "toolsBytes": 708,
+              "messagesBytes": 5072,
+              "numTools": 2,
+              "toolNames": [
+                "REPL",
+                "Poll"
+              ],
+              "tokens": 1650
+            },
+            {
+              "n": 9,
+              "bodyBytes": 6260,
+              "systemBytes": 1868,
+              "toolsBytes": 708,
+              "messagesBytes": 5494,
+              "numTools": 2,
+              "toolNames": [
+                "REPL",
+                "Poll"
+              ],
+              "tokens": 1787
+            }
+          ],
+          "numRequests": 9,
+          "totalBytes": 41064,
+          "maxBytes": 6260,
+          "lastBytes": 6260,
+          "finalText": "final-code is ZX-4471",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 11123,
+          "maxTokens": 1787
+        }
+      ]
+    }
+  ],
+  "tokenizer": {
+    "name": "tiktoken",
+    "version": "0.14.0",
+    "encoding": "o200k_base",
+    "of": "raw JSON request body"
+  }
+}
