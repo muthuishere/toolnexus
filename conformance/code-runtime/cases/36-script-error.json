@@ -1,0 +1,111 @@
+{
+ "name": "script errors are reported and the session survives",
+ "ops": [
+  {
+   "name": "echo"
+  },
+  {
+   "name": "read"
+  },
+  {
+   "name": "slow"
+  },
+  {
+   "name": "a.b"
+  },
+  {
+   "name": "fail"
+  },
+  {
+   "name": "ask",
+   "waiting": true
+  },
+  {
+   "name": "ping"
+  }
+ ],
+ "stubs": {
+  "read": {
+   "format": "content:{path}"
+  },
+  "slow": {
+   "delay_ms": 1500,
+   "result": "late"
+  },
+  "a.b": {
+   "echo": true
+  },
+  "echo": {
+   "echo": true
+  },
+  "fail": {
+   "error": "boom"
+  },
+  "ask": {
+   "delay_ms": 600,
+   "result": "answer"
+  },
+  "ping": {
+   "result": "pong"
+  }
+ },
+ "sessions": [
+  "s1"
+ ],
+ "steps": [
+  {
+   "req": {
+    "method": "run",
+    "params": {
+     "session": "s1",
+     "run": "r1",
+     "src": "const a = 1\nnull"
+    }
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "req": {
+    "method": "run",
+    "params": {
+     "session": "s1",
+     "run": "r2",
+     "src": "throw new Error('bad')"
+    }
+   },
+   "expect": {
+    "ok": false,
+    "error": "bad"
+   }
+  },
+  {
+   "req": {
+    "method": "run",
+    "params": {
+     "session": "s1",
+     "run": "r3",
+     "src": "undefinedName"
+    }
+   },
+   "expect": {
+    "ok": false,
+    "error": "ReferenceError: undefinedName is not defined"
+   }
+  },
+  {
+   "req": {
+    "method": "run",
+    "params": {
+     "session": "s1",
+     "run": "r4",
+     "src": "a"
+    }
+   },
+   "expect": {
+    "result": 1
+   }
+  }
+ ]
+}

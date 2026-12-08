@@ -1,0 +1,119 @@
+{
+ "name": "sessions do not share scope",
+ "ops": [
+  {
+   "name": "echo"
+  },
+  {
+   "name": "read"
+  },
+  {
+   "name": "slow"
+  },
+  {
+   "name": "a.b"
+  },
+  {
+   "name": "fail"
+  },
+  {
+   "name": "ask",
+   "waiting": true
+  },
+  {
+   "name": "ping"
+  }
+ ],
+ "stubs": {
+  "read": {
+   "format": "content:{path}"
+  },
+  "slow": {
+   "delay_ms": 1500,
+   "result": "late"
+  },
+  "a.b": {
+   "echo": true
+  },
+  "echo": {
+   "echo": true
+  },
+  "fail": {
+   "error": "boom"
+  },
+  "ask": {
+   "delay_ms": 600,
+   "result": "answer"
+  },
+  "ping": {
+   "result": "pong"
+  }
+ },
+ "sessions": [
+  "s1"
+ ],
+ "steps": [
+  {
+   "req": {
+    "method": "run",
+    "params": {
+     "session": "s1",
+     "run": "r1",
+     "src": "const a = 1\nnull"
+    }
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "req": {
+    "method": "session.open",
+    "params": {
+     "session": "s2"
+    }
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "req": {
+    "method": "run",
+    "params": {
+     "session": "s2",
+     "run": "r2",
+     "src": "a"
+    }
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "req": {
+    "method": "session.close",
+    "params": {
+     "session": "s2"
+    }
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "req": {
+    "method": "run",
+    "params": {
+     "session": "s2",
+     "run": "r3",
+     "src": "1"
+    }
+   },
+   "expect": {
+    "ok": false,
+    "error": "no such session"
+   }
+  }
+ ]
+}

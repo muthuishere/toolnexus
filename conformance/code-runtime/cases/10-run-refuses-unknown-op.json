@@ -1,0 +1,80 @@
+{
+ "name": "run refuses unknown ops before anything executes",
+ "ops": [
+  {
+   "name": "echo"
+  },
+  {
+   "name": "read"
+  },
+  {
+   "name": "slow"
+  },
+  {
+   "name": "a.b"
+  },
+  {
+   "name": "fail"
+  },
+  {
+   "name": "ask",
+   "waiting": true
+  },
+  {
+   "name": "ping"
+  }
+ ],
+ "stubs": {
+  "read": {
+   "format": "content:{path}"
+  },
+  "slow": {
+   "delay_ms": 1500,
+   "result": "late"
+  },
+  "a.b": {
+   "echo": true
+  },
+  "echo": {
+   "echo": true
+  },
+  "fail": {
+   "error": "boom"
+  },
+  "ask": {
+   "delay_ms": 600,
+   "result": "answer"
+  },
+  "ping": {
+   "result": "pong"
+  }
+ },
+ "sessions": [
+  "s1"
+ ],
+ "steps": [
+  {
+   "req": {
+    "method": "run",
+    "params": {
+     "session": "s1",
+     "run": "r6",
+     "src": "await ops.echo({n:1})\nawait ops.nope({})"
+    }
+   },
+   "expect": {
+    "ok": false,
+    "error": "check failed",
+    "diagnostics": [
+     {
+      "kind": "unknown-op",
+      "line": 2
+     }
+    ]
+   }
+  },
+  {
+   "expect_calls": []
+  }
+ ]
+}

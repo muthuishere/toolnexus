@@ -1,0 +1,116 @@
+{
+ "name": "session survives a cancel",
+ "ops": [
+  {
+   "name": "echo"
+  },
+  {
+   "name": "read"
+  },
+  {
+   "name": "slow"
+  },
+  {
+   "name": "a.b"
+  },
+  {
+   "name": "fail"
+  },
+  {
+   "name": "ask",
+   "waiting": true
+  },
+  {
+   "name": "ping"
+  }
+ ],
+ "stubs": {
+  "read": {
+   "format": "content:{path}"
+  },
+  "slow": {
+   "delay_ms": 1500,
+   "result": "late"
+  },
+  "a.b": {
+   "echo": true
+  },
+  "echo": {
+   "echo": true
+  },
+  "fail": {
+   "error": "boom"
+  },
+  "ask": {
+   "delay_ms": 600,
+   "result": "answer"
+  },
+  "ping": {
+   "result": "pong"
+  }
+ },
+ "sessions": [
+  "s1"
+ ],
+ "steps": [
+  {
+   "req": {
+    "method": "run",
+    "params": {
+     "session": "s1",
+     "run": "r0",
+     "src": "const a = 1\nnull"
+    }
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "req": {
+    "method": "run",
+    "params": {
+     "session": "s1",
+     "run": "r7",
+     "src": "await ops.slow({})"
+    }
+   },
+   "async": "p7",
+   "timeout_ms": 5000
+  },
+  {
+   "sleep_ms": 200
+  },
+  {
+   "req": {
+    "method": "cancel",
+    "params": {
+     "run": "r7"
+    }
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "await": "p7",
+   "expect": {
+    "cancelled": true
+   }
+  },
+  {
+   "req": {
+    "method": "run",
+    "params": {
+     "session": "s1",
+     "run": "r8",
+     "src": "a"
+    }
+   },
+   "expect": {
+    "ok": true,
+    "result": 1
+   }
+  }
+ ]
+}

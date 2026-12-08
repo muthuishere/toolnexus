@@ -1,0 +1,137 @@
+{
+ "name": "cancel stops a run and is not catchable",
+ "ops": [
+  {
+   "name": "echo"
+  },
+  {
+   "name": "read"
+  },
+  {
+   "name": "slow"
+  },
+  {
+   "name": "a.b"
+  },
+  {
+   "name": "fail"
+  },
+  {
+   "name": "ask",
+   "waiting": true
+  },
+  {
+   "name": "ping"
+  }
+ ],
+ "stubs": {
+  "read": {
+   "format": "content:{path}"
+  },
+  "slow": {
+   "delay_ms": 1500,
+   "result": "late"
+  },
+  "a.b": {
+   "echo": true
+  },
+  "echo": {
+   "echo": true
+  },
+  "fail": {
+   "error": "boom"
+  },
+  "ask": {
+   "delay_ms": 600,
+   "result": "answer"
+  },
+  "ping": {
+   "result": "pong"
+  }
+ },
+ "sessions": [
+  "s1"
+ ],
+ "steps": [
+  {
+   "req": {
+    "method": "run",
+    "params": {
+     "session": "s1",
+     "run": "r0",
+     "src": "let flag = 'no'\nnull"
+    }
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "req": {
+    "method": "run",
+    "params": {
+     "session": "s1",
+     "run": "r7",
+     "src": "try { await ops.slow({}) } catch(e) { flag = 'caught'; print('caught') }\nflag = 'after'\nawait ops.read({path:'after'})\n'unreachable'"
+    }
+   },
+   "async": "p7",
+   "timeout_ms": 5000
+  },
+  {
+   "sleep_ms": 250
+  },
+  {
+   "req": {
+    "method": "cancel",
+    "params": {
+     "run": "r7"
+    }
+   },
+   "expect": {
+    "ok": true,
+    "result": {
+     "cancelled": true
+    }
+   }
+  },
+  {
+   "await": "p7",
+   "expect": {
+    "ok": false,
+    "cancelled": true,
+    "error": "cancelled"
+   }
+  },
+  {
+   "sleep_ms": 1700
+  },
+  {
+   "expect_logs_exclude": [
+    "caught",
+    "after"
+   ]
+  },
+  {
+   "expect_calls_exclude": [
+    {
+     "name": "read",
+     "run": "r7"
+    }
+   ]
+  },
+  {
+   "req": {
+    "method": "run",
+    "params": {
+     "session": "s1",
+     "run": "r8",
+     "src": "flag"
+    }
+   },
+   "expect": {
+    "result": "no"
+   }
+  }
+ ]
+}

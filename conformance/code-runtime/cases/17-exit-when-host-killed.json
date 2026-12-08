@@ -1,0 +1,5 @@
+{
+ "name": "child exits when its host is SIGKILLed",
+ "kind": "orphan",
+ "steps": []
+}

@@ -1,0 +1,74 @@
+{
+ "name": "template literal edge cases do not confuse the scanner",
+ "ops": [
+  {
+   "name": "echo"
+  },
+  {
+   "name": "read"
+  },
+  {
+   "name": "slow"
+  },
+  {
+   "name": "a.b"
+  },
+  {
+   "name": "fail"
+  },
+  {
+   "name": "ask",
+   "waiting": true
+  },
+  {
+   "name": "ping"
+  }
+ ],
+ "stubs": {
+  "read": {
+   "format": "content:{path}"
+  },
+  "slow": {
+   "delay_ms": 1500,
+   "result": "late"
+  },
+  "a.b": {
+   "echo": true
+  },
+  "echo": {
+   "echo": true
+  },
+  "fail": {
+   "error": "boom"
+  },
+  "ask": {
+   "delay_ms": 600,
+   "result": "answer"
+  },
+  "ping": {
+   "result": "pong"
+  }
+ },
+ "sessions": [
+  "s1"
+ ],
+ "steps": [
+  {
+   "req": {
+    "method": "run",
+    "params": {
+     "session": "s1",
+     "run": "r1",
+     "src": "const a = 2\nconst s = `x${ `n${a}}` }${ {k:'}'}.k }\\`${'`'}`\nconst t = `line1\nline2 ${a +\n 1}`\n[s, t]"
+    }
+   },
+   "expect": {
+    "ok": true,
+    "result": [
+     "xn2}}``",
+     "line1\nline2 3"
+    ]
+   }
+  }
+ ]
+}

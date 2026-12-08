@@ -1,0 +1,97 @@
+{
+ "name": "classes persist and keep working in later runs",
+ "ops": [
+  {
+   "name": "echo"
+  },
+  {
+   "name": "read"
+  },
+  {
+   "name": "slow"
+  },
+  {
+   "name": "a.b"
+  },
+  {
+   "name": "fail"
+  },
+  {
+   "name": "ask",
+   "waiting": true
+  },
+  {
+   "name": "ping"
+  }
+ ],
+ "stubs": {
+  "read": {
+   "format": "content:{path}"
+  },
+  "slow": {
+   "delay_ms": 1500,
+   "result": "late"
+  },
+  "a.b": {
+   "echo": true
+  },
+  "echo": {
+   "echo": true
+  },
+  "fail": {
+   "error": "boom"
+  },
+  "ask": {
+   "delay_ms": 600,
+   "result": "answer"
+  },
+  "ping": {
+   "result": "pong"
+  }
+ },
+ "sessions": [
+  "s1"
+ ],
+ "steps": [
+  {
+   "req": {
+    "method": "run",
+    "params": {
+     "session": "s1",
+     "run": "r1",
+     "src": "class Counter {\n  #n = 0\n  inc() { return ++this.#n }\n  static make() { return new Counter() }\n}\nconst c = Counter.make()\nc.inc()"
+    }
+   },
+   "expect": {
+    "ok": true,
+    "result": 1
+   }
+  },
+  {
+   "req": {
+    "method": "run",
+    "params": {
+     "session": "s1",
+     "run": "r2",
+     "src": "c.inc() + Counter.make().inc()"
+    }
+   },
+   "expect": {
+    "result": 3
+   }
+  },
+  {
+   "req": {
+    "method": "run",
+    "params": {
+     "session": "s1",
+     "run": "r3",
+     "src": "class Sub extends Counter { twice() { this.inc(); return this.inc() } }\nnew Sub().twice()"
+    }
+   },
+   "expect": {
+    "result": 2
+   }
+  }
+ ]
+}

@@ -1,0 +1,166 @@
+{
+ "name": "last statement value rules",
+ "ops": [
+  {
+   "name": "echo"
+  },
+  {
+   "name": "read"
+  },
+  {
+   "name": "slow"
+  },
+  {
+   "name": "a.b"
+  },
+  {
+   "name": "fail"
+  },
+  {
+   "name": "ask",
+   "waiting": true
+  },
+  {
+   "name": "ping"
+  }
+ ],
+ "stubs": {
+  "read": {
+   "format": "content:{path}"
+  },
+  "slow": {
+   "delay_ms": 1500,
+   "result": "late"
+  },
+  "a.b": {
+   "echo": true
+  },
+  "echo": {
+   "echo": true
+  },
+  "fail": {
+   "error": "boom"
+  },
+  "ask": {
+   "delay_ms": 600,
+   "result": "answer"
+  },
+  "ping": {
+   "result": "pong"
+  }
+ },
+ "sessions": [
+  "s1"
+ ],
+ "steps": [
+  {
+   "req": {
+    "method": "run",
+    "params": {
+     "session": "s1",
+     "run": "r1",
+     "src": "x = 5"
+    }
+   },
+   "expect": {
+    "result": 5
+   }
+  },
+  {
+   "req": {
+    "method": "run",
+    "params": {
+     "session": "s1",
+     "run": "r2",
+     "src": "const q = 1"
+    }
+   },
+   "expect": {
+    "result": null
+   }
+  },
+  {
+   "req": {
+    "method": "run",
+    "params": {
+     "session": "s1",
+     "run": "r3",
+     "src": "if (true) { 7 }"
+    }
+   },
+   "expect": {
+    "result": null
+   }
+  },
+  {
+   "req": {
+    "method": "run",
+    "params": {
+     "session": "s1",
+     "run": "r4",
+     "src": "await ops.echo({v:1})"
+    }
+   },
+   "expect": {
+    "result": {
+     "v": 1
+    }
+   }
+  },
+  {
+   "req": {
+    "method": "run",
+    "params": {
+     "session": "s1",
+     "run": "r5",
+     "src": "print('only')"
+    }
+   },
+   "expect": {
+    "result": null,
+    "events": [
+     "only"
+    ]
+   }
+  },
+  {
+   "req": {
+    "method": "run",
+    "params": {
+     "session": "s1",
+     "run": "r6",
+     "src": "1;2;"
+    }
+   },
+   "expect": {
+    "result": 2
+   }
+  },
+  {
+   "req": {
+    "method": "run",
+    "params": {
+     "session": "s1",
+     "run": "r7",
+     "src": "return 9"
+    }
+   },
+   "expect": {
+    "result": 9
+   }
+  },
+  {
+   "req": {
+    "method": "run",
+    "params": {
+     "session": "s1",
+     "run": "r8",
+     "src": "x"
+    }
+   },
+   "expect": {
+    "result": 5
+   }
+  }
+ ]
+}
