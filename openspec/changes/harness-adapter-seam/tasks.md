@@ -3,8 +3,8 @@
 - [x] 1.2 Spike (spikes/harness-adapter): shared driver on node and bun; record versions and findings (17/17 on node 26.7.0 and bun 1.4.3; FINDINGS.md)
 
 ## 2. Go reference
-- [ ] 2.1 Harness interface, ChainHooks, registry, harnessApi, harnesstest
-- [ ] 2.2 Freehand adapter (chain hooks/prompt, cancellable bash, exported history pruner)
+- [x] 2.1 Harness interface, ChainHooks, registry, harnessApi, harnesstest
+- [x] 2.2 Freehand adapter (chain hooks/prompt, cancellable bash, exported history pruner)
 - [ ] 2.3 CodeRuntime host, node and bun adapters, shared driver, creation-time check
 - [ ] 2.4 Codemode adapter (REPL+Poll, InnerHooks, cancel, Close)
 - [ ] 2.5 Process ledger, listProcs, reapStale, CLI `toolnexus procs`
@@ -27,8 +27,8 @@
 - [ ] 4.4 Other ports, then 0.32.0 for all
 
 ## 5. Issue #268 additions (Go)
-- [ ] 5.1 Freehand accepts host Client (HTTP or in-process) + Toolkit; prompt appended
-- [ ] 5.2 bash is a registered tool; permission gate, BeforeTool/AfterTool, cancellation
-- [ ] 5.3 history by call ids, batched prunes
-- [ ] 5.4 Meter line from llm metric event; configurable shell
-- [ ] 5.5 Tests per #268 acceptance; examples/harnessstyles updated
+- [x] 5.1 Freehand accepts host Client (HTTP or in-process) + Toolkit; prompt appended
+- [x] 5.2 bash is a registered tool; permission gate, BeforeTool/AfterTool, cancellation
+- [x] 5.3 history by call ids, batched prunes
+- [x] 5.4 Meter line from llm metric event; configurable shell
+- [x] 5.5 Tests per #268 acceptance; examples/harnessstyles updated
