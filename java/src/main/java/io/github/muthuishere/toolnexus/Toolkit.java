@@ -96,6 +96,14 @@ public final class Toolkit implements AutoCloseable {
         public Options media(Media v) { this.media = v; return this; }
     }
 
+    /** A toolkit sharing the given sources with NO tools registered yet ({@link #mapTools} fills it). */
+    private Toolkit(McpSource mcp, SkillSource skill, A2AServer.A2AConfig a2aConfig, McpServe.MCPServeConfig mcpServerConfig) {
+        this.mcp = mcp;
+        this.skill = skill;
+        this.a2aConfig = a2aConfig;
+        this.mcpServerConfig = mcpServerConfig;
+    }
+
     private Toolkit(McpSource mcp, SkillSource skill, List<Tool> builtins, List<Tool> agents, List<Tool> extraTools,
                    A2AServer.A2AConfig a2aConfig, McpServe.MCPServeConfig mcpServerConfig, List<String> disableTools) {
         this.mcp = mcp;
@@ -126,6 +134,37 @@ public final class Toolkit implements AutoCloseable {
             }
             byName.put(t.name(), t);
         }
+    }
+
+    /** An empty toolkit (no MCP, no skills, no tools). */
+    public static Toolkit empty() {
+        return new Toolkit(null, null, List.of(), List.of(), List.of(), null, null, null);
+    }
+
+    /**
+     * SPEC 8D.1: a new toolkit that shares this one's MCP and skill sources and whose tools are this
+     * one's passed through {@code fn} in order: {@code fn} returns the tool to keep (possibly
+     * replaced) or null to drop it. This toolkit is not modified. Closing the result closes the
+     * shared MCP connections, so close only one of them. A null {@code tk} maps to an empty toolkit.
+     */
+    public static Toolkit mapTools(Toolkit tk, java.util.function.Function<Tool, Tool> fn) {
+        return tk == null ? empty() : tk.mapTools(fn);
+    }
+
+    /** Instance form of {@link #mapTools(Toolkit, java.util.function.Function)}. */
+    public Toolkit mapTools(java.util.function.Function<Tool, Tool> fn) {
+        Toolkit out = new Toolkit(mcp, skill, a2aConfig, mcpServerConfig);
+        lock.readLock().lock();
+        try {
+            for (Tool t : byName.values()) {
+                Tool r = fn.apply(t);
+                if (r == null) continue;
+                out.byName.put(r.name(), r);
+            }
+        } finally {
+            lock.readLock().unlock();
+        }
+        return out;
     }
 
     public static Toolkit create(Options opts) {

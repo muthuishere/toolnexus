@@ -43,6 +43,19 @@ public final class Json {
         }
     }
 
+    /**
+     * Like {@link #stringify} but never falls back to {@code String.valueOf}: a value that is not
+     * JSON-serialisable throws. For wire protocols that must not emit invalid JSON (the code-runtime
+     * protocol, SPEC 8D).
+     */
+    public static String stringifyStrict(Object value) {
+        try {
+            return MAPPER.writeValueAsString(value);
+        } catch (Exception e) {
+            throw new IllegalArgumentException("not JSON-serialisable: " + e.getMessage(), e);
+        }
+    }
+
     public static String pretty(Object value) {
         try {
             return PRETTY.writeValueAsString(value);
