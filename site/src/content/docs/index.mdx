@@ -44,6 +44,26 @@ import { Tabs, TabItem, Card, CardGrid } from '@astrojs/starlight/components';
 	<source src="/toolnexus/toolnexus-explainer.mp4" type="video/mp4" />
 </video>
 
+## Three ways to run the loop (new in 0.32.0)
+
+Same toolkit, same eight languages. You pick how the model drives it.
+
+<CardGrid>
+  <Card title="Standard tools" icon="puzzle">
+    The default. The model sees every tool by name and calls them one at a time. Best when you have a handful of tools and want predictable, auditable calls.
+  </Card>
+  <Card title="Freehand" icon="terminal">
+    One shell tool plus a `history` tool that drops old output by call id. Best for files, logs and build loops. Use it with a Sonnet-class or stronger model; we have not measured weaker ones.
+  </Card>
+  <Card title="CodeMode" icon="seti:json">
+    The model gets `REPL` and `Poll` and writes a script that calls your tools as `ops.name(args)`. Best for fan-out and long chains. Needs node or bun on the host.
+  </Card>
+</CardGrid>
+
+Freehand and CodeMode run model-written commands and code on your machine, so both require you to acknowledge a trusted environment. Pick with the [decision guide](/toolnexus/harness-styles/guide/), see how they plug in on the [harness seam](/toolnexus/harness-styles/seam/), and coming from the old CodeMode syntax read the [migration page](/toolnexus/harness-styles/migrate-codemode/). Measured request sizes are on the guide page; they come from a scripted mock model, not a live model, and live-model benchmarks are still open (issue #286).
+
+**Install 0.32.0:** `npm i toolnexus` · `pip install toolnexus` · `go get github.com/muthuishere/toolnexus/golang@v0.32.0` · `cargo add toolnexus` · Maven `io.github.muthuishere:toolnexus:0.32.0` · NuGet `Toolnexus` · Hex `{:toolnexus, "~> 0.32"}` · Clojars `net.clojars.muthuishere/toolnexus {:mvn/version "0.32.0"}`. Known gaps are listed in the [changelog](https://github.com/muthuishere/toolnexus/blob/main/CHANGELOG.md).
+
 ## Point it at your tools. Get a working agent.
 
 Point Toolnexus at an `mcp.json` and a `skills/` folder and you get the tool-calling loop,
