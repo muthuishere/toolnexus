@@ -35,9 +35,16 @@ const (
 
 // ClientOptions configures CreateClient.
 type ClientOptions struct {
-	BaseURL string
-	Style   ClientStyle
-	Model   string
+	// Harness (opt-in, SPEC harness seam) layers a harness style over this client: its
+	// hooks chain after Hooks, its prompt is applied to SystemPrompt, and its tools
+	// are added to every toolkit the loop runs. nil => behaviour is byte-identical.
+	Harness Harness
+	// HarnessName/HarnessConfig select a registered harness by name for CreateClientE.
+	HarnessName   string
+	HarnessConfig any
+	BaseURL       string
+	Style         ClientStyle
+	Model         string
 	// APIKey; if empty, read from APIKeyEnv, else from the ONE env var that
 	// belongs to the BaseURL host: https://api.openai.com → OPENAI_API_KEY,
 	// https://api.anthropic.com → ANTHROPIC_API_KEY, https://openrouter.ai →
@@ -651,10 +658,17 @@ type Client struct {
 	// registry is the cumulative Prometheus registry fed by the same events the
 	// OnMetric sink sees; rendered by Metrics().
 	registry *metricsRegistry
+	// harnesses are the layered harness adapters (harness.go); empty => no harness.
+	harnesses []Harness
 }
 
 // CreateClient builds a Client.
 func CreateClient(opts ClientOptions) *Client {
+	var harnesses []Harness
+	if opts.Harness != nil {
+		harnesses = []Harness{opts.Harness}
+		opts = applyHarness(opts, opts.Harness)
+	}
 	store := opts.Store
 	if store == nil {
 		store = NewInMemoryConversationStore()
@@ -663,7 +677,7 @@ func CreateClient(opts ClientOptions) *Client {
 	if httpClient == nil {
 		httpClient = http.DefaultClient
 	}
-	return &Client{opts: opts, http: httpClient, store: store, registry: newMetricsRegistry()}
+	return &Client{opts: opts, http: httpClient, store: store, registry: newMetricsRegistry(), harnesses: harnesses}
 }
 
 // Metrics renders the cumulative metrics as Prometheus text exposition format
@@ -1364,6 +1378,7 @@ func (c *Client) postJSONModels(ctx context.Context, endpoint string, headers ma
 // ---- OpenAI-style: POST {baseURL}/chat/completions ----
 
 func (c *Client) runOpenAI(ctx context.Context, prompt any, tk *Toolkit, history []any) (res RunResult, err error) {
+	tk = c.withHarnessTools(tk)
 	key, err := c.resolveKey()
 	if err != nil {
 		return RunResult{}, err
@@ -1697,6 +1712,7 @@ func (c *Client) resolvePending(ctx context.Context, tk *Toolkit, name string, a
 // ---- Anthropic-style: POST {baseURL}/messages ----
 
 func (c *Client) runAnthropic(ctx context.Context, prompt any, tk *Toolkit, history []any) (res RunResult, err error) {
+	tk = c.withHarnessTools(tk)
 	key, err := c.resolveKey()
 	if err != nil {
 		return RunResult{}, err
@@ -2082,6 +2098,7 @@ func (c *Client) StreamWithID(ctx context.Context, prompt string, tk *Toolkit, i
 // ---- Streaming: OpenAI-style ----
 
 func (c *Client) streamOpenAI(ctx context.Context, prompt any, tk *Toolkit, history []any, ch chan<- StreamEvent) (err error) {
+	tk = c.withHarnessTools(tk)
 	key, err := c.resolveKey()
 	if err != nil {
 		return err
@@ -2417,6 +2434,7 @@ func lastText(messages []any) string {
 // ---- Streaming: Anthropic-style ----
 
 func (c *Client) streamAnthropic(ctx context.Context, prompt any, tk *Toolkit, history []any, ch chan<- StreamEvent) (err error) {
+	tk = c.withHarnessTools(tk)
 	key, err := c.resolveKey()
 	if err != nil {
 		return err
