@@ -1,7 +1,10 @@
-"""Opt-in harness styles (SPEC 8D): FreehandClient and CodeModeClient, hermetic.
+"""Opt-in harness styles (SPEC 8D), hermetic: freehand and codemode attached to the host's client.
 
 A tiny in-process mock OpenAI-compatible server stands in for the model, so there is no
-network and no real key (api_key is the placeholder YOUR_KEY_HERE). CodeMode needs node on PATH.
+network and no real key (api_key is the placeholder YOUR_KEY_HERE). A harness plugs a style onto
+YOUR client with client.with_harness(...): freehand adds bash + history, codemode shows the model
+only REPL + Poll (scripts call toolkit tools as ops.<name>(args) and print(...)). Codemode needs
+node or bun on PATH.
 
 Run from a venv where the package is installed:
     python examples/harness_styles.py
@@ -10,13 +13,12 @@ from __future__ import annotations
 
 import asyncio
 import json
-import shutil
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from toolnexus import create_toolkit, define_tool
-from toolnexus.harness.codemode import create_code_mode_client
-from toolnexus.harness.freehand import create_freehand_client
+from toolnexus import create_client, create_toolkit, define_tool
+from toolnexus.harness.codemode import Codemode, CodemodeOptions
+from toolnexus.harness.freehand import Freehand, FreehandOptions
 
 
 def call(name: str, args: dict) -> dict:
@@ -29,20 +31,21 @@ def say(text: str) -> dict:
 
 
 def start_mock(script):
-    """script: list of assistant messages, served one per request."""
+    """script: assistant messages served one per request. Returns (server, base_url, request_bodies)."""
     state = {"i": 0}
+    bodies: list[dict] = []
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
 
         def do_POST(self):
-            self.rfile.read(int(self.headers["Content-Length"]))
+            bodies.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
             msg = script[min(state["i"], len(script) - 1)]
             state["i"] += 1
             out = json.dumps({
                 "choices": [{"message": msg, "finish_reason": "tool_calls" if msg.get("tool_calls") else "stop"}],
-                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+                "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
             }).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -52,64 +55,80 @@ def start_mock(script):
 
     srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    return srv, "http://127.0.0.1:%d" % srv.server_address[1]
+    return srv, "http://127.0.0.1:%d/v1" % srv.server_address[1], bodies
 
 
-def tool_outputs(res) -> list[str]:
-    return [str(m["content"]).strip() for m in res.messages if m.get("role") == "tool"]
+def tool_names(body: dict) -> list[str]:
+    return sorted(t["function"]["name"] for t in body["tools"])
+
+
+def last_tool_output(body: dict) -> str:
+    return str([m for m in body["messages"] if m.get("role") == "tool"][-1]["content"]).strip()
 
 
 async def freehand_demo() -> None:
-    srv, url = start_mock([call("bash", {"command": "echo hi"}), say("the shell said hi")])
+    """Freehand on the host's client: bash + history join the host toolkit, the host before_tool
+    hook sees bash, and the host system prompt is kept (the harness prompt is appended)."""
+    srv, url, bodies = start_mock([call("bash", {"command": "echo hi"}), say("the shell said hi")])
+    seen: list[str] = []
+    tk = await create_toolkit(builtins=False)
     try:
-        c = await create_freehand_client(
-            acknowledge_trusted=True, base_url=url, style="openai", model="mock", api_key="YOUR_KEY_HERE"
-        )
-        res = await c.run("run echo hi")
-        outs = tool_outputs(res)
-        assert "hi" in outs[0], outs
+        client = create_client(
+            base_url=url, style="openai", model="mock", api_key="YOUR_KEY_HERE",
+            system_prompt="HOST PROMPT",
+            hooks={"before_tool": lambda ev: seen.append(ev["name"])},
+        ).with_harness(Freehand(FreehandOptions(acknowledge_trusted=True)))
+        res = await client.run("say hi from the shell", tk)
+        print("freehand tools:", ", ".join(t["function"]["name"] for t in bodies[0]["tools"]))
+        print("freehand host hook saw:", ", ".join(seen))
+        print("freehand answer:", res.text)
+        assert tool_names(bodies[0]) == ["bash", "history"], tool_names(bodies[0])
+        assert seen == ["bash"], seen
+        assert bodies[0]["messages"][0]["content"].startswith("HOST PROMPT"), bodies[0]["messages"][0]
+        assert "hi" in last_tool_output(bodies[1])
         assert res.text == "the shell said hi", res.text
-        print("freehand ok: tool result=%r answer=%r" % (outs[0], res.text))
+        await client.close()
     finally:
         srv.shutdown()
         srv.server_close()
+        await tk.close()
 
 
 async def codemode_demo() -> None:
-    if shutil.which("node") is None:
-        print("codemode skipped: node not on PATH")
-        return
-    inner = await create_toolkit(builtins=False)
-    inner.register(define_tool(
+    """Codemode: the model sees only REPL + Poll; the script calls the native add tool as ops.add and prints."""
+    tk = await create_toolkit(builtins=False)
+    tk.register(define_tool(
         lambda a, b: str(int(a) + int(b)),
         name="add",
         description="Add two numbers.",
         input_schema={"type": "object", "required": ["a", "b"],
                       "properties": {"a": {"type": "number"}, "b": {"type": "number"}}},
     ))
-    srv, url = start_mock([
-        call("REPL", {"code": "log(await tools.add({a:2,b:3}))"}),
+    srv, url, bodies = start_mock([
+        call("REPL", {"code": "print(await ops.add({a:2,b:3}))"}),
         say("2 plus 3 is 5"),
     ])
     try:
-        c = await create_code_mode_client(
-            tools=inner, acknowledge_trusted=True,
+        client = create_client(
             base_url=url, style="openai", model="mock", api_key="YOUR_KEY_HERE",
-        )
-        res = await c.run("add 2 and 3")
-        outs = tool_outputs(res)
-        assert "5" in outs[0], outs
+        ).with_harness(Codemode(CodemodeOptions(acknowledge_trusted=True)))
+        res = await client.run("add 2 and 3", tk)
+        print("codemode tools:", ", ".join(t["function"]["name"] for t in bodies[0]["tools"]))
+        print("codemode answer:", res.text)
+        assert tool_names(bodies[0]) == ["Poll", "REPL"], tool_names(bodies[0])
+        assert last_tool_output(bodies[1]) == "5", last_tool_output(bodies[1])
         assert res.text == "2 plus 3 is 5", res.text
-        print("codemode ok: REPL result=%r answer=%r" % (outs[0], res.text))
+        await client.close()
     finally:
         srv.shutdown()
         srv.server_close()
-        await inner.close()
+        await tk.close()
 
 
 async def main() -> None:
     await freehand_demo()
     await codemode_demo()
+    print("ok")
 
 
 if __name__ == "__main__":

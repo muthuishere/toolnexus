@@ -1,24 +1,26 @@
-// Opt-in harness styles (SPEC 8D), hermetic (no network, no key). Run:
+// Opt-in harness styles (SPEC 8D), hermetic (no network, no real key). Run:
 //   npm run build && node --experimental-strip-types examples/harness_styles.ts
 //
-// A local stub plays an OpenAI-style model. FreehandClient gets bash + history; CodeModeClient gets
-// REPL + Poll over a toolkit holding one native tool, add. Codemode needs node on PATH.
+// A local stub plays an OpenAI-style model. A harness plugs a style onto YOUR client with
+// client.withHarness(...): freehand adds bash + history, codemode shows the model only REPL + Poll
+// (scripts call toolkit tools as ops.<name>(args) and print(...)). Codemode needs node or bun on PATH.
 import assert from "node:assert"
 import http from "node:http"
 import { createClient, createToolkit, defineTool } from "toolnexus"
-import { FreehandClient } from "toolnexus/harness/freehand"
-import { CodeModeClient } from "toolnexus/harness/codemode"
+import { freehand } from "toolnexus/harness/freehand"
+import { codemode } from "toolnexus/harness/codemode"
 
 type Reply = Record<string, unknown>
 async function stub(replies: Reply[]) {
   const bodies: any[] = []
+  let i = 0
   const server = http.createServer((req, res) => {
     let raw = ""
     req.on("data", (c) => (raw += c))
     req.on("end", () => {
       bodies.push(JSON.parse(raw))
-      const r = replies[bodies.length - 1]
-      res.writeHead(200, { "content-type": "application/json" })
+      const r = replies[Math.min(i++, replies.length - 1)]
+      res.setHeader("content-type", "application/json")
       res.end(JSON.stringify({
         choices: [{ message: { content: null, ...r }, finish_reason: r.tool_calls ? "tool_calls" : "stop" }],
         usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
@@ -32,25 +34,37 @@ const call = (id: string, name: string, args: object) => ({
   tool_calls: [{ id, type: "function", function: { name, arguments: JSON.stringify(args) } }],
 })
 const toolResult = (b: any) => String(b.messages.filter((m: any) => m.role === "tool").at(-1)?.content)
+const toolNames = (b: any) => b.tools.map((t: any) => t.function.name)
 const clientOpts = (baseUrl: string) => ({ baseUrl, style: "openai" as const, model: "stub", apiKey: "YOUR_KEY_HERE" })
 
-// 1. Freehand: bash + history.
+// 1. Freehand on the host's client: bash + history join the host toolkit, the host BeforeTool hook sees bash,
+//    and the host system prompt is kept (the harness prompt is appended to it).
 {
   const s = await stub([call("c1", "bash", { command: "echo hi" }), { content: "bash said hi" }])
-  const fh = await FreehandClient.create({ client: clientOpts(s.baseUrl), acknowledgeTrusted: true })
-  const res = await fh.run("say hi from the shell")
-  console.log("freehand tools:", s.bodies[0].tools.map((t: any) => t.function.name).join(", "))
+  const seen: string[] = []
+  const client = createClient({
+    ...clientOpts(s.baseUrl),
+    systemPrompt: "HOST PROMPT",
+    hooks: { beforeTool: (ev) => { seen.push(ev.name) } },
+  }).withHarness(freehand({ acknowledgeTrusted: true }))
+  const tk = await createToolkit({ builtins: false })
+  const res = await client.run("say hi from the shell", { toolkit: tk })
+  console.log("freehand tools:", toolNames(s.bodies[0]).join(", "))
+  console.log("freehand host hook saw:", seen.join(", "))
   console.log("freehand answer:", res.text)
   assert.equal(res.text, "bash said hi")
-  assert.deepEqual(s.bodies[0].tools.map((t: any) => t.function.name).sort(), ["bash", "history"])
+  assert.deepEqual(toolNames(s.bodies[0]).sort(), ["bash", "history"])
+  assert.deepEqual(seen, ["bash"])
+  assert.ok(String(s.bodies[0].messages[0].content).startsWith("HOST PROMPT"))
   assert.match(toolResult(s.bodies[1]), /hi/)
-  await fh.close()
+  await client.close()
+  await tk.close()
   s.server.close()
 }
 
-// 2. Codemode: REPL + Poll over a toolkit with one native tool.
+// 2. Codemode: the model sees only REPL + Poll; the script calls the native add tool as ops.add and prints.
 {
-  const s = await stub([call("c1", "REPL", { code: "log(await tools.add({a:2,b:3}))" }), { content: "the sum is 5" }])
+  const s = await stub([call("c1", "REPL", { code: "print(await ops.add({a:2,b:3}))" }), { content: "the sum is 5" }])
   const tk = await createToolkit({
     builtins: false,
     extraTools: [defineTool({
@@ -59,14 +73,14 @@ const clientOpts = (baseUrl: string) => ({ baseUrl, style: "openai" as const, mo
       run: ({ a, b }) => String(Number(a) + Number(b)),
     })],
   })
-  const cm = await CodeModeClient.create({ client: clientOpts(s.baseUrl), tools: tk, acknowledgeTrusted: true })
-  const res = await cm.run("add 2 and 3")
-  console.log("codemode tools:", s.bodies[0].tools.map((t: any) => t.function.name).join(", "))
+  const client = createClient(clientOpts(s.baseUrl)).withHarness(codemode({ acknowledgeTrusted: true }))
+  const res = await client.run("add 2 and 3", { toolkit: tk })
+  console.log("codemode tools:", toolNames(s.bodies[0]).join(", "))
   console.log("codemode answer:", res.text)
   assert.equal(res.text, "the sum is 5")
-  assert.deepEqual(s.bodies[0].tools.map((t: any) => t.function.name).sort(), ["Poll", "REPL"])
+  assert.deepEqual(toolNames(s.bodies[0]).sort(), ["Poll", "REPL"])
   assert.equal(toolResult(s.bodies[1]).trim(), "5")
-  await cm.close()
+  await client.close()
   await tk.close()
   s.server.close()
 }
