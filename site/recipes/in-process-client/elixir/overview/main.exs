@@ -1,5 +1,5 @@
 # usage: elixir main.exs
-Mix.install([{:toolnexus, "~> 0.31"}])
+Mix.install([{:toolnexus, "~> 0.32"}])
 
 add =
   Toolnexus.define_tool(
