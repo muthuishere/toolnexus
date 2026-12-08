@@ -1,0 +1,126 @@
+---
+title: "The harness seam"
+description: "The Harness interface lets a style run on top of your own client, toolkit, hooks and system prompt. How it composes, how to register one by name, and how to write your own."
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+A **harness** is the seam between the tool-calling loop and a style. Freehand and CodeMode are two
+harnesses that ship in the box. The seam exists so that a style adds to your setup instead of replacing
+it: it adds to your toolkit, appends to your system prompt, and chains after your hooks. It never
+replaces any of them. With no harness set, a client behaves byte-identically to one built before the
+seam existed. Contract: SPEC section 8D.1; the CHANGELOG entry is "Harness seam (all eight ports)" in 0.32.0.
+
+## The interface
+
+```go
+type Harness interface {
+	Tools(base *Toolkit) *Toolkit       // the toolkit the loop runs this turn: base plus yours
+	Prompt(base string) string          // receives the host's system prompt, returns the one to use
+	Hooks() *Hooks                      // chained after the host's; may be nil
+	ClientOverrides() *ClientOverrides  // options the harness wants; may be nil
+	Close() error                       // releases what it holds; MUST be idempotent
+}
+```
+
+`Tools` is called once per run, so it must be cheap and must not mutate `base` (which may be nil). Use
+`MapTools`, which returns a copy. Because the toolkit is rebuilt per run, a frozen tool-tier plan is per
+run when a harness is set.
+
+## How it composes with your client
+
+| Concern | Rule |
+|---|---|
+| System prompt | the harness receives yours and returns the one to use; the shipped styles append (freehand can also prepend or, on opt-in, replace) |
+| Hooks | `ChainHooks(host, harness, ...)` composes `BeforeLLM`, `AfterLLM`, `BeforeTool`, `AfterTool` and `AfterRound` in argument order, host first. A `BeforeTool` that returns a result short-circuits the rest of the chain, so a host deny stops the harness's hooks. `AfterLLM` hooks all run; `AfterRound` injections are concatenated. An error aborts, as for a single hook |
+| Budgets | `ClientOverrides` can ask for compaction off, stop-recovery off, a suggested `MaxTurns` and a chained `OnMetric`. A host's explicit `MaxTurns`, timeout and retries always win |
+| Layering | `client.WithHarness(h)` returns a new client over the same transport, store and metrics; the receiver is not modified. Several harnesses apply in call order |
+| Cleanup | `client.Close()` closes every harness layered on it. It does not close toolkits |
+
+You can also set `ClientOptions.Harness` (or `InProcessOptions.Harness`) directly.
+
+## Write your own
+
+The program below is `golang/examples/harnessseam`. It defines a harness that adds one tool, appends one
+prompt line and watches tool calls, then checks each rule in the table against a mock model. Run it with
+`go run ./examples/harnessseam` from `golang/` (no network, no key). Recorded on 2026-12-08:
+
+```text
+1. answer="done" turns=2 host hook saw=[stamp] harness hook saw=[stamp]
+   last system prompt: "You are the host agent.\n\nYou also have a stamp tool."
+2. chain order with a host deny: [host]
+3. host MaxTurns=2, harness suggests 5: status=incomplete limit=maxTurns turns=2
+4. registered: [{stamp 1}]
+   unknown name: true - toolnexus: unknown harness "nope" (registered: [stamp])
+5. wrong HarnessAPI: true - toolnexus: harness "future" targets harnessApi 2, this build is 1
+ok: harness seam behaved as documented
+```
+
+1. Both hooks saw the call, the host's own prompt is intact with the harness line appended.
+2. The host's `BeforeTool` returned a result, so the harness's hook never ran.
+3. The harness suggested `MaxTurns: 5`; the host set 2, and the run stopped `incomplete` at 2.
+4. and 5. The registry, below.
+
+The core of it:
+
+```go
+type stamp struct{}
+
+func (stamp) Tools(base *toolnexus.Toolkit) *toolnexus.Toolkit {
+	out := base.MapTools(func(t toolnexus.Tool) (toolnexus.Tool, bool) { return t, true })
+	out.Register(toolnexus.NativeTool("stamp", "Return a fixed stamp", nil,
+		func(context.Context, map[string]any) (string, error) { return "stamp-42", nil }))
+	return out
+}
+func (stamp) Prompt(base string) string                       { return base + "\n\nYou also have a stamp tool." }
+func (stamp) Hooks() *toolnexus.Hooks                         { return nil }
+func (stamp) ClientOverrides() *toolnexus.ClientOverrides     { return &toolnexus.ClientOverrides{MaxTurns: 5} }
+func (stamp) Close() error                                    { return nil }
+
+c := toolnexus.CreateClient(opts).WithHarness(stamp{})
+```
+
+## Register by name
+
+```go
+toolnexus.RegisterHarness("stamp", toolnexus.HarnessAPI, func(cfg any) (toolnexus.Harness, error) { return stamp{}, nil })
+opts.HarnessName = "stamp"
+c, err := toolnexus.CreateClientE(opts) // an unknown name fails and names it and what is registered
+```
+
+- `HarnessAPI = 1`. `RegisterHarness` refuses any other value with `*HarnessAPIError`, so an adapter built
+  for a different interface version cannot be loaded by accident.
+- `LookupHarness(name, config)` builds one directly; `Harnesses()` lists name and API for doctor-style
+  output. An empty list means only the default loop. The shipped styles register as `"freehand"` and
+  `"codemode"` when their package is imported. Their `HarnessConfig` is the package's `Options`.
+- Registering a name twice replaces the earlier factory.
+
+## Test your harness
+
+`harnesstest.Run` is the reusable conformance kit (Go package `golang/harnesstest`). An adapter's own
+test passes it a factory, and it passes only when three seam properties hold: hooks chain without
+overwriting the host's, cancellation reaches the harness's tools, and `Close` is idempotent.
+
+## The same seam in every port
+
+Names below were read from each port's source. This documentation change ran the Go examples and
+nothing else; every port's own suite is what CI runs for the others.
+
+| Port | Layer a harness on a client | Freehand | CodeMode |
+|---|---|---|---|
+| js | `client.withHarness(h)` | `freehand(o)`, `attachFreehand(client, o)` | `codemode(o)` |
+| python | `client.with_harness(h)` | `Freehand`, `attach(client, options)` in `toolnexus.harness.freehand` | `Codemode` in `toolnexus.harness.codemode` |
+| golang | `client.WithHarness(h)` | `freehand.New`, `freehand.Attach` | `codemode.New` |
+| java | `client.withHarness(h)` | `FreehandHarness.attach(client, options)` | `CodemodeHarness` |
+| csharp | `client.WithHarness(h)` | `FreehandHarness.Attach(client, options)` | `CodemodeHarness` |
+| elixir | `Toolnexus.Client.with_harness/2` | `Toolnexus.Harness.Freehand.new/1`, `attach/2` | `Toolnexus.Harness.CodeMode.new/1` |
+| clojure | `attach` in each namespace | `toolnexus.harness.freehand/new-adapter`, `attach` | `toolnexus.harness.codemode/new-adapter`, `attach` |
+| rust | `client.with_harness(arc)` | `FreehandHarness::attach(&client, opts)` | `CodemodeHarness::new(opts)` |
+
+Status and gaps for 0.32.0 are on the [chooser page](/toolnexus/harness-styles/#port-status-in-0320).
+
+## Not done
+
+From the CHANGELOG 0.32.0 "Not done" notes: Windows is unrun (the freehand default shell is
+`bash -lc`; set `Shell` yourself); history ids are remembered per harness instance, not per conversation;
+the freehand meter's cache field reads `n/a` when the provider reports no cache tokens at all.

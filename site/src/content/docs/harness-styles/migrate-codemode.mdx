@@ -1,0 +1,95 @@
+---
+title: "Migrate CodeMode scripts to ops and print"
+description: "0.32.0 renamed the names a codemode script calls: tools.x becomes ops.x and log becomes print. What changed, what did not, how to find affected scripts, and a run that proves the new behaviour."
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Version 0.32.0 moved codemode onto the [harness seam](/toolnexus/harness-styles/seam/) and a shared code
+runtime. That is **breaking for scripts**, which toolnexus allows while it is 0.x (CHANGELOG 0.32.0). The
+model-facing tool names, `REPL` and `Poll`, did not change.
+
+## The changes
+
+| Before | After (0.32.0) | Notes |
+|---|---|---|
+| `await tools.name(args)` | `await ops.name(args)` | Same arguments, same string result. `ops.a.b(args)`, `ops["a.b"](args)` and `call("a.b", args)` also work |
+| `log(x)` | `print(x)` | `log` is gone. It is now a `ReferenceError` |
+| a fresh Node process per `REPL` call | one long-lived node or bun session | `const`, `let`, `function` and `class` declarations persist between calls |
+| node only | node (at least 18) or bun (at least 1.3.14) | `Runtime: "auto"` tries node, then bun |
+| `script 2 detached` (a counter) | `script 2 detached`, where 2 is the run's id and the handle | `Poll` takes it as `handle` |
+| engine errors on the first call | resolved and version-checked at construction | `*coderuntime.RuntimeUnavailableError` |
+| inner calls never gated | still ungated by default; opt in with `InnerHooks` | `BeforeToolEvent.ParentID` carries the `REPL` call id |
+| syntax error or typo runs, then fails | a pre-flight `check` fails first and runs nothing | with a did-you-mean |
+| `codemode.NewClient` | deprecated wrapper, still works | layer `codemode.New` with `client.WithHarness` instead |
+
+## Which scripts need editing
+
+Everything that a model, a prompt or a saved script spells as `tools.` or `log(`. To find them in your own
+repository:
+
+```sh
+grep -rnE 'tools\.[A-Za-z_]+\(|\blog\(' prompts/ scripts/ --include='*'
+```
+
+Then replace `tools.` with `ops.` and `log(` with `print(`. Note that `console.log` is not a substitute: in a recorded run a script that called
+`console.log('via console'); print('via print'); 'last-expr'` returned only `via print` and `last-expr` to
+the model. If you wrote a system prompt that teaches the model the old
+names, update it: the adapter appends its own prompt that teaches `ops.name(args)` and `print(...)`, so
+a stale line in yours would contradict it.
+
+<Aside type="caution" title="Per port">
+The rename is in the adapter, which is what `client.withHarness` layers on. In **Go** the old
+`codemode.NewClient` now runs on that adapter, so it already speaks `ops` and `print`. In the other seven
+ports the older stand-alone `CodeModeClient` is still the pre-0.32 implementation and still speaks
+`tools.x` and `log` (CHANGELOG 0.32.0, tracked as GitHub issues). Moving to the adapter there is the same
+change plus the new behaviour. Do not mix: a client has one set of names.
+</Aside>
+
+## Move from the stand-alone client to the harness
+
+```go
+// before
+agent, err := codemode.NewClient(codemode.Options{Client: clientOpts, Tools: tk, AcknowledgeTrusted: true})
+res, err := agent.Run(ctx, prompt)
+
+// after
+h, err := codemode.New(codemode.Options{Runtime: "auto", Tools: tk, AcknowledgeTrusted: true})
+c := toolnexus.CreateClient(clientOpts).WithHarness(h) // your prompt and hooks are no longer replaced
+defer c.Close()                                        // kills the engine child
+res, err := c.Run(ctx, prompt, tk)
+```
+
+What you gain by moving: your `SystemPrompt` and hooks stay yours instead of being replaced, and the
+script session persists.
+
+## Prove it on your machine
+
+`golang/examples/codemodemigrate` runs the old and the new spelling side by side, plus persistence,
+detach with `Poll`, the pre-flight check and a lost session, against a scripted mock model. It needs node
+or bun on PATH and no network:
+
+```sh
+cd golang && go run ./examples/codemodemigrate        # or: ... codemodemigrate bun
+```
+
+Steps 1 and 2 of the recorded output (the same on node 24.18.0 and bun 1.4.5, 2026-12-08):
+
+```text
+1. legacy script: tools.add and log
+   error: ReferenceError: log is not defined
+2. migrated script: ops.add and print
+   5
+```
+
+Step 1 fails on `log` before it reaches `tools.add`, so a script that uses only `tools.x` and `print`
+would fail the same way on `tools` (`ReferenceError: tools is not defined`, also observed). The rest of the output, including persistence (steps 3 and 4), the
+did-you-mean (5), `Poll` (6 and 7) and a lost session (8 to 10), is on the [CodeMode page](/toolnexus/harness-styles/codemode/#enable).
+
+## Checklist
+
+1. Replace `tools.` with `ops.` and `log(` with `print(` in scripts, prompts and fixtures.
+2. Confirm node (at least 18) or bun (at least 1.3.14) is on PATH where the host runs; the error now arrives at construction.
+3. If you relied on a fresh process per call, remember declarations now persist; wrap a script in a block, or reset the session, if you need isolation.
+4. Decide on `InnerHooks` if your permission rules should see inner `ops` calls, and pass the same hooks to the client and to `codemode.Options.Hooks`.
+5. Call `Close` on the client so the engine child is killed. If a host was killed, `toolnexus procs list` shows leftovers and `toolnexus procs reap` clears them.
