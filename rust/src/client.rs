@@ -40,6 +40,7 @@ pub use overflow::{ContextOverflowError, is_context_overflow};
 pub use tiers::{CountTokensFn, ToolTier, ToolTierOptions, UsageCountFn};
 pub use translate::{TranslateRequest, TranslateResult, TranslatedToolCall};
 
+use crate::harness::{Harness, HarnessConfig, HarnessError};
 use crate::store::{ConversationStore, InMemoryConversationStore};
 use crate::tool::{Answer, ContentPart, Request, ToolContext, ToolHints, ToolResult, pending_of};
 use crate::toolkit::Toolkit;
@@ -163,6 +164,10 @@ pub struct BeforeToolEvent {
     pub name: String,
     pub args: Value,
     pub id: String,
+    /// The id of the tool call that made this one; set only for calls a harness runs
+    /// on the model's behalf (codemode's inner `ops` calls, with the REPL call as
+    /// parent). Empty for the model's own calls.
+    pub parent_id: String,
     pub turn: usize,
     /// The tool's advisory hints (for permission gates).
     pub hints: Option<ToolHints>,
@@ -174,6 +179,8 @@ pub struct AfterToolEvent {
     pub args: Value,
     pub result: ToolResult,
     pub id: String,
+    /// Mirrors [`BeforeToolEvent::parent_id`].
+    pub parent_id: String,
     pub turn: usize,
 }
 
@@ -271,6 +278,15 @@ pub struct ClientOptions {
     /// hook called when the provider rejects the prompt as too long. `None` ⇒
     /// the overflow surfaces as `ClientError::Provider`, unchanged.
     pub compact_on_overflow: Option<BeforeLlmHook>,
+    /// Layers a harness style over this client (SPEC §8D): its tools are added per run,
+    /// its prompt is appended to `system_prompt`, its hooks run after `hooks` and its
+    /// [`ClientOverrides`](crate::harness::ClientOverrides) are merged (host budgets
+    /// win). `None` ⇒ byte-identical to a client built before the seam existed.
+    pub harness: Option<Arc<dyn Harness>>,
+    /// Selects a registered harness by name for [`create_client_e`] (used when
+    /// `harness` is `None`); `harness_config` is handed to its factory.
+    pub harness_name: String,
+    pub harness_config: Option<HarnessConfig>,
 }
 
 // ---------------------------------------------------------------------------
@@ -610,6 +626,7 @@ pub fn retry_after_seconds(v: &str) -> Option<Duration> {
     Some(Duration::from_secs(secs as u64))
 }
 
+#[derive(Clone)]
 pub(crate) enum Transport {
     Http(reqwest::Client),
     InProcess(Arc<inprocess::InProcess>),
@@ -742,8 +759,10 @@ struct Inner {
     transport: Transport,
     gate: Option<Arc<TurnGate>>,
     store: Arc<dyn ConversationStore>,
-    registry: metrics::Registry,
+    registry: Arc<metrics::Registry>,
     plans: Mutex<HashMap<usize, Arc<tiers::Plan>>>,
+    /// The layered harness adapters (empty ⇒ the default loop).
+    harnesses: Vec<Arc<dyn Harness>>,
 }
 
 /// The unified client. Cheap to clone.
@@ -766,6 +785,16 @@ impl std::fmt::Debug for Client {
 pub fn create_client(opts: ClientOptions) -> Client {
     let transport = Transport::Http(opts.http_client.clone().unwrap_or_default());
     Client::with_transport(opts, transport)
+}
+
+/// [`create_client`] that also resolves `harness_name` from the harness registry,
+/// failing (naming the harness) when it is unknown.
+pub fn create_client_e(mut opts: ClientOptions) -> Result<Client, HarnessError> {
+    if opts.harness.is_none() && !opts.harness_name.is_empty() {
+        let h = crate::harness::lookup_harness(&opts.harness_name, opts.harness_config.as_ref())?;
+        opts.harness = Some(h);
+    }
+    Ok(create_client(opts))
 }
 
 #[derive(Clone)]
@@ -1086,16 +1115,66 @@ impl Client {
             .store
             .clone()
             .unwrap_or_else(|| Arc::new(InMemoryConversationStore::new()));
+        let mut opts = opts;
+        let mut harnesses = Vec::new();
+        if let Some(h) = opts.harness.take() {
+            opts = crate::harness::apply_harness(opts, h.as_ref());
+            harnesses.push(h);
+        }
         Client {
             inner: Arc::new(Inner {
                 opts,
                 transport,
                 gate,
                 store,
-                registry: metrics::Registry::default(),
+                registry: Arc::new(metrics::Registry::default()),
                 plans: Mutex::new(HashMap::new()),
+                harnesses,
             }),
         }
+    }
+
+    /// A client that runs `h` over this one: same transport, store and metrics, host
+    /// options intact, `h`'s hooks chained after the host's, its prompt applied and its
+    /// tools added. The receiver is not modified. Layering several harnesses applies
+    /// them in call order.
+    pub fn with_harness(&self, h: Arc<dyn Harness>) -> Client {
+        let inner = &self.inner;
+        let mut harnesses = inner.harnesses.clone();
+        harnesses.push(h.clone());
+        Client {
+            inner: Arc::new(Inner {
+                opts: crate::harness::apply_harness(inner.opts.clone(), h.as_ref()),
+                transport: inner.transport.clone(),
+                gate: inner.gate.clone(),
+                store: inner.store.clone(),
+                registry: inner.registry.clone(),
+                plans: Mutex::new(HashMap::new()),
+                harnesses,
+            }),
+        }
+    }
+
+    /// Closes every harness layered on this client (idempotent harnesses make this
+    /// idempotent). It does not close toolkits. Returns the first error.
+    pub async fn close(&self) -> Result<(), String> {
+        let mut first = None;
+        for h in &self.inner.harnesses {
+            if let Err(e) = h.close().await {
+                first.get_or_insert(e);
+            }
+        }
+        first.map_or(Ok(()), Err)
+    }
+
+    /// The toolkit the loop runs for one turn: `tk` passed through every layered
+    /// harness in order (identity when there is none).
+    fn harness_tools(&self, tk: &Toolkit) -> Toolkit {
+        let mut tk = tk.clone();
+        for h in &self.inner.harnesses {
+            tk = h.tools(&tk);
+        }
+        tk
     }
 
     fn opts(&self) -> &ClientOptions {
@@ -2182,6 +2261,7 @@ impl Client {
                 name: name.into(),
                 args: a.clone(),
                 id: id.into(),
+                parent_id: String::new(),
                 turn,
                 hints,
             })
@@ -2211,6 +2291,7 @@ impl Client {
                 args: a.clone(),
                 result: result.clone(),
                 id: id.into(),
+                parent_id: String::new(),
                 turn,
             })
             .await
@@ -2266,6 +2347,7 @@ impl Client {
                 args: args.clone(),
                 result: result.clone(),
                 id: id.into(),
+                parent_id: String::new(),
                 turn,
             })
             .await
@@ -2760,6 +2842,8 @@ impl Client {
     ) -> (Result<RunResult, ClientError>, Option<Vec<Value>>) {
         let run_cancel = cancel.child_token();
         let start = Instant::now();
+        let tk_run = self.harness_tools(tk);
+        let tk = &tk_run;
         let mut st = RunState {
             conv_id: conv_id.to_owned(),
             last_model: self.opts().model.clone(),

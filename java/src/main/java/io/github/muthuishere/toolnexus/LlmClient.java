@@ -99,7 +99,7 @@ public final class LlmClient {
     /** SPEC 8E: {@link RunResult#verify} - present iff verify was configured. */
     public record VerifyReport(boolean passed, int retries, String output) {}
 
-    public static final class Options {
+    public static final class Options implements Cloneable {
         public String baseUrl;
         public String style; // "openai" | "anthropic"
         public String model;
@@ -216,6 +216,28 @@ public final class LlmClient {
          * volunteered an audio clip would be a regression). A part is NEVER dropped silently. */
         public String onUnsupportedPart; // optional; null = by provenance
 
+        /** SPEC 8D.1: a harness layered over this client (see {@link Harness}): its tools are added to the
+         * toolkit each run, its prompt is applied to {@link #systemPrompt}, its hooks chain after
+         * {@link #hooks}. Null (default) ⇒ byte-identical to a client without the seam. */
+        public Harness harness; // optional
+        /** SPEC 8D.1: a registered harness name, resolved at {@link LlmClient#create} (an unknown name
+         * throws {@link UnknownHarnessException}, naming it). Ignored when {@link #harness} is set. */
+        public String harnessName; // optional
+        /** Style-specific config handed to the factory of {@link #harnessName}. */
+        public Object harnessConfig; // optional
+
+        /** A shallow copy (the fields are shared; the object is not). */
+        public Options copy() {
+            try {
+                return (Options) super.clone();
+            } catch (CloneNotSupportedException e) {
+                throw new AssertionError(e);
+            }
+        }
+
+        public Options harness(Harness v) { this.harness = v; return this; }
+        public Options harnessName(String v) { this.harnessName = v; return this; }
+        public Options harnessConfig(Object v) { this.harnessConfig = v; return this; }
         public Options baseUrl(String v) { this.baseUrl = v; return this; }
         public Options style(String v) { this.style = v; return this; }
         public Options model(String v) { this.model = v; return this; }
@@ -846,10 +868,16 @@ public final class LlmClient {
     public record AfterLLMEvent(Map<String, Object> response, String model, int turn) {}
 
     /** Event passed to {@link Hooks#beforeTool}: the call the model wants to make. */
-    public record BeforeToolEvent(String name, Map<String, Object> args, String id, int turn, ToolHints hints) {
+    public record BeforeToolEvent(String name, Map<String, Object> args, String id, int turn, ToolHints hints,
+                                  String parentId) {
+        /** A top-level call (no parent). */
+        public BeforeToolEvent(String name, Map<String, Object> args, String id, int turn, ToolHints hints) {
+            this(name, args, id, turn, hints, "");
+        }
+
         /** Without hints (unknown tool, or a host building the event by hand). */
         public BeforeToolEvent(String name, Map<String, Object> args, String id, int turn) {
-            this(name, args, id, turn, null);
+            this(name, args, id, turn, null, "");
         }
     }
 
@@ -868,7 +896,12 @@ public final class LlmClient {
 
     /** Event passed to {@link Hooks#afterTool}: the call plus the result it produced. */
     public record AfterToolEvent(String name, Map<String, Object> args, ToolResult result,
-                                 String id, int turn) {}
+                                 String id, int turn, String parentId) {
+        /** A top-level call (no parent). */
+        public AfterToolEvent(String name, Map<String, Object> args, ToolResult result, String id, int turn) {
+            this(name, args, result, id, turn, "");
+        }
+    }
 
     /**
      * Return value of {@link Hooks#beforeTool} / {@link Hooks#afterTool}.
@@ -1440,12 +1473,67 @@ public final class LlmClient {
     /** §8 Gap 2: HTTP client for LLM requests — from {@code opts.httpClient}, else the shared default. */
     private final HttpClient http; // null ⇒ the lazily-built shared default (see DefaultHttp)
     /** Cumulative Prometheus registry fed by the same events {@code onMetric} sees. */
-    private final MetricsRegistry registry = new MetricsRegistry();
+    private final MetricsRegistry registry;
+    /** SPEC 8D.1: the harnesses layered on this client, in order (empty = the plain loop). */
+    private final List<Harness> harnesses;
 
     private LlmClient(Options opts) {
+        this(opts, List.of());
+    }
+
+    private LlmClient(Options opts, List<Harness> harnesses) {
         this.opts = opts;
         this.store = opts.store != null ? opts.store : new InMemoryConversationStore();
         this.http = opts.httpClient;
+        this.registry = new MetricsRegistry();
+        this.harnesses = harnesses;
+    }
+
+    /** A client sharing {@code parent}'s transport, store and metrics, with its options replaced. */
+    private LlmClient(Options opts, LlmClient parent, List<Harness> harnesses) {
+        this.opts = opts;
+        this.store = parent.store;
+        this.http = parent.http;
+        this.registry = parent.registry;
+        this.harnesses = harnesses;
+    }
+
+    /**
+     * SPEC 8D.1: a client that runs {@code h} over this one: same transport, store and metrics, host
+     * options intact, {@code h}'s hooks chained after the host's, its prompt applied and its tools
+     * added. The receiver is not modified. Layering several harnesses applies them in call order.
+     */
+    public LlmClient withHarness(Harness h) {
+        if (h == null) return this;
+        List<Harness> hs = new ArrayList<>(harnesses);
+        hs.add(h);
+        return new LlmClient(Harnesses.apply(opts, h), this, List.copyOf(hs));
+    }
+
+    /** The harnesses layered on this client, in order. */
+    public List<Harness> harnesses() {
+        return harnesses;
+    }
+
+    /** Closes every harness layered on this client (harnesses are idempotent, so this is). It does not close toolkits. */
+    public void close() {
+        RuntimeException first = null;
+        for (Harness h : harnesses) {
+            try {
+                h.close();
+            } catch (RuntimeException e) {
+                if (first == null) first = e;
+            }
+        }
+        if (first != null) throw first;
+    }
+
+    private Toolkit withHarnessTools(Toolkit tk) {
+        for (Harness h : harnesses) {
+            Toolkit out = h.tools(tk);
+            if (out != null) tk = out;
+        }
+        return tk;
     }
 
     /**
@@ -1486,7 +1574,12 @@ public final class LlmClient {
     }
 
     public static LlmClient create(Options opts) {
-        return new LlmClient(opts);
+        Harness h = opts.harness;
+        if (h == null && opts.harnessName != null && !opts.harnessName.isEmpty()) {
+            h = Harnesses.lookup(opts.harnessName, opts.harnessConfig);
+        }
+        if (h == null) return new LlmClient(opts);
+        return new LlmClient(Harnesses.apply(opts, h), List.of(h));
     }
 
     /**
@@ -2019,7 +2112,7 @@ public final class LlmClient {
         List<RunFile> prevFiles = InProcess.AGENT_FILES.get();
         InProcess.AGENT_FILES.set(new ArrayList<>());
         try {
-            return runAnyInner(prompt, toolkit, history, cancel, onAbort);
+            return runAnyInner(prompt, withHarnessTools(toolkit), history, cancel, onAbort);
         } finally {
             InProcess.AGENT_FILES.set(prevFiles);
         }
@@ -2206,7 +2299,7 @@ public final class LlmClient {
         List<RunFile> prevFiles = InProcess.AGENT_FILES.get();
         InProcess.AGENT_FILES.set(new ArrayList<>());
         try {
-            return streamAnyInner(prompt, toolkit, onEvent, id);
+            return streamAnyInner(prompt, withHarnessTools(toolkit), onEvent, id);
         } finally {
             InProcess.AGENT_FILES.set(prevFiles);
         }

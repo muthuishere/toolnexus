@@ -315,6 +315,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         prompt_cache: None,
         tool_tiers: None,
         compact_on_overflow: None, // §7F.1 reactive compaction
+        harness: None, // §8D: layer a harness style (freehand, codemode)
+        harness_name: String::new(),
+        harness_config: None,
     });
 
     let tk = create_toolkit(ToolkitOptions { builtins: Some(BuiltinsConfig::off()), ..Default::default() }).await?;

@@ -24,6 +24,7 @@ Usage:
   toolnexus run   [flags]    Start an interactive agent loop (or a single --once prompt).
   toolnexus tools [flags]    List the resolved tools (name + source) and exit.
   toolnexus media <verb> [flags]  Generate one image/video (toolnexus media --help).
+  toolnexus procs list|reap  List or reap code-runtime (node/bun) children left by dead hosts (toolnexus procs --help).
   toolnexus --help           Show this help.
 
 run flags:
@@ -62,6 +63,8 @@ func main() {
 		toolsCmd(os.Args[2:])
 	case "media":
 		os.Exit(mediaCmd(os.Args[2:], os.Stdout, os.Stderr))
+	case "procs":
+		os.Exit(procsCmd(os.Args[2:], os.Stdout, os.Stderr))
 	case "-h", "--help", "help":
 		fmt.Print(usage)
 	default:

@@ -1,7 +1,7 @@
 defmodule Toolnexus.MixProject do
   use Mix.Project
 
-  @version "0.31.0"
+  @version "0.32.0"
   @source_url "https://github.com/muthuishere/toolnexus"
 
   def project do

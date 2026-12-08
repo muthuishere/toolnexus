@@ -1,0 +1,123 @@
+{
+ "name": "detach after detach_ms and poll for the result",
+ "ops": [
+  {
+   "name": "echo"
+  },
+  {
+   "name": "read"
+  },
+  {
+   "name": "slow"
+  },
+  {
+   "name": "a.b"
+  },
+  {
+   "name": "fail"
+  },
+  {
+   "name": "ask",
+   "waiting": true
+  },
+  {
+   "name": "ping"
+  }
+ ],
+ "stubs": {
+  "read": {
+   "format": "content:{path}"
+  },
+  "slow": {
+   "delay_ms": 1500,
+   "result": "late"
+  },
+  "a.b": {
+   "echo": true
+  },
+  "echo": {
+   "echo": true
+  },
+  "fail": {
+   "error": "boom"
+  },
+  "ask": {
+   "delay_ms": 600,
+   "result": "answer"
+  },
+  "ping": {
+   "result": "pong"
+  }
+ },
+ "sessions": [
+  "s1"
+ ],
+ "steps": [
+  {
+   "req": {
+    "method": "run",
+    "params": {
+     "session": "s1",
+     "run": "r1",
+     "src": "print('start')\nconst v = await ops.slow({})\nprint('end')\nv",
+     "detach_ms": 100
+    }
+   },
+   "expect": {
+    "ok": true,
+    "detached": true,
+    "handle": "r1"
+   }
+  },
+  {
+   "req": {
+    "method": "poll",
+    "params": {
+     "handle": "r1"
+    }
+   },
+   "expect": {
+    "ok": true,
+    "result": {
+     "status": "running",
+     "done": false,
+     "events": [
+      "start"
+     ]
+    }
+   }
+  },
+  {
+   "req": {
+    "method": "poll",
+    "params": {
+     "handle": "r1",
+     "wait_ms": 3000
+    }
+   },
+   "timeout_ms": 5000,
+   "expect": {
+    "ok": true,
+    "result": {
+     "status": "done",
+     "done": true,
+     "value": "late",
+     "events": [
+      "end"
+     ]
+    }
+   }
+  },
+  {
+   "req": {
+    "method": "poll",
+    "params": {
+     "handle": "nope"
+    }
+   },
+   "expect": {
+    "ok": false
+   }
+  }
+ ]
+}

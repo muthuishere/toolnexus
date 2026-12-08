@@ -6,6 +6,7 @@
 import { AsyncLocalStorage } from "node:async_hooks"
 import { mediaPartPath } from "./media.js"
 import type { Toolkit } from "./toolkit.js"
+import { applyHarness, lookupHarness, type Harness } from "./harness.js"
 import type { Tool, ToolHints, ToolResult, Request, Answer } from "./types.js"
 import { pendingOf } from "./types.js"
 import { toOpenAI, toAnthropic } from "./adapters.js"
@@ -53,6 +54,14 @@ export interface ClientOptions {
    * Unsafe calls (anything not read-only) always run alone. */
   maxToolConcurrency?: number
   hooks?: Hooks
+  /** SPEC §8D.1. A harness style layered on this client: its tools join the toolkit, its prompt is appended
+   * to `systemPrompt`, its hooks chain AFTER `hooks`, and its overrides never beat the host's `maxTurns`.
+   * Absent ⇒ byte-identical to a client built before the seam. */
+  harness?: Harness
+  /** Resolve the harness from the registry by name (see `registerHarness`); an unknown name throws at creation. */
+  harnessName?: string
+  /** Config handed to the registered factory when `harnessName` is used. */
+  harnessConfig?: unknown
   /** SPEC §8E verify-and-retry. Runs when the model finishes WITHOUT tool calls (also on the last
    * allowed turn). `{ok:false, output}` appends `output` as one user message and continues; a throw
    * counts as `ok:false` with the error text. Retries exhausted, or no turn left ⇒
@@ -386,9 +395,9 @@ export interface Hooks {
   /** After each model call (observe: logging, cost, tracing). */
   afterLLM?(ev: { response: any; model: string; turn: number }): void | Promise<void>
   /** Before a tool runs. Return { result } to SHORT-CIRCUIT (deny/cache), { args } to rewrite. */
-  beforeTool?(ev: { name: string; args: Record<string, unknown>; id?: string; turn: number; hints?: ToolHints }): void | { args?: Record<string, unknown>; result?: ToolResult } | Promise<void | { args?: Record<string, unknown>; result?: ToolResult }>
+  beforeTool?(ev: { name: string; args: Record<string, unknown>; id?: string; parentId?: string; turn: number; hints?: ToolHints }): void | { args?: Record<string, unknown>; result?: ToolResult } | Promise<void | { args?: Record<string, unknown>; result?: ToolResult }>
   /** After a tool runs. Return { result } to replace the result. */
-  afterTool?(ev: { name: string; args: Record<string, unknown>; result: ToolResult; id?: string; turn: number }): void | { result?: ToolResult } | Promise<void | { result?: ToolResult }>
+  afterTool?(ev: { name: string; args: Record<string, unknown>; result: ToolResult; id?: string; parentId?: string; turn: number }): void | { result?: ToolResult } | Promise<void | { result?: ToolResult }>
   /** At each round boundary (SPEC §8, #192): after a round's tool results (final=false), or when the
    * model stopped with a turn remaining (final=true, text = its answer). Each `inject` string is
    * appended as a user message; a non-empty inject on a final round CONTINUES the loop. */
@@ -719,11 +728,55 @@ export class Client {
   /** Conversation provider for `ask()` — from opts.store, else in-memory. */
   private readonly store: ConversationStore
   /** Cumulative Prometheus registry fed by the same events `onMetric` sees. */
-  private readonly registry = new MetricsRegistry()
+  private registry = new MetricsRegistry()
   /** The frozen ToolTiers plan per toolkit (SPEC 8 Tool tiers). */
   private tierPlans = new WeakMap<Toolkit, ToolPlan>()
-  constructor(private readonly opts: ClientOptions) {
+  private readonly opts: ClientOptions
+  /** Harnesses layered on this client (SPEC §8D.1), in application order. */
+  private readonly harnesses: Harness[]
+  constructor(opts: ClientOptions) {
+    const h = opts.harness ?? (opts.harnessName ? lookupHarness(opts.harnessName, opts.harnessConfig) : undefined)
+    this.harnesses = []
+    if (h) {
+      opts = applyHarness(opts, h)
+      this.harnesses.push(h)
+    }
+    this.opts = opts
     this.store = opts.store ?? new InMemoryConversationStore()
+  }
+
+  /**
+   * SPEC §8D.1. A client that runs `h` over this one: same transport, store and metrics, host options
+   * intact, `h`'s hooks chained after the host's, its prompt applied and its tools added. This client is
+   * not modified. Layering several harnesses applies them in call order.
+   */
+  withHarness(h: Harness | undefined | null): Client {
+    if (!h) return this
+    const c = new Client({ ...applyHarness(this.opts, h), store: this.store })
+    c.registry = this.registry
+    c.harnesses.push(...this.harnesses, h)
+    return c
+  }
+
+  /** Closes every harness layered on this client (harness close is idempotent). It does not close toolkits. */
+  async close(): Promise<void> {
+    let first: unknown
+    for (const h of this.harnesses) {
+      try {
+        await h.close()
+      } catch (e) {
+        first ??= e
+      }
+    }
+    if (first) throw first
+  }
+
+  private withHarnessTools(toolkit: Toolkit | undefined): Toolkit | undefined {
+    for (const h of this.harnesses) {
+      const out = h.tools(toolkit)
+      if (out) toolkit = out
+    }
+    return toolkit
   }
 
   /**
@@ -1397,6 +1450,7 @@ export class Client {
   // The run-scoped timeout timer is owned by these four wrappers, so it is cleared however the
   // run leaves: return, throw, or a consumer abandoning the stream half-way.
   private async runOpenAI(prompt: PromptInput, toolkit: Toolkit | undefined, external?: AbortSignal, history?: any[], onInterrupt?: OnInterrupt): Promise<RunResult> {
+    toolkit = this.withHarnessTools(toolkit)
     const signal = this.makeSignal(external)
     try {
       return await this.runOpenAIWithSignal(signal, prompt, toolkit, history, onInterrupt)
@@ -1406,6 +1460,7 @@ export class Client {
   }
 
   private async runAnthropic(prompt: PromptInput, toolkit: Toolkit | undefined, external?: AbortSignal, history?: any[], onInterrupt?: OnInterrupt): Promise<RunResult> {
+    toolkit = this.withHarnessTools(toolkit)
     const signal = this.makeSignal(external)
     try {
       return await this.runAnthropicWithSignal(signal, prompt, toolkit, history, onInterrupt)
@@ -1415,6 +1470,7 @@ export class Client {
   }
 
   private async *streamOpenAI(prompt: PromptInput, toolkit: Toolkit | undefined, external?: AbortSignal, history?: any[], onInterrupt?: OnInterrupt): AsyncGenerator<StreamEvent, void, unknown> {
+    toolkit = this.withHarnessTools(toolkit)
     const signal = this.makeSignal(external)
     try {
       yield* this.streamOpenAIWithSignal(signal, prompt, toolkit, history, onInterrupt)
@@ -1424,6 +1480,7 @@ export class Client {
   }
 
   private async *streamAnthropic(prompt: PromptInput, toolkit: Toolkit | undefined, external?: AbortSignal, history?: any[], onInterrupt?: OnInterrupt): AsyncGenerator<StreamEvent, void, unknown> {
+    toolkit = this.withHarnessTools(toolkit)
     const signal = this.makeSignal(external)
     try {
       yield* this.streamAnthropicWithSignal(signal, prompt, toolkit, history, onInterrupt)

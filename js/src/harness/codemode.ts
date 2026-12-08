@@ -12,6 +12,9 @@ import { createClient, type Client, type ClientOptions, type RunResult } from ".
 import { createToolkit, type Toolkit } from "../toolkit.js"
 import { defineTool } from "../native.js"
 
+// SPEC §8D.1: the Harness adapter over a CodeRuntime (node or bun). The CodeModeClient below is the older stand-alone client.
+export * from "./codemode-adapter.js"
+
 export const CODEMODE_PROMPT =
   "You have two tools. REPL runs JavaScript (Node): every available capability is a function tools.<name>(args) returning a string; use await, Promise.all for parallel calls, log(...) to print. Set detach=true to run long work in the background, then call Poll to collect the output. Only what you log is returned to you. Available tools: "
 

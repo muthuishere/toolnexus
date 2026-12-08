@@ -11,6 +11,7 @@ namespace Toolnexus.Harness;
 /// <c>ExecuteAsync</c>. Built only on the public Toolnexus API; core is untouched. Inner calls deliberately skip
 /// BeforeTool/AfterTool hooks and permission gating: only the outer REPL call passes them.
 /// </summary>
+[Obsolete("Use CodemodeHarness with LlmClient.WithHarness: it runs over a long-lived node/bun session (protocol v1) with inner hooks. Kept for one release.")]
 public sealed class CodeModeClient
 {
     public const string PromptPrefix = "You have two tools. REPL runs JavaScript (Node): every available capability is a function tools.<name>(args) returning a string; use await, Promise.all for parallel calls, log(...) to print. Set detach=true to run long work in the background, then call Poll to collect the output. Only what you log is returned to you. Available tools: ";

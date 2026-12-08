@@ -82,6 +82,8 @@ public static class InProcess
         public int? MaxTurns { get; set; }
         public int? MaxToolConcurrency { get; set; }
         public LlmClient.Hooks? Hooks { get; set; }
+        /// <summary>(SPEC §8D.1) Layers a harness style over this client; see <see cref="LlmClient.Options.Harness"/>.</summary>
+        public IHarness? Harness { get; set; }
         public long? TimeoutMs { get; set; }
         public IConversationStore? Store { get; set; }
         public Action<MetricEvent>? OnMetric { get; set; }
@@ -117,6 +119,7 @@ public static class InProcess
             HttpHandler = handler,
             SystemPrompt = opts.SystemPrompt,
             Hooks = opts.Hooks,
+            Harness = opts.Harness,
             Store = opts.Store,
             OnMetric = opts.OnMetric,
             WaitFor = opts.WaitFor,

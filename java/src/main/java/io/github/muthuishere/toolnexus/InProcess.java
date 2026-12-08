@@ -138,7 +138,15 @@ public final class InProcess {
         public Map<String, Object> requestParams;
         /** Defaults to 0 for an in-process client. Set only if your model is genuinely flaky. */
         public Integer retries;
+        /** SPEC 8D.1: a harness layered over the in-process client ({@link LlmClient.Options#harness}). */
+        public Harness harness;
+        /** SPEC 8D.1: a registered harness name ({@link LlmClient.Options#harnessName}). */
+        public String harnessName;
+        public Object harnessConfig;
 
+        public Options harness(Harness v) { this.harness = v; return this; }
+        public Options harnessName(String v) { this.harnessName = v; return this; }
+        public Options harnessConfig(Object v) { this.harnessConfig = v; return this; }
         public Options model(String v) { this.model = v; return this; }
         public Options generate(Function<Request, Response> v) { this.generate = v; return this; }
         public Options generateStream(BiFunction<Request, Consumer<LlmClient.StreamEvent>, Response> v) { this.generateStream = v; return this; }
@@ -194,6 +202,9 @@ public final class InProcess {
         // Zero retries by default: there is no wire, so there is no transient failure to
         // ride out, and retrying only buys backoff before the caller sees their own bug.
         o.retries = opts.retries != null ? opts.retries : 0;
+        o.harness = opts.harness;
+        o.harnessName = opts.harnessName;
+        o.harnessConfig = opts.harnessConfig;
         return LlmClient.create(o);
     }
 

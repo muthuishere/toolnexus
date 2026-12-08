@@ -41,6 +41,20 @@ from .content import (
     text,
 )
 from .translate import TranslatedToolCall, TranslateResult
+from .seam import (
+    HARNESS_API,
+    ClientOverrides,
+    Harness,
+    HarnessAPIError,
+    HarnessInfo,
+    UnknownHarnessError,
+    chain_hooks,
+    harnesses,
+    lookup_harness,
+    map_tools,
+    register_harness,
+    unregister_harness,
+)
 from .client import (
     Client,
     ClientStyle,
@@ -504,6 +518,19 @@ __all__ = [
     "OnCall",
     "build_mcp_server",
     "exposed_mcp_tools",
+    # harness seam (SPEC 8D.1)
+    "HARNESS_API",
+    "ClientOverrides",
+    "Harness",
+    "HarnessAPIError",
+    "HarnessInfo",
+    "UnknownHarnessError",
+    "chain_hooks",
+    "harnesses",
+    "lookup_harness",
+    "map_tools",
+    "register_harness",
+    "unregister_harness",
     # unified client
     "Client",
     "ClientStyle",

@@ -171,6 +171,27 @@ export class Toolkit {
     return [...this.byName.values()]
   }
 
+  /** An empty toolkit (no sources, no tools); `register` adds to it. */
+  static empty(): Toolkit {
+    return new Toolkit(undefined, undefined, [], [], [], undefined, undefined)
+  }
+
+  /**
+   * A new Toolkit that shares this one's MCP and skill sources and whose tools are this one's passed
+   * through `fn` in order: `fn` returns the tool to keep (possibly replaced) or `false`/`undefined` to drop it.
+   * This toolkit is not modified. Closing the result closes the shared MCP connections, so close only one
+   * of them. Harness adapters use it to replace or hide tools for one run.
+   */
+  mapTools(fn: (tool: Tool) => Tool | false | undefined | null): Toolkit {
+    const out = new Toolkit(this.mcp, this.skill, [], [], [], this.a2aConfig, this.mcpServerConfig)
+    for (const t of this.byName.values()) {
+      const kept = fn(t)
+      if (!kept) continue
+      out.byName.set(kept.name, kept)
+    }
+    return out
+  }
+
   get(name: string): Tool | undefined {
     return this.byName.get(name)
   }

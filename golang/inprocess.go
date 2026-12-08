@@ -80,14 +80,16 @@ type InProcessOptions struct {
 	MaxTurns           int
 	MaxToolConcurrency int
 	Hooks              *Hooks
-	TimeoutMs          int
-	Store              ConversationStore
-	OnMetric           func(MetricEvent)
-	WaitFor            func(Request) (Answer, error)
-	WaitForCtx         func(context.Context, Request) (Answer, error)
-	RequestParams      map[string]any
-	BodyTransform      func(map[string]any) map[string]any
-	Headers            map[string]string
+	// Harness layers a harness style over this client (see ClientOptions.Harness).
+	Harness       Harness
+	TimeoutMs     int
+	Store         ConversationStore
+	OnMetric      func(MetricEvent)
+	WaitFor       func(Request) (Answer, error)
+	WaitForCtx    func(context.Context, Request) (Answer, error)
+	RequestParams map[string]any
+	BodyTransform func(map[string]any) map[string]any
+	Headers       map[string]string
 }
 
 // inProcessBaseURL is a sentinel. It is never dialled — the round tripper below
@@ -359,6 +361,7 @@ func CreateInProcessClient(opts InProcessOptions) *Client {
 		MaxTurns:           opts.MaxTurns,
 		MaxToolConcurrency: opts.MaxToolConcurrency,
 		Hooks:              opts.Hooks,
+		Harness:            opts.Harness,
 		TimeoutMs:          opts.TimeoutMs,
 		Store:              opts.Store,
 		OnMetric:           opts.OnMetric,

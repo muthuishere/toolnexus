@@ -1,0 +1,77 @@
+{
+ "name": "braces and quotes inside strings, comments and regex literals",
+ "ops": [
+  {
+   "name": "echo"
+  },
+  {
+   "name": "read"
+  },
+  {
+   "name": "slow"
+  },
+  {
+   "name": "a.b"
+  },
+  {
+   "name": "fail"
+  },
+  {
+   "name": "ask",
+   "waiting": true
+  },
+  {
+   "name": "ping"
+  }
+ ],
+ "stubs": {
+  "read": {
+   "format": "content:{path}"
+  },
+  "slow": {
+   "delay_ms": 1500,
+   "result": "late"
+  },
+  "a.b": {
+   "echo": true
+  },
+  "echo": {
+   "echo": true
+  },
+  "fail": {
+   "error": "boom"
+  },
+  "ask": {
+   "delay_ms": 600,
+   "result": "answer"
+  },
+  "ping": {
+   "result": "pong"
+  }
+ },
+ "sessions": [
+  "s1"
+ ],
+ "steps": [
+  {
+   "req": {
+    "method": "run",
+    "params": {
+     "session": "s1",
+     "run": "r1",
+     "src": "// const hidden = 1 { \nconst s = \"{ ( [ `\" /* const hidden2 = 2 { */\nconst re = /[/{(]+\\/}/g\nconst d = 10 / 2 / 5\nconst n = 'it\\'s'\n[s, re.test('{/}'), d, n, (()=>{ try { hidden; return 'defined' } catch (e) { return 'undefined' } })()]"
+    }
+   },
+   "expect": {
+    "ok": true,
+    "result": [
+     "{ ( [ `",
+     true,
+     1,
+     "it's",
+     "undefined"
+    ]
+   }
+  }
+ ]
+}

@@ -1,0 +1,80 @@
+{
+ "name": "method chains and operators continue across lines",
+ "ops": [
+  {
+   "name": "echo"
+  },
+  {
+   "name": "read"
+  },
+  {
+   "name": "slow"
+  },
+  {
+   "name": "a.b"
+  },
+  {
+   "name": "fail"
+  },
+  {
+   "name": "ask",
+   "waiting": true
+  },
+  {
+   "name": "ping"
+  }
+ ],
+ "stubs": {
+  "read": {
+   "format": "content:{path}"
+  },
+  "slow": {
+   "delay_ms": 1500,
+   "result": "late"
+  },
+  "a.b": {
+   "echo": true
+  },
+  "echo": {
+   "echo": true
+  },
+  "fail": {
+   "error": "boom"
+  },
+  "ask": {
+   "delay_ms": 600,
+   "result": "answer"
+  },
+  "ping": {
+   "result": "pong"
+  }
+ },
+ "sessions": [
+  "s1"
+ ],
+ "steps": [
+  {
+   "req": {
+    "method": "run",
+    "params": {
+     "session": "s1",
+     "run": "r1",
+     "src": "const xs = [3,1,2]\n  .map((n) => n * 2)\n  .filter((n) => n > 2)\nconst s = 'a'\n  + 'b'\nconst t = xs.length > 1\n  ? 'many'\n  : 'few'\nif (xs.length)\n  print('has')\nelse\n  print('none')\n[xs, s, t]"
+    }
+   },
+   "expect": {
+    "result": [
+     [
+      6,
+      4
+     ],
+     "ab",
+     "many"
+    ],
+    "events": [
+     "has"
+    ]
+   }
+  }
+ ]
+}

@@ -116,6 +116,9 @@ public sealed partial class LlmClient
     /// <summary>Cumulative Prometheus registry fed by the same events <c>OnMetric</c> sees.</summary>
     private readonly MetricsRegistry _registry = new();
 
+    /// <summary>Harnesses layered on this client (opt-in seam, SPEC §8D.1); empty ⇒ the default loop, unchanged.</summary>
+    private readonly IReadOnlyList<IHarness> _harnesses = Array.Empty<IHarness>();
+
     private LlmClient(Options opts)
     {
         _opts = opts;
@@ -126,7 +129,14 @@ public sealed partial class LlmClient
                 : DefaultHttp);
     }
 
-    public static LlmClient Create(Options opts) => new(opts);
+    public static LlmClient Create(Options opts)
+    {
+        // Opt-in harness seam: no Harness and no HarnessName ⇒ the options are used as given.
+        var h = opts.Harness;
+        if (h == null && !string.IsNullOrEmpty(opts.HarnessName))
+            h = HarnessRegistry.Lookup(opts.HarnessName!, opts.HarnessConfig);
+        return h == null ? new(opts) : new(ApplyHarness(opts, h), new[] { h }, null);
+    }
 
     /// <summary>
     /// (§8 Gap 4) The client's conversation provider — the exact instance passed in
@@ -390,6 +400,20 @@ public sealed partial class LlmClient
         /// </summary>
         public Func<BeforeLLMEvent, LLMOverride?>? CompactOnOverflow { get; set; }
 
+        /// <summary>(SPEC §8D.1, opt-in) Layers a harness style over this client: its hooks chain after
+        /// <see cref="Hooks"/>, its prompt is applied to <see cref="SystemPrompt"/>, its tools are added to every
+        /// toolkit the loop runs. Null ⇒ byte-identical to a client built before the seam existed.</summary>
+        public IHarness? Harness { get; set; }
+
+        /// <summary>Selects a registered harness by name (<see cref="HarnessRegistry"/>); an unknown name makes
+        /// <see cref="Create"/> throw <see cref="UnknownHarnessException"/>. Ignored when <see cref="Harness"/> is set.</summary>
+        public string? HarnessName { get; set; }
+
+        /// <summary>The style-specific config handed to the registered factory for <see cref="HarnessName"/>.</summary>
+        public object? HarnessConfig { get; set; }
+
+        internal Options CloneOptions() => (Options)MemberwiseClone();
+
         /// <summary>
         /// (§1B) Cap on a single content part, measured in <b>decoded</b> bytes (base64 is +33%).
         /// Enforced when the client assembles a part into a request; the edge constructors take
@@ -646,8 +670,9 @@ public sealed partial class LlmClient
     /// <summary>A <see cref="Hooks.BeforeTool"/> event. <paramref name="Hints"/> are the called tool's
     /// <see cref="ITool.Hints"/> (null = unknown, or no such tool), for permission gates (SPEC §4C).
     /// For a ToolTiers <c>call_tool</c> call, Name/Args/Hints are the REAL tool's.</summary>
-    public sealed record BeforeToolEvent(string Name, IDictionary<string, object?> Args, string? Id, int Turn, ToolHints? Hints = null);
-    public sealed record AfterToolEvent(string Name, IDictionary<string, object?> Args, ToolResult Result, string? Id, int Turn);
+    public sealed record BeforeToolEvent(string Name, IDictionary<string, object?> Args, string? Id, int Turn, ToolHints? Hints = null, string? ParentId = null);
+    /// <summary><paramref name="ParentId"/> mirrors <see cref="BeforeToolEvent"/>: set only for calls a harness runs on the model's behalf (codemode's inner ops calls, with the REPL call as parent).</summary>
+    public sealed record AfterToolEvent(string Name, IDictionary<string, object?> Args, ToolResult Result, string? Id, int Turn, string? ParentId = null);
 
     public sealed record ToolOverride(IDictionary<string, object?>? Args = null, ToolResult? Result = null)
     {
@@ -1540,6 +1565,7 @@ public sealed partial class LlmClient
 
     private async Task<RunResult> RunOpenAIAsync(object prompt, Toolkit? toolkit, List<object?>? history, Deadline deadline, CancellationToken external, Interrupt? intr = null)
     {
+        toolkit = WithHarnessTools(toolkit);
         var key = ResolveKey();
         var messages = new List<object?>();
         if (history is { Count: > 0 })
@@ -1696,6 +1722,7 @@ public sealed partial class LlmClient
 
     private async Task<RunResult> RunAnthropicAsync(object prompt, Toolkit? toolkit, List<object?>? history, Deadline deadline, CancellationToken external, Interrupt? intr = null)
     {
+        toolkit = WithHarnessTools(toolkit);
         var key = ResolveKey();
         var endpoint = AnthropicEndpoint();
         var system = System(toolkit);
@@ -1867,6 +1894,7 @@ public sealed partial class LlmClient
 
     private async Task<RunResult> StreamOpenAIAsync(object prompt, Toolkit? toolkit, Action<StreamEvent> onEvent, List<object?>? history, Deadline deadline, CancellationToken external, Interrupt? intr = null)
     {
+        toolkit = WithHarnessTools(toolkit);
         var key = ResolveKey();
         var messages = new List<object?>();
         if (history is { Count: > 0 })
@@ -2092,6 +2120,7 @@ public sealed partial class LlmClient
 
     private async Task<RunResult> StreamAnthropicAsync(object prompt, Toolkit? toolkit, Action<StreamEvent> onEvent, List<object?>? history, Deadline deadline, CancellationToken external, Interrupt? intr = null)
     {
+        toolkit = WithHarnessTools(toolkit);
         var key = ResolveKey();
         var endpoint = AnthropicEndpoint();
         var system = System(toolkit);

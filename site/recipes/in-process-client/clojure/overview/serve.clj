@@ -1,4 +1,4 @@
-;; deps.edn: {:deps {net.clojars.muthuishere/toolnexus {:mvn/version "0.31.0"}}}
+;; deps.edn: {:deps {net.clojars.muthuishere/toolnexus {:mvn/version "0.32.0"}}}
 ;; run:      clojure -M serve.clj
 (ns serve
   (:require [koine.http :as http] ; koine ships with toolnexus; no extra dependency

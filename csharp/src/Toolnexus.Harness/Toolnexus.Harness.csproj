@@ -20,4 +20,10 @@
     <ProjectReference Include="../Toolnexus/Toolnexus.csproj" />
   </ItemGroup>
 
+  <!-- SPEC §8D runtime protocol v1: the one shared driver is embedded BY LINK from the conformance directory
+       (no second copy to drift); the tests assert its sha256 against the canonical file. -->
+  <ItemGroup>
+    <EmbeddedResource Include="../../../conformance/code-runtime/driver.mjs" LogicalName="Toolnexus.code-runtime.driver.mjs" />
+  </ItemGroup>
+
 </Project>

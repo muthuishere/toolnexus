@@ -944,6 +944,7 @@ async fn guardrail_first_deny_wins() {
         name: "deploy".into(),
         args: json!({}),
         id: String::new(),
+        parent_id: String::new(),
         turn: 0,
         hints: None,
     })

@@ -291,6 +291,37 @@ public sealed class Toolkit : IAsyncDisposable
     /// </summary>
     public McpHttpHandler McpHandler(McpHandlerConfig? cfg = null) => new(this, cfg);
 
+    /// <summary>Copy constructor for <see cref="MapTools"/>: shares the MCP and skill sources, starts with no tools.</summary>
+    private Toolkit(Toolkit src)
+    {
+        _mcp = src._mcp;
+        _skill = src._skill;
+        _a2aConfig = src._a2aConfig;
+        _mcpServerConfig = src._mcpServerConfig;
+    }
+
+    /// <summary>
+    /// (SPEC §8D.1) A new toolkit that shares <paramref name="source"/>'s MCP and skill sources and whose tools are
+    /// the source's passed through <paramref name="fn"/> in order: it returns the tool to keep (possibly replaced) or
+    /// null to drop it. The source is not modified. Closing the result closes the shared MCP connections, so close
+    /// only one of them. A null source maps to an empty toolkit.
+    /// </summary>
+    public static Toolkit Map(Toolkit? source, Func<ITool, ITool?> fn)
+    {
+        if (source == null) return new Toolkit(new Toolkit(null, null, new List<ITool>(), new List<ITool>(), new List<ITool>(), null, null, null));
+        var tools = source.Tools();
+        var outTk = new Toolkit(source);
+        foreach (var t in tools)
+        {
+            var kept = fn(t);
+            if (kept != null) outTk.Add(kept);
+        }
+        return outTk;
+    }
+
+    /// <summary>Instance form of <see cref="Map"/>.</summary>
+    public Toolkit MapTools(Func<ITool, ITool?> fn) => Map(this, fn);
+
     public List<ITool> Tools()
     {
         lock (_gate) return _byName.Values.ToList();

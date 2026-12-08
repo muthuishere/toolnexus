@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import copy
 import inspect
 import json
 import os
@@ -69,6 +70,7 @@ from .prompt_cache import PromptCacheOptions, apply_prompt_cache
 from .tool_tiers import ToolPlan, ToolTier, ToolTierOptions, build_plan, tool_search
 from .tool_concurrency import is_concurrency_safe, resolve_max_tool_concurrency, schedule_calls
 from .types import Answer, Request, Tool, ToolContext, ToolResult, pending_of
+from .seam import ClientOverrides, chain_hooks, lookup_harness
 from .adapters import to_anthropic as _to_anthropic, to_openai as _to_openai
 
 # §10 Suspension resolver: (request) -> answer, idiomatic async per port. May be a
@@ -1221,7 +1223,7 @@ class Client:
         api_key: Optional[str] = None,
         headers: Optional[dict[str, str]] = None,
         system_prompt: Optional[str] = None,
-        max_turns: int = 10,
+        max_turns: Optional[int] = None,
         hooks: Hooks = None,
         retries: int = 2,
         retry_base_ms: int = 500,
@@ -1246,6 +1248,9 @@ class Client:
         fallback_models: Optional[list[str]] = None,
         verify: Optional[Callable[[dict[str, Any]], Any]] = None,
         max_verify_retries: int = 3,
+        harness: Any = None,
+        harness_name: Optional[str] = None,
+        harness_config: Any = None,
     ) -> None:
         self.base_url = base_url
         # §8E verify-and-retry: ``verify({text, messages, turn}) -> {ok, output}`` runs when the
@@ -1292,7 +1297,10 @@ class Client:
         self._tier_lock = threading.Lock()
         self.headers = headers or {}
         self.system_prompt = system_prompt
-        self.max_turns = max_turns
+        # None ⇒ the default (10); remembered so a harness's suggested cap applies ONLY when
+        # the host left it unset (SPEC 8D.1).
+        self._max_turns_set = max_turns is not None
+        self.max_turns = max_turns if max_turns is not None else 10
         self.hooks = hooks
         self.retries = retries
         self.retry_base_ms = retry_base_ms
@@ -1341,6 +1349,78 @@ class Client:
         self.on_metric = on_metric
         # Cumulative Prometheus registry fed by the same events on_metric sees.
         self._registry = MetricsRegistry()
+        # SPEC 8D.1 harness seam: opt-in. No harness ⇒ nothing below runs and the client is
+        # byte-identical to one built before the seam existed.
+        self._harnesses: list[Any] = []
+        if harness is None and harness_name:
+            harness = lookup_harness(harness_name, harness_config)
+        if harness is not None:
+            self._apply_harness(harness)
+
+    def _apply_harness(self, h: Any) -> None:
+        """Merge h into this client without overwriting anything the host set: its hooks
+        chain after the host's, its prompt is applied to the host's, and its overrides never
+        beat a host budget."""
+        self.hooks = chain_hooks(self.hooks, h.hooks())
+        self.system_prompt = h.prompt(self.system_prompt or "")
+        ov: Optional[ClientOverrides] = h.client_overrides()
+        if ov is not None:
+            if ov.disable_compaction:
+                self.compact_on_overflow = None
+            if ov.disable_stop_recovery:
+                self.stop_recovery = False
+            if not self._max_turns_set and ov.max_turns and ov.max_turns > 0:
+                self.max_turns = ov.max_turns
+                self._max_turns_set = True
+            if ov.on_metric is not None:
+                host, mine = self.on_metric, ov.on_metric
+
+                def both(ev: MetricEvent, _host: Any = host, _mine: Any = mine) -> None:
+                    if _host is not None:
+                        _host(ev)
+                    _mine(ev)
+
+                self.on_metric = both
+        self._harnesses = [*self._harnesses, h]
+
+    def with_harness(self, h: Any) -> "Client":
+        """A client that runs ``h`` over this one: same transport, store and metrics, host
+        options intact, h's hooks chained after the host's, its prompt applied and its tools
+        added. The receiver is not modified. Layering several harnesses applies them in call
+        order."""
+        if h is None:
+            return self
+        c = copy.copy(self)
+        c._harnesses = list(self._harnesses)
+        c._apply_harness(h)
+        return c
+
+    @property
+    def harnesses(self) -> list[Any]:
+        """The harnesses layered on this client, in application order."""
+        return list(self._harnesses)
+
+    def _harness_tools(self, toolkit: Optional[Toolkit]) -> Optional[Toolkit]:
+        for h in self._harnesses:
+            out = h.tools(toolkit)
+            if out is not None:
+                toolkit = out
+        return toolkit
+
+    async def close(self) -> None:
+        """Close every harness layered on this client (idempotent harnesses make this
+        idempotent). It does not close toolkits. The first failure is raised after all
+        harnesses have been closed."""
+        first: Optional[BaseException] = None
+        for h in self._harnesses:
+            try:
+                r = h.close()
+                if inspect.isawaitable(r):
+                    await r
+            except Exception as e:  # noqa: BLE001
+                first = first or e
+        if first is not None:
+            raise first
 
     def metrics(self) -> str:
         """Prometheus text exposition of cumulative metrics (§8). Always valid, and
@@ -2570,6 +2650,7 @@ class Client:
         *latency* differs from the mid-request-abort ports (JS/Go/C#/Elixir); the
         observable outcome is identical.
         """
+        toolkit = self._harness_tools(toolkit)
         token = _AGENT_FILES.set([])
         try:
             if self.style == "anthropic":
@@ -2615,6 +2696,7 @@ class Client:
             return result
         if not id:
             return await self.run(prompt, toolkit, cancel=cancel)
+        toolkit = self._harness_tools(toolkit)
         history = await self.store.get(id) or []
         log = _TurnLog()
         token = _AGENT_FILES.set([])
@@ -2673,6 +2755,7 @@ class Client:
         and saved back to the ConversationStore on the terminal ``done`` event.
         No ``id`` ⇒ stateless. Mirrors the JS ``stream``.
         """
+        toolkit = self._harness_tools(toolkit)
         history = (await self.store.get(id) or []) if id else None
         log = _TurnLog() if id else None
         if self.style == "anthropic":
@@ -3563,7 +3646,7 @@ def create_client(
     api_key: Optional[str] = None,
     headers: Optional[dict[str, str]] = None,
     system_prompt: Optional[str] = None,
-    max_turns: int = 10,
+    max_turns: Optional[int] = None,
     hooks: Hooks = None,
     retries: int = 2,
     retry_base_ms: int = 500,
@@ -3588,8 +3671,14 @@ def create_client(
     fallback_models: Optional[list[str]] = None,
     verify: Optional[Callable[[dict[str, Any]], Any]] = None,
     max_verify_retries: int = 3,
+    harness: Any = None,
+    harness_name: Optional[str] = None,
+    harness_config: Any = None,
 ) -> Client:
     return Client(
+        harness=harness,
+        harness_name=harness_name,
+        harness_config=harness_config,
         verify=verify,
         max_verify_retries=max_verify_retries,
         max_tool_concurrency=max_tool_concurrency,

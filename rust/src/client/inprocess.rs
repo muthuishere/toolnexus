@@ -90,6 +90,8 @@ pub struct InProcessOptions {
     pub request_params: Map<String, Value>,
     pub body_transform: Option<BodyTransformFn>,
     pub headers: HashMap<String, String>,
+    /// Layers a harness style over this client (see `ClientOptions::harness`).
+    pub harness: Option<Arc<dyn crate::harness::Harness>>,
 }
 
 pub(crate) struct InProcess {
@@ -315,6 +317,7 @@ pub fn create_in_process_client(opts: InProcessOptions) -> Client {
             request_params: opts.request_params,
             body_transform: opts.body_transform,
             headers: opts.headers,
+            harness: opts.harness,
             ..Default::default()
         },
         transport,

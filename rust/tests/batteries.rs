@@ -793,6 +793,7 @@ async fn tool_result_filter_hook() {
         args: Value::Null,
         result: r,
         id: "c1".into(),
+        parent_id: String::new(),
         turn: 0,
     };
     let ov = h(ev(ToolResult::ok("a\n\nb\n\nc"))).await.unwrap().unwrap();
