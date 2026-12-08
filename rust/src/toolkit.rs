@@ -258,6 +258,25 @@ impl Toolkit {
         self.raw_config.as_ref()?.get(key).cloned()
     }
 
+    /// A new toolkit that shares this one's MCP and skill sources and whose tools are
+    /// this one's passed through `f` in order: `f` returns the tool to keep (possibly
+    /// replaced) or `None` to drop it. This toolkit is not modified. Closing the result
+    /// closes the shared MCP connections, so close only one of them.
+    pub fn map_tools(&self, mut f: impl FnMut(Tool) -> Option<Tool>) -> Toolkit {
+        let mut reg = Registry::default();
+        for t in self.tools() {
+            if let Some(t) = f(t) {
+                reg.add(t);
+            }
+        }
+        Toolkit {
+            reg: Arc::new(RwLock::new(reg)),
+            mcp: self.mcp.clone(),
+            skill: self.skill.clone(),
+            raw_config: self.raw_config.clone(),
+        }
+    }
+
     /// Every tool, in assembly order.
     pub fn tools(&self) -> Vec<Tool> {
         let reg = self.reg.read().unwrap_or_else(|e| e.into_inner());
