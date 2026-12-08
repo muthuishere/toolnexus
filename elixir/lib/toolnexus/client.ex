@@ -347,7 +347,9 @@ defmodule Toolnexus.Client do
             deadline: nil,
             retry_emit: nil,
             verify: nil,
-            max_verify_retries: 3
+            max_verify_retries: 3,
+            harnesses: [],
+            max_turns_explicit: false
 
   @type t :: %__MODULE__{}
 
@@ -439,11 +441,15 @@ defmodule Toolnexus.Client do
   def create(opts) do
     opts = if is_map(opts), do: Map.to_list(opts), else: opts
 
+    # SPEC 8D harness seam: :harness, or :harness_name (+ :harness_config) from the registry.
+    harness = Toolnexus.Harness.resolve(opts)
+
     client = struct!(__MODULE__, Keyword.take(opts, Map.keys(%__MODULE__{}) -- [:__struct__]))
 
-    %{
+    built = %{
       client
-      | style: to_string(client.style),
+      | max_turns_explicit: Keyword.get(opts, :max_turns) != nil,
+        style: to_string(client.style),
         headers: client.headers || %{},
         hooks: client.hooks || %{},
         max_turns: client.max_turns || 10,
@@ -454,7 +460,26 @@ defmodule Toolnexus.Client do
         registry: client.registry || MetricsRegistry.new(),
         tiers: if(client.tool_tiers, do: elem(Agent.start(fn -> %{} end), 1))
     }
+
+    if harness, do: Toolnexus.Harness.apply_to(built, harness), else: built
   end
+
+  @doc """
+  A client that runs the harness §h§ over this one (SPEC 8D): same transport, store and metrics,
+  host options intact, §h§'s hooks chained after the host's, its prompt applied and its tools
+  added at run time. The receiver is not modified. Layering several harnesses applies them in
+  call order. See §Toolnexus.Harness§.
+  """
+  @spec with_harness(t(), struct() | nil) :: t()
+  def with_harness(%__MODULE__{} = client, nil), do: client
+  def with_harness(%__MODULE__{} = client, h), do: Toolnexus.Harness.apply_to(client, h)
+
+  @doc """
+  Close every harness layered on this client (idempotent harnesses make this idempotent).
+  It does not close toolkits. Returns §:ok§.
+  """
+  @spec close(t()) :: :ok
+  def close(%__MODULE__{harnesses: hs}), do: Toolnexus.Harness.close_all(hs)
 
   @doc """
   The frozen `:tool_tiers` plan for `toolkit` (built on first use), as name → tier
@@ -628,6 +653,7 @@ defmodule Toolnexus.Client do
   def run(%__MODULE__{} = client, prompt, toolkit, opts)
       when is_binary(prompt) or is_list(prompt) do
     client = arm_deadline(client)
+    toolkit = Toolnexus.Harness.tools(client, toolkit)
 
     with_agent_files(fn ->
       case client.style do
@@ -2867,6 +2893,7 @@ defmodule Toolnexus.Client do
 
   defp do_stream(client, prompt, toolkit, opts, emit) do
     client = arm_deadline(client)
+    toolkit = Toolnexus.Harness.tools(client, toolkit)
     id = opts[:id]
     history = if id, do: store_get(client.store, id) || [], else: nil
 
