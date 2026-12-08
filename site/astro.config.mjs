@@ -27,7 +27,7 @@ export default defineConfig({
 	},
 	integrations: [
 		starlight({
-			title: 'Toolnexus',
+			title: 'Toolnexus AI SDK',
 			// The mark: three tool connectors converging on one hub that points forward.
 			logo: { light: './src/assets/logo-light.svg', dark: './src/assets/logo-dark.svg' },
 			favicon: '/favicon.svg',
