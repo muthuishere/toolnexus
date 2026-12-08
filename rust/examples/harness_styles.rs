@@ -1,11 +1,15 @@
-//! The two opt-in harness styles (SPEC section 8D), hermetic: a tiny in-process
-//! OpenAI-compatible mock stands in for the model, so this needs no key and no network.
+//! The two opt-in harness styles (SPEC section 8D) on top of YOUR client, hermetic: a
+//! tiny in-process OpenAI-compatible mock stands in for the model, so this needs no key
+//! and no network.
 //!
-//!     cargo run --example harness_styles
+//!     cargo run --example harness_styles     (codemode needs node or bun on PATH)
 //!
-//! 1. FreehandClient: the model gets bash + history and works freehand.
-//! 2. CodeModeClient: the model gets REPL + Poll; the real toolkit is a JS API inside
-//!    the REPL (needs node on PATH).
+//! 1. Freehand: layered onto a host client with `Client::with_harness`; the model gets
+//!    `bash` + `history`, the host's system prompt is kept and the host's before_tool hook
+//!    still sees `bash`.
+//! 2. Codemode: the model sees only REPL + Poll; scripts call the toolkit as
+//!    `ops.<name>(args)` and print results. With `inner_hooks` the host hook also sees
+//!    each inner ops call, with the REPL call as its parent.
 //!
 //! Both run model-written commands/code on this machine, hence acknowledge_trusted.
 
@@ -14,27 +18,51 @@ use std::sync::{Arc, Mutex};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
-use toolnexus::client::{ClientOptions, Style};
-use toolnexus::harness::{CodeModeClient, CodeModeOptions, FreehandClient, FreehandOptions};
+use toolnexus::client::{BeforeToolHook, ClientOptions, Hooks, Style, create_client};
+use toolnexus::harness::{
+    CodemodeHarness, CodemodeOptions, FreehandHarness, FreehandHarnessOptions,
+};
 use toolnexus::{BuiltinsConfig, ToolkitOptions, create_toolkit, define_tool};
+
+type Bodies = Arc<Mutex<Vec<Value>>>;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // 1. Freehand: bash {"command":"echo hi"}, then answer.
-    let url = mock(vec![
+    // 1. Freehand on the host's own client, toolkit and hooks.
+    let (url, bodies) = mock(vec![
         call("bash", json!({"command": "echo hi"})),
         text("the shell said hi"),
     ])
     .await?;
-    let fh = FreehandClient::new(FreehandOptions {
-        client: opts(url),
-        acknowledge_trusted: true,
+    let host_saw = Arc::new(Mutex::new(Vec::<String>::new()));
+    let saw = host_saw.clone();
+    let gate: BeforeToolHook = Arc::new(move |ev| {
+        saw.lock().unwrap().push(ev.name);
+        Box::pin(async { Ok(None) })
+    });
+    let host = create_client(ClientOptions {
+        system_prompt: "You are the host agent.".into(),
+        hooks: Hooks {
+            before_tool: Some(gate),
+            ..Default::default()
+        },
+        ..opts(url)
+    });
+    let fc = FreehandHarness::attach(
+        &host,
+        FreehandHarnessOptions {
+            acknowledge_trusted: true,
+            ..Default::default()
+        },
+    )?;
+    let host_tk = create_toolkit(ToolkitOptions {
+        builtins: Some(BuiltinsConfig::off()),
         ..Default::default()
     })
     .await?;
-    println!("freehand tools: {:?}", fh.tool_names());
-    let r = fh.run("say hi using the shell").await?;
+    let r = fc.run("say hi using the shell", &host_tk).await?;
     println!("freehand answer: {}", r.text);
+    println!("host hook saw: {:?}", host_saw.lock().unwrap());
     assert_eq!(r.text, "the shell said hi");
     assert!(
         r.tool_calls
@@ -43,8 +71,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "bash result did not contain hi: {:?}",
         r.tool_calls
     );
+    assert_eq!(
+        *host_saw.lock().unwrap(),
+        ["bash"],
+        "host hook must see bash"
+    );
+    let first = bodies.lock().unwrap()[0].to_string();
+    assert!(
+        first.contains("You are the host agent."),
+        "the host system prompt was lost"
+    );
+    fc.close().await?;
 
-    // 2. Code mode: REPL runs JS that calls the real toolkit's add tool.
+    // 2. Codemode: REPL runs JS that calls the toolkit's add tool as ops.add.
     let add = define_tool(
         "add",
         "Add two numbers",
@@ -63,18 +102,37 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ..Default::default()
     })
     .await?;
-    let url = mock(vec![
-        call("REPL", json!({"code": "log(await tools.add({a:2,b:3}))"})),
+    let (url, _) = mock(vec![
+        call("REPL", json!({"code": "print(await ops.add({a:2,b:3}))"})),
         text("2 plus 3 is 5"),
     ])
     .await?;
-    let mut o = CodeModeOptions::new(Arc::new(tk));
-    o.client = opts(url);
-    o.acknowledge_trusted = true;
-    let cm = CodeModeClient::new(o).await?;
-    println!("codemode tools: {:?}", cm.tool_names());
-    let r = cm.run("what is 2 + 3? use the REPL").await?;
+    let gated = Arc::new(Mutex::new(Vec::<String>::new()));
+    let g = gated.clone();
+    let gate: BeforeToolHook = Arc::new(move |ev| {
+        g.lock()
+            .unwrap()
+            .push(format!("{}(parent={:?})", ev.name, ev.parent_id));
+        Box::pin(async { Ok(None) })
+    });
+    let host_hooks = Hooks {
+        before_tool: Some(gate),
+        ..Default::default()
+    };
+    let h = CodemodeHarness::new(CodemodeOptions {
+        inner_hooks: true,
+        hooks: Some(host_hooks.clone()),
+        acknowledge_trusted: true,
+        ..Default::default()
+    })?; // HarnessError::Runtime when neither node nor bun is installed
+    let cc = create_client(ClientOptions {
+        hooks: host_hooks,
+        ..opts(url)
+    })
+    .with_harness(Arc::new(h));
+    let r = cc.run("what is 2 + 3? use the REPL", &tk).await?;
     println!("codemode answer: {}", r.text);
+    println!("gated: {:?}", gated.lock().unwrap());
     assert_eq!(r.text, "2 plus 3 is 5");
     assert!(
         r.tool_calls
@@ -83,6 +141,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "REPL result did not reach the model: {:?}",
         r.tool_calls
     );
+    let g = gated.lock().unwrap().clone();
+    assert!(
+        g.len() == 2
+            && g[0] == "REPL(parent=\"\")"
+            && g[1].starts_with("add(parent=\"")
+            && !g[1].contains("parent=\"\""),
+        "unexpected hook trace: {g:?}"
+    );
+    cc.close().await?; // kills the engine child
     println!("ok: freehand and codemode both passed");
     Ok(())
 }
@@ -110,21 +177,25 @@ fn text(t: &str) -> Value {
         "usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}})
 }
 
-/// Serves the scripted responses in order, one per request; returns the base URL.
-async fn mock(script: Vec<Value>) -> std::io::Result<String> {
+/// Serves the scripted responses in order, one per request, and records every request
+/// body; returns the base URL and the recorded bodies.
+async fn mock(script: Vec<Value>) -> std::io::Result<(String, Bodies)> {
     let l = TcpListener::bind("127.0.0.1:0").await?;
     let url = format!("http://{}", l.local_addr()?);
     let script = Arc::new(Mutex::new(script.into_iter()));
+    let bodies: Bodies = Arc::new(Mutex::new(Vec::new()));
+    let rec = bodies.clone();
     tokio::spawn(async move {
         loop {
             let Ok((mut s, _)) = l.accept().await else {
                 return;
             };
             let script = script.clone();
+            let rec = rec.clone();
             tokio::spawn(async move {
                 let mut buf = Vec::new();
                 let mut chunk = [0u8; 8192];
-                loop {
+                let head_end = loop {
                     let Ok(n) = s.read(&mut chunk).await else {
                         return;
                     };
@@ -143,9 +214,12 @@ async fn mock(script: Vec<Value>) -> std::io::Result<String> {
                             })
                             .unwrap_or(0);
                         if buf.len() >= i + 4 + len {
-                            break;
+                            break i + 4;
                         }
                     }
+                };
+                if let Ok(v) = serde_json::from_slice::<Value>(&buf[head_end..]) {
+                    rec.lock().unwrap().push(v);
                 }
                 let body = script
                     .lock()
@@ -159,9 +233,8 @@ async fn mock(script: Vec<Value>) -> std::io::Result<String> {
                     body
                 );
                 let _ = s.write_all(resp.as_bytes()).await;
-                let _ = s.shutdown().await;
             });
         }
     });
-    Ok(url)
+    Ok((url, bodies))
 }

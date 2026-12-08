@@ -286,6 +286,42 @@ ACP agent (its `MCPServers` entries are sent verbatim — hand it that URL and t
 `CreateInProcessClient(InProcessOptions{GenerateStream: acp.GenerateStream})` makes it an ordinary
 streaming client. Launch flags, logins and permission policy are yours to choose.
 
+## Harness styles: freehand and codemode
+
+Two opt-in styles change what the model sees, and they plug onto **your** client, toolkit, hooks and
+system prompt instead of replacing them (SPEC §8D). A harness is the seam; `client.WithHarness(h)`
+(or `ClientOptions.Harness`) layers one on.
+
+- **Freehand** (`harness/freehand`): the model gets `bash` plus a `history` tool it uses to prune its own
+  stale tool output. `bash` is an ordinary toolkit tool, so your `BeforeTool` hook and permission rules
+  still see it; the freehand prompt is appended to your system prompt.
+- **Codemode** (`harness/codemode`): the model sees only `REPL` and `Poll`. Scripts call every toolkit tool
+  as `ops.<name>(args)` and `print(...)` the result. Scripts run in one long-lived `node` or `bun` child per session, so one of them must be on
+  PATH; without one, `codemode.New` returns a `*coderuntime.RuntimeUnavailableError`. Call
+  `client.Close()` to stop the child. With `InnerHooks: true` your hooks also see each inner `ops` call,
+  with the `REPL` call as its parent.
+
+Both are trusted: they run model-written commands or code on your machine. Each prints one warning to
+stderr unless you set `AcknowledgeTrusted`.
+
+```go
+// freehand on your own client
+fc, err := freehand.Attach(host, freehand.Options{AcknowledgeTrusted: true})
+r, err := fc.Run(ctx, "say hi using the shell", hostTk)
+
+// codemode: the model sees REPL + Poll; scripts call ops.add({a:2,b:3})
+h, err := codemode.New(codemode.Options{Runtime: "auto", InnerHooks: true, Hooks: hostHooks,
+	Tools: tk, AcknowledgeTrusted: true})
+cc := toolnexus.CreateClient(opts).WithHarness(h)
+defer cc.Close()
+```
+
+A runnable, hermetic example (in-process mock server, no key, no network) is
+[`examples/harnessstyles`](examples/harnessstyles/main.go): `go run ./examples/harnessstyles`. More on the
+[harness styles page](https://muthuishere.github.io/toolnexus/harness-styles/).
+
+Not done: Windows is unrun (freehand's default shell is `bash -lc`; set `Shell` yourself).
+
 ## Documentation
 
 Everything else — the full surface, with runnable examples — lives on the docs site:

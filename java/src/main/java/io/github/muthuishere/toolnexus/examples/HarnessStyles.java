@@ -5,8 +5,8 @@ import io.github.muthuishere.toolnexus.Json;
 import io.github.muthuishere.toolnexus.LlmClient;
 import io.github.muthuishere.toolnexus.NativeTool;
 import io.github.muthuishere.toolnexus.Toolkit;
-import io.github.muthuishere.toolnexus.harness.codemode.CodeModeClient;
-import io.github.muthuishere.toolnexus.harness.freehand.FreehandClient;
+import io.github.muthuishere.toolnexus.harness.codemode.CodemodeHarness;
+import io.github.muthuishere.toolnexus.harness.freehand.FreehandHarness;
 
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -18,8 +18,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * The two opt-in harness styles (SPEC.md 8D), hermetic: a local mock OpenAI-compatible server
- * plays the model. (1) FreehandClient: bash + history. (2) CodeModeClient: REPL + Poll over a
- * toolkit with one native tool, "add" (needs node on PATH).
+ * plays the model. A harness is layered onto YOUR client with {@code client.withHarness(h)}:
+ * (1) FreehandHarness adds bash + history to the host's toolkit, keeps the host's system prompt
+ * and chains after the host's hooks. (2) CodemodeHarness shows the model only REPL + Poll; the
+ * toolkit's "add" tool is reachable inside scripts as ops.add(args). Needs node or bun on PATH.
  *
  *   gradle runHarnessStyles   (no API key, no network)
  */
@@ -97,40 +99,64 @@ public final class HarnessStyles {
     }
 
     public static void main(String[] args) throws Exception {
-        // 1. Freehand: the model gets bash + history and nothing else.
-        List<Map<String, Object>> seen = new ArrayList<>();
-        HttpServer server = serve(List.of(
-                () -> call("bash", Map.of("command", "echo hi")),
-                () -> say("The shell said hi.")), seen);
-        try {
-            LlmClient.RunResult r = FreehandClient.create(new FreehandClient.Options()
-                    .client(options(server).maxTurns(6)).acknowledgeTrusted(true)).run("say hi from the shell");
-            System.out.println("freehand: " + r.text);
-            check("done".equals(r.status) && "The shell said hi.".equals(r.text), "freehand answer");
-            check(toolResults(seen).contains("hi"), "bash result reached the model");
-        } finally {
-            server.stop(0);
-        }
-
-        // 2. Code mode: the model gets REPL + Poll; "add" is only reachable inside a script.
         Toolkit tk = Toolkit.create(new Toolkit.Options().builtins(false)).register(
                 NativeTool.of("add", "add two numbers",
                         Map.of("type", "object", "properties", Map.of(
                                 "a", Map.of("type", "number"), "b", Map.of("type", "number"))),
                         a -> String.valueOf(((Number) a.get("a")).intValue() + ((Number) a.get("b")).intValue())));
-        seen = new ArrayList<>();
-        server = serve(List.of(
-                () -> call("REPL", Map.of("code", "log(await tools.add({a:2,b:3}))")),
-                () -> say("2 + 3 = 5")), seen);
+
+        // 1. Freehand on the host's client: the host's BeforeTool hook sees bash, the host prompt stays.
+        List<Map<String, Object>> seen = new ArrayList<>();
+        List<String> hostSaw = new ArrayList<>();
+        HttpServer server = serve(List.of(
+                () -> call("bash", Map.of("command", "echo hi")),
+                () -> say("The shell said hi.")), seen);
         try {
-            LlmClient.RunResult r = CodeModeClient.create(new CodeModeClient.Options()
-                    .client(options(server).maxTurns(6)).tools(tk).acknowledgeTrusted(true)).run("add 2 and 3");
-            System.out.println("codemode: " + r.text);
-            check("done".equals(r.status) && "2 + 3 = 5".equals(r.text), "codemode answer");
-            check(toolResults(seen).contains("5"), "REPL result reached the model");
+            LlmClient.Options o = options(server).maxTurns(6).systemPrompt("HOST PROMPT: be brief.");
+            o.hooks = new LlmClient.Hooks();
+            o.hooks.beforeTool = ev -> {
+                hostSaw.add(ev.name());
+                return null;
+            };
+            LlmClient client = LlmClient.create(o)
+                    .withHarness(new FreehandHarness(new FreehandHarness.Options().acknowledgeTrusted(true)));
+            LlmClient.RunResult r = client.run("say hi from the shell", tk);
+            System.out.println("freehand: " + r.text + " (host hook saw " + hostSaw + ")");
+            check("done".equals(r.status) && "The shell said hi.".equals(r.text), "freehand answer");
+            check(hostSaw.equals(List.of("bash")), "host beforeTool hook observed bash");
+            check(systemPrompt(seen).startsWith("HOST PROMPT: be brief."), "host system prompt kept");
+            check(toolResults(seen).contains("hi"), "bash result reached the model");
+            client.close();
         } finally {
             server.stop(0);
         }
-        System.out.println("OK");
+
+        // 2. Code mode: the model gets REPL + Poll; "add" is only reachable inside a script as ops.add.
+        seen = new ArrayList<>();
+        server = serve(List.of(
+                () -> call("REPL", Map.of("code", "print(await ops.add({a:2,b:3}))")),
+                () -> say("2 + 3 = 5")), seen);
+        try {
+            LlmClient client = LlmClient.create(options(server).maxTurns(6))
+                    .withHarness(new CodemodeHarness(new CodemodeHarness.Options().acknowledgeTrusted(true)));
+            LlmClient.RunResult r = client.run("add 2 and 3", tk);
+            System.out.println("codemode: " + r.text);
+            check("done".equals(r.status) && "2 + 3 = 5".equals(r.text), "codemode answer");
+            check(toolResults(seen).contains("5"), "REPL result reached the model");
+            client.close();
+        } finally {
+            server.stop(0);
+        }
+        System.out.println("ok");
+    }
+
+    /** The system message of the first request the model saw. */
+    @SuppressWarnings("unchecked")
+    static String systemPrompt(List<Map<String, Object>> seen) {
+        for (Object m : (List<Object>) seen.get(0).get("messages")) {
+            Map<String, Object> mm = (Map<String, Object>) m;
+            if ("system".equals(mm.get("role"))) return String.valueOf(mm.get("content"));
+        }
+        return "";
     }
 }

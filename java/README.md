@@ -295,6 +295,45 @@ server.createContext("/.well-known/oauth-protected-resource", auth.metadata());
 
 Bring your own authorization server: `McpServerAuth` verifies its tokens. The auto-approving dev authorization server the suite uses is test tooling (`src/test/java/.../McpDevAuthServer.java`), not part of the library.
 
+## Harness styles: freehand and codemode
+
+A harness is the style seam (SPEC §8D): it plugs a model-facing style onto YOUR client, toolkit, hooks and
+system prompt instead of replacing them. Layer one with `client.withHarness(h)`; a client with no harness is
+unchanged. Two styles ship, both opt-in:
+
+- **Freehand** (`FreehandHarness`) adds `bash` and a `history` tool to your toolkit. `bash` is a normal tool,
+  so your `beforeTool`/`afterTool` hooks and permission rules see it; its prompt is appended to yours.
+- **Codemode** (`CodemodeHarness`) shows the model only `REPL` and `Poll`. Every tool in your toolkit becomes
+  `ops.<name>(args)` inside scripts, which `print(...)` their output. Scripts run in one long-lived `node` or
+  `bun` child per session (`runtime`: `"node"`, `"bun"` or `"auto"`); with neither installed, construction
+  fails with a `RuntimeUnavailableException`. Set `innerHooks` to route inner `ops` calls through `beforeTool`/`afterTool`.
+
+Both are trusted mode (a shell, or a JavaScript engine with full authority), so the first one built prints one
+warning to stderr unless `acknowledgeTrusted(true)`.
+
+```java
+LlmClient.Options o = new LlmClient.Options();   // baseUrl, style, model, apiKey ... as usual
+o.systemPrompt = "Be brief.";
+o.hooks = new LlmClient.Hooks();
+o.hooks.beforeTool = ev -> { System.out.println(ev.name()); return null; };
+
+LlmClient freehand = LlmClient.create(o).withHarness(
+        new FreehandHarness(new FreehandHarness.Options().acknowledgeTrusted(true)));
+LlmClient codemode = LlmClient.create(o).withHarness(
+        new CodemodeHarness(new CodemodeHarness.Options().acknowledgeTrusted(true)));
+
+freehand.run("say hi from the shell", tk);   // your hook sees "bash"; your prompt stays
+codemode.run("add 2 and 3", tk);             // the model writes: print(await ops.add({a:2,b:3}))
+freehand.close(); codemode.close();          // releases the harness (kills the engine child)
+```
+
+Runnable and hermetic (a mock OpenAI-compatible server in-process, no key, no network; codemode needs node or bun
+on PATH): [`HarnessStyles.java`](src/main/java/io/github/muthuishere/toolnexus/examples/HarnessStyles.java), run with
+`./gradlew runHarnessStyles`. Site: <https://muthuishere.github.io/toolnexus/harness-styles/>.
+
+Limits: the default freehand shell is `bash -lc` and Windows is unrun (set `shell` yourself); node and bun are
+not sandboxes. The older standalone `FreehandClient` and `CodeModeClient` (scripts use `tools.<name>` and `log`) remain.
+
 ## Agents via ACP
 
 toolnexus ships no per-agent client; it ships three vendor-neutral pieces (SPEC §8C) and driving a

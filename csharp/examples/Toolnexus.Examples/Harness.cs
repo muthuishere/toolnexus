@@ -6,37 +6,55 @@ using Toolnexus.Harness;
 namespace Toolnexus.Examples;
 
 /// <summary>
-/// The two opt-in harness styles (SPEC 8D), hermetic: a loopback stub plays an OpenAI-compatible model, so no key
-/// or network is needed. Codemode needs <c>node</c> on PATH.
-/// <para><c>dotnet run --project examples/Toolnexus.Examples -- harness</c></para>
+/// The two opt-in harness styles on the 0.32 seam (SPEC 8D), hermetic: a loopback stub plays an OpenAI-compatible
+/// model, so no key or network is needed. Codemode needs <c>node</c> or <c>bun</c> on PATH; freehand needs <c>bash</c>.
+/// <para>Freehand is attached to YOUR client (its host BeforeTool hook and system prompt still apply); codemode is
+/// layered over a toolkit, so scripts call <c>ops.add({a:2,b:3})</c> and <c>print(...)</c>.</para>
+/// <para><c>dotnet run --project examples/Toolnexus.Examples -- harness</c> (from the csharp/ directory)</para>
 /// </summary>
 internal static class Harness
 {
+    private const string HostPrompt = "You are the host's assistant.";
+
+    private static void Check(bool cond, string what)
+    {
+        if (!cond) throw new InvalidOperationException("harness example failed: " + what);
+    }
+
     public static async Task<int> Run()
     {
-        var ok = true;
-
-        // 1) Freehand: bash + history. The model runs "echo hi", then answers.
+        // 1) Freehand on the host's client: bash + history added, host hook + host prompt kept.
         var fReqs = new List<string>();
+        var seenBash = new List<string>();
         using (var stub = new OpenAiStub(fReqs, n => n == 1
             ? ToolCall("c1", "bash", """{"command":"echo hi"}""")
             : Text("The shell said hi.")))
         {
-            var fh = await FreehandClient.CreateAsync(new FreehandClient.Options
+            var host = LlmClient.Create(Opts(stub.BaseUrl)
+                .WithSystemPrompt(HostPrompt)
+                .WithHooks(new LlmClient.Hooks
+                {
+                    BeforeTool = ev => { if (ev.Name == "bash") seenBash.Add(ev.Args["command"]?.ToString() ?? ""); return null; },
+                }));
+            var fh = host.WithHarness(new FreehandHarness(new FreehandHarness.Options { AcknowledgeTrusted = true }));
+            try
             {
-                Client = Opts(stub.BaseUrl),
-                AcknowledgeTrusted = true,
-            });
-            var res = await fh.RunAsync("Run echo hi and tell me what it printed.");
-            var toolSeen = fReqs.Count > 1 && ToolMessage(fReqs[1]).Contains("hi");
-            Console.WriteLine($"freehand: answer=\"{res.Text}\" toolResultHasHi={toolSeen}");
-            ok &= res.Text.Contains("hi") && toolSeen;
+                var res = await fh.RunAsync("Run echo hi and tell me what it printed.", null);
+                var toolOut = ToolMessage(fReqs[1]);
+                Console.WriteLine($"freehand: answer=\"{res.Text}\" toolOutput={toolOut.Trim()} hostHookSawBash=[{string.Join(",", seenBash)}]");
+                Check(res.Text.Contains("hi"), "freehand answer");
+                Check(toolOut.Contains("hi"), "bash result reached the model");
+                Check(seenBash.SequenceEqual(new[] { "echo hi" }), "host BeforeTool observed bash");
+                Check(fReqs[0].Contains(HostPrompt), "host system prompt kept");
+                Check(fReqs[0].Contains("bash"), "freehand prompt/tools present");
+            }
+            finally { fh.Close(); }
         }
 
-        // 2) Codemode: REPL + Poll over a toolkit with one native tool.
+        // 2) Codemode: REPL + Poll over a toolkit with one native tool; the script calls ops.add and print.
         var cReqs = new List<string>();
         using (var stub = new OpenAiStub(cReqs, n => n == 1
-            ? ToolCall("c1", "REPL", """{"code":"log(await tools.add({a:2,b:3}))"}""")
+            ? ToolCall("c1", "REPL", """{"code":"print(await ops.add({a:2,b:3}))"}""")
             : Text("2 + 3 = 5")))
         {
             await using var tk = await Toolkit.CreateAsync(new Toolkit.Options
@@ -55,19 +73,23 @@ internal static class Harness
                     }, (IDictionary<string, object?> a) => (Convert.ToDouble(a["a"]?.ToString()) + Convert.ToDouble(a["b"]?.ToString())).ToString()),
                 },
             });
-            var cm = await CodeModeClient.CreateAsync(new CodeModeClient.Options
+            var host = LlmClient.Create(Opts(stub.BaseUrl).WithSystemPrompt(HostPrompt));
+            var cm = host.WithHarness(new CodemodeHarness(new CodemodeHarness.Options { AcknowledgeTrusted = true }));
+            try
             {
-                Client = Opts(stub.BaseUrl),
-                Tools = tk,
-                AcknowledgeTrusted = true,
-            });
-            var res = await cm.RunAsync("What is 2 + 3? Use the add tool.");
-            var toolSeen = cReqs.Count > 1 && ToolMessage(cReqs[1]).Contains("5");
-            Console.WriteLine($"codemode: answer=\"{res.Text}\" replResultHas5={toolSeen}");
-            ok &= res.Text.Contains("5") && toolSeen;
+                var res = await cm.RunAsync("What is 2 + 3? Use the add tool.", tk);
+                var toolOut = ToolMessage(cReqs[1]);
+                Console.WriteLine($"codemode: answer=\"{res.Text}\" replOutput={toolOut.Trim()}");
+                Check(res.Text.Contains("5"), "codemode answer");
+                Check(toolOut.Trim() == "5", "REPL printed 5 via ops.add");
+                Check(cReqs[0].Contains(HostPrompt), "host system prompt kept");
+                Check(cReqs[0].Contains("REPL") && !cReqs[0].Contains("\"name\":\"add\""), "model sees REPL, not add directly");
+            }
+            finally { cm.Close(); }
         }
 
-        return ok ? 0 : 1;
+        Console.WriteLine("ok");
+        return 0;
     }
 
     private static LlmClient.Options Opts(string baseUrl) => new()
