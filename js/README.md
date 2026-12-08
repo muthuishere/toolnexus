@@ -333,6 +333,35 @@ const mcp = tk.mcpHandler({
 const prm = auth.metadata() // mount at /.well-known/oauth-protected-resource[/mcp]
 ```
 
+## Harness styles: freehand and codemode
+
+A harness plugs a style onto YOUR client (SPEC §8D.1): `client.withHarness(h)` returns a client with the style layered on, and your toolkit, hooks and system prompt keep working. The harness prompt is appended to yours, its hooks chain after yours, and your `maxTurns` always wins. Both are opt-in; without a harness the client is unchanged.
+
+- **freehand** adds `bash` and `history` (the model can drop stale tool output) to your toolkit. `bash` is a normal tool, so your `beforeTool` / `afterTool` hooks and permission rules see it.
+- **codemode** shows the model only `REPL` and `Poll`. Scripts call your toolkit's tools as `ops.<name>(args)` and `print(...)` (the older `tools.<name>` / `log` spelling is the stand-alone `CodeModeClient`, not the seam). Scripts run in a long-lived node or bun child, one per session; a missing runtime is an error at construction.
+
+```ts
+import { createClient, createToolkit, defineTool } from "toolnexus"
+import { freehand } from "toolnexus/harness/freehand"
+import { codemode } from "toolnexus/harness/codemode"
+
+// freehand on your client: host systemPrompt and hooks stay
+const client = createClient({ baseUrl, style: "openai", model, apiKey, systemPrompt: "HOST PROMPT",
+  hooks: { beforeTool: (ev) => { console.log(ev.name) } } })
+  .withHarness(freehand({ acknowledgeTrusted: true }))
+await client.run("say hi from the shell", { toolkit })
+
+// codemode: the model writes  print(await ops.add({a:2,b:3}))  inside REPL
+const cm = createClient({ baseUrl, style: "openai", model, apiKey })
+  .withHarness(codemode({ acknowledgeTrusted: true }))
+await cm.run("add 2 and 3", { toolkit })   // toolkit holds your native `add` tool
+await cm.close()
+```
+
+**Trusted mode.** Both styles drop guard layers on purpose and print one warning to stderr per process unless `acknowledgeTrusted: true`. Calls made inside a codemode script do not pass `beforeTool` / `afterTool` unless you set `innerHooks` (and give the adapter the same `hooks`); the outer `REPL` call is gated like any tool. Scripts run with the engine's full authority (node and bun are not sandboxes). Each engine child is also recorded in the process ledger so a dead host's children can be swept.
+
+**Not done / limits.** Windows is unrun (freehand's default shell is `bash -lc`; set `shell` yourself). Run it: [`examples/harness_styles.ts`](examples/harness_styles.ts) (hermetic, in-process mock model). More: <https://muthuishere.github.io/toolnexus/harness-styles/>.
+
 ## Agents via ACP
 
 toolnexus ships no per-agent client. Three vendor-neutral pieces compose (SPEC §8C):

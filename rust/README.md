@@ -331,6 +331,46 @@ let client = create_in_process_client(InProcessOptions {
     generate_stream: Some(acp_generate_stream(acp.clone())), ..Default::default() });
 ```
 
+## Harness styles: freehand and codemode
+
+Two opt-in styles change what the model sees, and they plug onto **your** client, toolkit, hooks and
+system prompt instead of replacing them (SPEC §8D). A harness is the seam; `client.with_harness(h)`
+(or `ClientOptions::harness`) layers one on.
+
+- **Freehand** (`FreehandHarness`): the model gets `bash` plus a `history` tool it uses to prune its own
+  stale tool output. `bash` is an ordinary toolkit tool, so your `before_tool` hook still sees it; the
+  freehand prompt is appended to your system prompt.
+- **Codemode** (`CodemodeHarness`): the model sees only `REPL` and `Poll`. Scripts call every toolkit tool
+  as `ops.<name>(args)` and `print(...)` the result. Scripts run in one long-lived `node` or `bun` child
+  per session, so one of them must be on PATH; without one, `CodemodeHarness::new` fails with
+  `HarnessError::Runtime`. Call `client.close().await` to stop the child. With `inner_hooks: true` your
+  hooks also see each inner `ops` call, with the `REPL` call as its `parent_id`.
+
+Both are trusted: they run model-written commands or code on your machine. Each prints one warning to
+stderr unless you set `acknowledge_trusted`.
+
+```rust
+// freehand on your own client
+let fc = FreehandHarness::attach(&host, FreehandHarnessOptions {
+    acknowledge_trusted: true, ..Default::default() })?;
+let r = fc.run("say hi using the shell", &host_tk).await?;
+
+// codemode: the model sees REPL + Poll; scripts call ops.add({a:2,b:3})
+let h = CodemodeHarness::new(CodemodeOptions {
+    inner_hooks: true, hooks: Some(host_hooks.clone()), acknowledge_trusted: true,
+    ..Default::default() })?;
+let cc = create_client(opts).with_harness(Arc::new(h));
+cc.close().await?;
+```
+
+A runnable, hermetic example (in-process mock server, no key, no network) is
+[`examples/harness_styles.rs`](https://github.com/muthuishere/toolnexus/blob/main/rust/examples/harness_styles.rs):
+`cargo run --example harness_styles`. More on the
+[harness styles page](https://muthuishere.github.io/toolnexus/harness-styles/).
+
+Not done: Windows is unrun (freehand's default shell is `bash -lc`; set `shell` yourself). The older
+stand-alone `FreehandClient` and `CodeModeClient` wrappers are kept but doc-deprecated.
+
 ## Cargo features
 
 | feature | default | what it adds |
@@ -352,6 +392,7 @@ directory has runnable programs. Run them with `cargo run --example <name>` from
 - `acp`: use a local coding agent as the model.
 - `agents`: a coordinator fanning out to sub-agents.
 - `prompt_cache`: prompt caching and tool tiers.
+- `harness_styles`: freehand and codemode layered onto your client.
 - `mcp_handler`: the embeddable MCP server mounted on your own hyper server.
 
 ## Status

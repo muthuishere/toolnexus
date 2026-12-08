@@ -322,6 +322,50 @@ scopes) and the RFC 9728 metadata handler. The Principal `{:subject :scopes :cla
 Bring your own authorization server: `mcp-server-auth` verifies its tokens. The auto-approving dev authorization
 server the suite uses is test tooling (`src/toolnexus/mcp_dev_auth_test_support.cljc`, kept out of the jar), not part of the library.
 
+## Harness styles: freehand and codemode
+
+A harness is the style seam (SPEC §8D): it plugs a model-facing style onto YOUR client, toolkit, hooks and
+system prompt instead of replacing them. `attach` (= `client/with-harness`) layers one onto a client; a client
+with no harness is unchanged. Two styles ship, both opt-in:
+
+- **Freehand** (`toolnexus.harness.freehand`) adds `bash` and a `history` tool to your toolkit. `bash` is a
+  normal tool, so your `:before-tool`/`:after-tool` hooks and permission rules see it; its prompt is appended to yours.
+- **Codemode** (`toolnexus.harness.codemode`) shows the model only `REPL` and `Poll`. Every tool in your toolkit
+  becomes `ops.<name>(args)` inside scripts, which `print(...)` their output. Scripts run in one long-lived
+  `node` or `bun` child per session (`:runtime` `"node"`, `"bun"` or `"auto"`); with neither installed,
+  construction throws a typed `:runtime-unavailable` error. Set `:inner-hooks true` (and pass the same `:hooks`)
+  to route inner `ops` calls through your hooks.
+
+Both are trusted mode (a shell, or a JavaScript engine with full authority), so the first one built prints one
+warning to stderr unless `:acknowledge-trusted true`.
+
+```clojure
+(require '[toolnexus.client :as client]
+         '[toolnexus.harness.freehand :as freehand]
+         '[toolnexus.harness.codemode :as codemode])
+
+(def host (client/create-client
+           {:base-url "https://api.example.com" :model "m" :api-key "YOUR_KEY_HERE"
+            :system-prompt "Be brief."
+            :hooks {:before-tool (fn [ev] (println (:name ev)) nil)}}))
+
+(def fh (freehand/attach host {:acknowledge-trusted true}))
+(client/run fh "say hi from the shell" {:toolkit tk})   ; your hook sees "bash"; your prompt stays
+
+(def cm (codemode/attach host {:acknowledge-trusted true}))
+(client/run cm "add 2 and 3" {:toolkit tk})             ; the model writes: print(await ops.add({a:2,b:3}))
+
+(client/close fh) (client/close cm)                     ; releases the harness (kills the engine child)
+```
+
+Runnable and hermetic (an injected `:http-client` plays the model, no key, no network; codemode needs node or bun
+on PATH): [`examples/src/examples/harness_styles.cljc`](examples/src/examples/harness_styles.cljc), run with
+`cd examples/clj && clojure -M -m examples.harness-styles`. Site: <https://muthuishere.github.io/toolnexus/harness-styles/>.
+
+Limits: the default freehand shell is `bash -lc` and Windows is unrun (pass `:shell` yourself); node and bun are
+not sandboxes. The older stand-alone `freehand/create-client` and `codemode/create-client` (scripts use
+`tools.<name>` and `log`) are deprecated and kept for one release.
+
 ## Agents via ACP
 
 A local coding agent that speaks ACP can be the model behind an ordinary client, with no

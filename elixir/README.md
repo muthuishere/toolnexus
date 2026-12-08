@@ -193,6 +193,39 @@ Long-running agents want supervision. Every MCP connection is a supervised proce
 stdio server is isolated (status `"failed"`) without taking your toolkit down; parallel tool calls
 ride `Task.async_stream`. Same contract as the other six ports, native OTP underneath.
 
+## Harness styles: freehand and codemode
+
+A **harness** is the seam (SPEC 8D) that plugs a style onto *your* client, toolkit, hooks and system
+prompt instead of replacing them. Two styles ship, both opt-in:
+
+- **Freehand** (`Toolnexus.Harness.Freehand`): the model gets `bash` plus a `history` tool it uses to prune its own stale tool output. `bash` is a normal toolkit tool, so your `before_tool` hook sees every call.
+- **CodeMode** (`Toolnexus.Harness.CodeMode`): the model sees only `REPL` and `Poll`; every tool in your toolkit becomes `ops.<name>(args)` inside a script, with `print(...)` for output. Scripts run in one long-lived `node` or `bun` child per session; a missing runtime is `{:error, %RuntimeUnavailableError{}}` at creation.
+
+```elixir
+alias Toolnexus.{Client, Toolkit}
+alias Toolnexus.Harness.{CodeMode, Freehand}
+
+host = Client.create(base_url: url, style: "openai", model: "m", api_key: key,
+                     system_prompt: "You are the host's assistant.", hooks: %{before_tool: &audit/1})
+
+{:ok, fh} = Freehand.attach(host, acknowledge_trusted: true)
+{:ok, h}  = CodeMode.new(acknowledge_trusted: true)
+cm = Client.with_harness(host, h)
+
+Client.run(cm, "What is 2+3? Use the add tool.", toolkit)   # script: print(await ops.add({a:2,b:3}))
+Client.close(fh); Client.close(cm)                          # kills the engine children
+```
+
+Your system prompt stays (the freehand prompt is appended by default) and your hooks run first, the harness's after. Both styles are
+trusted modes: each prints one warning to stderr unless `acknowledge_trusted: true`. Codemode calls made inside a script skip
+`before_tool`/`after_tool` unless you set `inner_hooks: true` (and pass the same hooks as `:hooks`).
+
+Not done / limits: Windows has never been run (freehand's default shell is `["bash", "-lc"]`; set `:shell` yourself). The
+older `Toolnexus.Freehand` and `Toolnexus.CodeMode` standalone clients still exist and are unchanged by this section.
+
+Runnable and hermetic (a stub transport plays the model; needs `bash` and `node` or `bun`): `mix run examples/harness_styles.exs`
+from `elixir/`, source in [`examples/harness_styles.exs`](examples/harness_styles.exs). Guide: [/toolnexus/harness-styles/](https://muthuishere.github.io/toolnexus/harness-styles/).
+
 ## Media generation
 
 Images, video, speech, music, transcription, voice cloning and talking-head video, with **one

@@ -163,6 +163,38 @@ never change mid-session. Runnable: `dotnet run --project examples/Toolnexus.Exa
 - Not in C# yet: the ACP host hooks (Go only; `openspec/changes/add-go-host-asks`).
 - `Options.CompactOnOverflow` (SPEC §7F.1) — a `BeforeLLM`-shaped hook (e.g. a tighter `Compaction` compactor) called when the provider rejects a call as too long (`LlmClient.IsContextOverflow(status, body)`); the same turn is re-sent on the compacted transcript. A breaker throws `LlmClient.ContextOverflowException` after 3 compactions that did not buy two successful calls each, or at once if the hook makes no progress. Unset ⇒ the overflow surfaces as `ProviderException`, unchanged.
 
+## Harness styles: freehand and codemode
+
+A **harness** is the seam (SPEC §8D) that plugs a style onto *your* client, toolkit, hooks and system
+prompt instead of replacing them. Two styles ship, both opt-in:
+
+- **Freehand** (`FreehandHarness`): the model gets `bash` plus a `history` tool it uses to prune its own stale tool output. `bash` is a normal toolkit tool, so your `BeforeTool` hook sees every call.
+- **CodeMode** (`CodemodeHarness`): the model sees only `REPL` and `Poll`; every tool in your toolkit becomes `ops.<name>(args)` inside a script, with `print(...)` for output. Scripts run in one long-lived `node` or `bun` child per session; a missing runtime is a construction error.
+
+```csharp
+using Toolnexus.Harness;
+
+var host = LlmClient.Create(opts.WithSystemPrompt("You are the host's assistant.").WithHooks(myHooks));
+
+var fh = host.WithHarness(new FreehandHarness(new FreehandHarness.Options { AcknowledgeTrusted = true }));
+var cm = host.WithHarness(new CodemodeHarness(new CodemodeHarness.Options { AcknowledgeTrusted = true }));
+
+var res = await cm.RunAsync("What is 2 + 3? Use the add tool.", toolkit);   // script: print(await ops.add({a:2,b:3}))
+fh.Close(); cm.Close();   // kills the engine children
+```
+
+Your system prompt stays (the freehand prompt is appended by default) and your hooks run first, the harness's after. Both styles are
+trusted modes: each prints one warning to stderr unless `AcknowledgeTrusted` is set. Codemode calls made inside a
+script skip `BeforeTool`/`AfterTool` unless you set `InnerHooks` (and pass the same hooks as `Hooks`).
+
+Not done / limits: the `Toolnexus.Harness` assembly is not a NuGet package (`IsPackable=false`), so reference its project
+(`src/Toolnexus.Harness`); Windows has never been run (freehand's default shell is `bash -lc`; set `Shell` yourself). The
+older `FreehandClient` and `CodeModeClient` still exist but are obsolete in favour of the harnesses above.
+
+Runnable and hermetic (a loopback stub plays the model; needs `bash` and `node` or `bun`):
+`dotnet run --project examples/Toolnexus.Examples -- harness` from `csharp/`, source in
+[`examples/Toolnexus.Examples/Harness.cs`](examples/Toolnexus.Examples/Harness.cs). Guide: [/toolnexus/harness-styles/](https://muthuishere.github.io/toolnexus/harness-styles/).
+
 ## Media generation
 
 Images, video, speech, music, transcription, voice cloning and talking-head video, with **one
