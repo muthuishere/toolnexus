@@ -104,6 +104,9 @@ export default defineConfig({
 										{ label: 'CodeMode', slug: 'harness-styles/codemode' },
 										{ label: 'Migrate CodeMode scripts', slug: 'harness-styles/migrate-codemode' },
 										{ label: 'Long runs', slug: 'harness-styles/long-runs' },
+									{ label: 'Decision guide', slug: 'harness-styles/guide' },
+									{ label: 'Real-world examples', slug: 'harness-styles/examples' },
+									{ label: 'Measured benchmark', slug: 'harness-styles/benchmark' },
 									],
 								},
 								{

@@ -1,0 +1,136 @@
+---
+title: "Harness styles: measured request size, turns and tokens"
+description: "A mock-model benchmark of standard tools, freehand and codemode: first-request size, a fan-out, and a dependent chain, with method, versions and raw numbers."
+---
+
+This page is **measured**, not estimated, and it is narrow on purpose. A scripted mock model drives each style through the same three tasks, and the benchmark records every request the client sends. It tells you what each style does to **request size, number of turns and tokens**. It does not tell you how a real model behaves. Read [What is not measured](#what-is-not-measured) before you quote a number.
+
+Raw data, the request bodies, the method and the code are committed: docs/benchmarks/harness-styles/ (results.json, results.md, README.md, bodies.tar.gz) and golang/examples/harnessbench. For when to pick which style, see the [decision guide](/toolnexus/harness-styles/guide/).
+
+## Environment
+
+- toolnexus Go module at 0.32.0 (branch docs/0.32-guide-benchmarks, base commit ee7d3fe1)
+- go1.27.4 on darwin/arm64
+- code runtime used by codemode: node v24.18.0 (bun 1.4.5 was installed and not used)
+- tokenizer: tiktoken 0.14.0, encoding o200k_base, applied to the raw JSON request body
+
+## Method in five lines
+
+1. A mock OpenAI-compatible server stands in for the model. Its replies come from a script per variant (a "scripted trajectory"), so the turn counts are what the script does.
+2. Each style is the real adapter: standard is the plain client, freehand is freehand.Attach, codemode is codemode.New with client.WithHarness. The host prompt is one fixed sentence.
+3. The server records the raw body of every request: size in bytes, split into system prompt, tool definitions and messages.
+4. Tokens are counted offline with tiktoken on the saved bodies.
+5. A run counts only if it reached the correct answer. All variants did. Running the benchmark twice produced byte-identical output.
+
+## S1 First-request size
+
+No tool is called; one request, then a final answer. This is the fixed cost every turn of a run pays before any work happens.
+
+| toolkit | standard | freehand (default) | freehand (HideOtherBuiltins) | codemode |
+|---|---|---|---|---|
+| default builtins only (10 tools) | 5,439 B / 1,172 tok | 5,918 B / 1,275 tok | 1,266 B / 274 tok | 2,738 B / 653 tok |
+| 10 custom tools, builtins off | 4,543 B / 1,025 tok | 5,597 B / 1,247 tok | 5,616 B / 1,254 tok | 2,619 B / 661 tok |
+| 30 custom tools, builtins off | 13,243 B / 2,985 tok | 14,297 B / 3,207 tok | 14,316 B / 3,214 tok | 4,999 B / 1,341 tok |
+| 10 custom + 10 builtins | 9,789 B / 2,152 tok | 10,268 B / 2,255 tok | 5,616 B / 1,254 tok | 3,928 B / 993 tok |
+| 30 custom + 10 builtins | 18,489 B / 4,112 tok | 18,968 B / 4,215 tok | 14,316 B / 3,214 tok | 6,308 B / 1,673 tok |
+
+| toolkit | style | system prompt (chars) | tool definitions (B) | tools sent |
+|---|---|---|---|---|
+| default builtins only (10 tools) | standard | 68 | 5,247 | 10 |
+| default builtins only (10 tools) | freehand | 397 | 5,395 | 11 |
+| default builtins only (10 tools) | freehand-hide | 416 | 724 | 2 |
+| default builtins only (10 tools) | codemode | 1,868 | 708 | 2 |
+| 30 custom tools, builtins off | standard | 68 | 13,051 | 30 |
+| 30 custom tools, builtins off | freehand | 397 | 13,774 | 32 |
+| 30 custom tools, builtins off | freehand-hide | 416 | 13,774 | 32 |
+| 30 custom tools, builtins off | codemode | 4,111 | 708 | 2 |
+
+## S2 Fan-out: independent lookups
+
+The task is to fetch N support tickets (each result about 400 bytes of JSON) and count them by status. Standard in one turn means the scripted model issues all N calls in a single assistant turn; one per turn is the case where it does not batch. The codemode variant is one script: Promise.all over ops.get_ticket, then print of the counts.
+
+**S2 Fan-out: fetch 5 independent tickets and count them by status**
+
+| variant | requests | total bytes | total tokens | largest request (B) | last request (B) | correct |
+|---|---|---|---|---|---|---|
+| standard-parallel | 2 | 3,804 | 960 | 3,294 | 3,294 | yes |
+| standard-sequential | 6 | 11,991 | 3,023 | 3,490 | 3,490 | yes |
+| freehand-parallel | 2 | 5,912 | 1,404 | 4,348 | 4,348 | yes |
+| codemode | 2 | 3,706 | 905 | 2,131 | 2,131 | yes |
+
+**S2 Fan-out: fetch 20 independent tickets and count them by status**
+
+| variant | requests | total bytes | total tokens | largest request (B) | last request (B) | correct |
+|---|---|---|---|---|---|---|
+| standard-parallel | 2 | 12,041 | 3,078 | 11,531 | 11,531 | yes |
+| standard-sequential | 21 | 136,021 | 34,709 | 12,462 | 12,462 | yes |
+| freehand-parallel | 2 | 14,149 | 3,522 | 12,585 | 12,585 | yes |
+| codemode | 2 | 3,707 | 905 | 2,132 | 2,132 | yes |
+
+**S2 Fan-out: fetch 50 independent tickets and count them by status**
+
+| variant | requests | total bytes | total tokens | largest request (B) | last request (B) | correct |
+|---|---|---|---|---|---|---|
+| standard-parallel | 2 | 28,541 | 7,314 | 28,031 | 28,031 | yes |
+| standard-sequential | 51 | 788,362 | 201,491 | 30,432 | 30,432 | yes |
+| freehand-parallel | 2 | 30,649 | 7,758 | 29,085 | 29,085 | yes |
+| codemode | 2 | 3,711 | 905 | 2,136 | 2,136 | yes |
+
+## S3 Dependent chain with large intermediate output
+
+S3 Dependent chain: follow 8 'next:' pointers through ~6308-byte files, then report the final code. Each step depends on the previous result, so the calls cannot be batched. Freehand reads with bash cat and standard uses the builtin read.
+
+| variant | requests | total bytes | total tokens | largest request (B) | largest request (tok) | correct |
+|---|---|---|---|---|---|---|
+| standard-read | 9 | 288,021 | 110,586 | 58,449 | 23,374 | yes |
+| freehand-no-prune | 9 | 292,584 | 111,549 | 58,984 | 23,485 | yes |
+| freehand-prune-once-every1 | 9 | 191,736 | 68,741 | 33,772 | 12,783 | yes |
+| freehand-prune-once-default | 9 | 191,736 | 68,741 | 33,772 | 12,783 | yes |
+| freehand-prune-rolling | 9 | 163,632 | 56,487 | 22,206 | 7,783 | yes |
+| codemode-loop | 2 | 6,246 | 1,545 | 3,383 | 861 | yes |
+| codemode-stepwise | 9 | 41,064 | 11,123 | 6,260 | 1,787 | yes |
+
+Request body bytes at each turn:
+
+| turn | standard-read | freehand-no-prune | freehand-prune-once-every1 | freehand-prune-once-default | freehand-prune-rolling | codemode-loop | codemode-stepwise |
+|---|---|---|---|---|---|---|---|
+| 1 | 5,564 | 6,043 | 6,043 | 6,043 | 6,043 | 2,863 | 2,863 |
+| 2 | 12,176 | 12,662 | 12,662 | 12,662 | 12,662 | 3,383 | 3,288 |
+| 3 | 18,787 | 19,280 | 19,280 | 19,280 | 19,280 | - | 3,713 |
+| 4 | 25,391 | 25,891 | 25,891 | 25,891 | 19,726 | - | 4,138 |
+| 5 | 31,997 | 32,504 | 32,504 | 32,504 | 20,188 | - | 4,563 |
+| 6 | 38,608 | 39,122 | 13,910 | 13,910 | 20,675 | - | 4,988 |
+| 7 | 45,219 | 45,740 | 20,528 | 20,528 | 21,173 | - | 5,413 |
+| 8 | 51,830 | 52,358 | 27,146 | 27,146 | 21,679 | - | 5,838 |
+| 9 | 58,449 | 58,984 | 33,772 | 33,772 | 22,206 | - | 6,260 |
+
+In the prune variants the history call is issued in the same assistant turn as the next bash call, so it costs no extra request here. A model that calls it alone pays one more turn; that is not measured.
+
+## What the numbers say
+
+- **Fixed prefix (S1).** With the ten default builtins and nothing else, the first request is 5,439 B for standard, 5,918 B for freehand (it adds 479 B: a prompt paragraph plus the history tool), 1,266 B for freehand with HideOtherBuiltins (one tool plus history), and 2,738 B for codemode. With 30 custom tools and builtins off, standard is 13,243 B and codemode 4,999 B (-62.3%). Codemode lists each tool as one line in the prompt (name and parameter names), so the saving is real and so is what it drops: parameter types and descriptions are not in that line.
+- **Freehand does not shrink the prefix unless you hide builtins.** Default freehand is larger than standard in every row of S1 (it adds bash and history). Only HideOtherBuiltins removes tools, and only builtins: with 10 or 30 custom tools and builtins off it has nothing to hide, and its own prompt is the longer one (a few bytes more than default freehand in those rows).
+- **Fan-out (S2): codemode is flat, standard grows with N.** For 5 tickets, standard in one turn sends 3,804 B in total and codemode 3,706 B: no meaningful gap. For 50 tickets standard in one turn sends 28,541 B (last request 28,031 B) and codemode 3,711 B (last request 2,136 B), because only the script and its one-line aggregate enter the transcript. Both take 2 requests. The same task one call per turn is 51 requests and 788,362 B: that is what a model that does not batch costs. Whether real models batch is not measured here.
+- **Freehand adds a constant on top of standard for tool-only work** (2,108 B over 2 requests at N=50, the extra tool definitions and prompt sent twice). Its value is elsewhere.
+- **Dependent chain (S3): pruning is what freehand buys.** Freehand that never calls history sends 292,584 B in 9 requests, 1.6% more than standard read (288,021 B). Dropping the first four results on turn 5 cuts the total to 191,736 B (-34.5% vs no pruning) and the largest request from 58,984 B to 33,772 B. Dropping every older result each turn gives 163,632 B (-44.1%), largest request 22,206 B. The default PruneEveryTurns of 4 and 1 gave identical numbers in the once-at-turn-5 plan, because the drop was queued after the fourth call and applied on the next.
+- **Dependent chain: codemode removes the intermediate output from the transcript.** One script that follows the whole chain is 2 requests and 6,246 B (-97.8% vs standard). If the model instead writes one REPL call per file and prints one line each, it is 9 requests and 41,064 B (-85.7%): still far below standard, because the file bodies never leave the script.
+
+## What is not measured
+
+- Real models. Every trajectory is a script written in golang/examples/harnessbench/main.go. The number of turns, whether independent calls are batched, which ids a model passes to history, and whether a model writes a correct script are all outside this benchmark.
+- Provider tokens. Token columns use tiktoken o200k_base on the raw request JSON, a proxy for comparing styles with each other. A provider counts differently and bills cached input differently.
+- Latency and cost. The mock answers instantly. Startup of the node child, script run time and provider latency are not in these numbers.
+- Prompt caching. Pruning rewrites earlier messages, which changes the cached prefix on providers that cache. Not measured.
+- Quality of the answer on a real task. The only check here is that the scripted run reached the correct answer (the "correct" column).
+- Other ports. Go only. The seam, adapters and runtime exist in the other seven ports per the 0.32.0 changelog, but this benchmark was not run on them.
+- bun. Installed (1.4.5) but the runs used node.
+
+## Reproduce
+
+```bash
+cd golang
+go run ./examples/harnessbench -out ../docs/benchmarks/harness-styles   # needs node or bun on PATH
+cd ../docs/benchmarks/harness-styles
+uv run --with tiktoken python tokens.py                                 # adds token counts
+node render.mjs                                                         # rewrites results.md and this page
+```
