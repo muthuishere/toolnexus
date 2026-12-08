@@ -8,6 +8,7 @@ namespace Toolnexus.Harness;
 /// <c>history</c> tool that lets the model prune its own history. Built only on the public Toolnexus API;
 /// core is untouched. There is no compaction and no stop-recovery: the model manages its own context.
 /// </summary>
+[Obsolete("Use FreehandHarness with LlmClient.WithHarness: it runs over the host's own client, toolkit, hooks and prompt. Kept for one release.")]
 public sealed class FreehandClient
 {
     /// <summary>Describes only how the runtime works.</summary>

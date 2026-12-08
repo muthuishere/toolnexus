@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <!-- Test-only helper (CodeRuntimeLedgerTests): a host that opens one real code-runtime session, prints its
+         child's pid and idles until it is killed, so the tests can SIGKILL a host and watch its child. -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Toolnexus.Harness/Toolnexus.Harness.csproj" />
+  </ItemGroup>
+
+</Project>

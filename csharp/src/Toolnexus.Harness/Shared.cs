@@ -23,6 +23,8 @@ internal static class Shared
 
     internal static Dictionary<string, object?> Typ(string t) => new() { ["type"] = t };
 
+    internal static object? Get(IDictionary<string, object?> d, string key) => d.TryGetValue(key, out var v) ? v : null;
+
     internal static string Str(object? v) => v switch
     {
         null => "<nil>",
