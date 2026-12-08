@@ -1,7 +1,7 @@
 // harnessstyles: the two opt-in harness styles (SPEC.md section 8D) against an
 // in-process mock OpenAI-compatible server. No network, no real key.
 //
-//	go run ./examples/harnessstyles     (codemode needs node on PATH)
+//	go run ./examples/harnessstyles     (codemode needs node or bun on PATH)
 package main
 
 import (
@@ -110,20 +110,34 @@ func main() {
 		log.Fatal(err)
 	}
 	defer tk.Close()
-	cm := &mock{tool: "REPL", args: `{"code":"log(await tools.add({a:2,b:3}))"}`, answer: "2 + 3 = 5"}
+	cm := &mock{tool: "REPL", args: `{"code":"print(await ops.add({a:2,b:3}))"}`, answer: "2 + 3 = 5"}
 	cs := httptest.NewServer(cm)
 	defer cs.Close()
-	cc, err := codemode.NewClient(codemode.Options{Client: opts(cs), Tools: tk, AcknowledgeTrusted: true})
+	// The host's hooks see the REPL call; with InnerHooks they also see each inner
+	// ops call, with the REPL call as its parent.
+	var hookMu sync.Mutex
+	var gated []string
+	hostHooks := &toolnexus.Hooks{BeforeTool: func(_ context.Context, ev toolnexus.BeforeToolEvent) (*toolnexus.ToolOverride, error) {
+		hookMu.Lock()
+		gated = append(gated, fmt.Sprintf("%s(parent=%q)", ev.Name, ev.ParentID))
+		hookMu.Unlock()
+		return nil, nil
+	}}
+	co := opts(cs)
+	co.Hooks = hostHooks
+	h, err := codemode.New(codemode.Options{Runtime: "auto", InnerHooks: true, Hooks: hostHooks, Tools: tk, AcknowledgeTrusted: true})
+	if err != nil {
+		log.Fatal(err) // *coderuntime.RuntimeUnavailableError when neither node nor bun is installed
+	}
+	cc := toolnexus.CreateClient(co).WithHarness(h)
+	defer cc.Close() // kills the engine child
+	cr, err := cc.Run(ctx, "what is 2 + 3?", tk)
 	if err != nil {
 		log.Fatal(err)
 	}
-	cr, err := cc.Run(ctx, "what is 2 + 3?")
-	if err != nil {
-		log.Fatal(err)
-	}
-	fmt.Println("codemode answer:", cr.Text, "| tool result:", strings.TrimSpace(cm.seen))
-	if cr.Text != "2 + 3 = 5" || !strings.Contains(cm.seen, "5") {
-		log.Fatalf("codemode unexpected: %q / %q", cr.Text, cm.seen)
+	fmt.Println("codemode answer:", cr.Text, "| tool result:", strings.TrimSpace(cm.seen), "| gated:", gated)
+	if cr.Text != "2 + 3 = 5" || !strings.Contains(cm.seen, "5") || len(gated) != 2 || !strings.HasPrefix(gated[1], "add(parent=\"") || strings.Contains(gated[1], `parent=""`) {
+		log.Fatalf("codemode unexpected: %q / %q / %v", cr.Text, cm.seen, gated)
 	}
 	fmt.Println("ok: both harness styles ran against the mock")
 }

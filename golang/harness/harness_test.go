@@ -3,6 +3,7 @@ package harness_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -122,7 +123,7 @@ func TestCodeModeFanOutDetachAndHidden(t *testing.T) {
 		Execute: func(a map[string]any, _ *tn.ToolContext) (tn.ToolResult, error) {
 			return tn.ToolResult{Output: "" + string(rune('0'+int(a["a"].(float64))+int(a["b"].(float64))))}, nil
 		}})
-	js := "const r=await Promise.all([tools.add({a:1,b:2}),tools.add({a:3,b:4})]);log('sum',r.join(','))"
+	js := "const r=await Promise.all([ops.add({a:1,b:2}),ops.add({a:3,b:4})]);print('sum',r.join(','))"
 	s := &scripted{steps: []map[string]any{
 		call("a", "REPL", map[string]any{"code": js}),
 		call("b", "REPL", map[string]any{"code": js, "detach": true}),
@@ -132,10 +133,11 @@ func TestCodeModeFanOutDetachAndHidden(t *testing.T) {
 	}}
 	srv := s.server()
 	defer srv.Close()
-	c, err := codemode.NewClient(codemode.Options{Client: opts(srv.URL), Tools: tk, AcknowledgeTrusted: true})
+	c, err := codemode.NewClient(codemode.Options{StateDir: t.TempDir(), Client: opts(srv.URL), Tools: tk, AcknowledgeTrusted: true})
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer c.Close()
 	res, err := c.Run(context.Background(), "go")
 	if err != nil || res.Status != "done" {
 		t.Fatalf("status %q err %v", res.Status, err)
@@ -149,7 +151,7 @@ func TestCodeModeFanOutDetachAndHidden(t *testing.T) {
 			outs = append(outs, strings.TrimSpace(mm["content"].(string)))
 		}
 	}
-	want := []string{"sum 3,7", "script 1 detached; call Poll", "script 1: sum 3,7", "error: boom"}
+	want := []string{"sum 3,7", "script 2 detached; call Poll", "script 2: sum 3,7", "error: boom"}
 	for i, w := range want {
 		if i >= len(outs) || outs[i] != w {
 			t.Fatalf("tool output %d = %q, want %q (all: %q)", i, outs, w, outs)
@@ -161,15 +163,15 @@ func TestCodeModeHangingScriptTimesOutAndIsKilled(t *testing.T) {
 	if _, err := exec.LookPath("node"); err != nil {
 		t.Skip("node not installed")
 	}
-	marker := t.TempDir() + "/alive"
+	tag := fmt.Sprintf("toolnexus-proc=s%d-", os.Getpid())
 	tk, _ := tn.CreateToolkit(context.Background(), tn.Options{Builtins: false})
 	s := &scripted{steps: []map[string]any{
-		call("a", "REPL", map[string]any{"code": "require('fs').writeFileSync(" + "'" + marker + "','x');setInterval(()=>{},1000);await new Promise(()=>{})"}),
+		call("a", "REPL", map[string]any{"code": "setInterval(()=>{},1000);await new Promise(()=>{})"}),
 		say("done"),
 	}}
 	srv := s.server()
 	defer srv.Close()
-	c, _ := codemode.NewClient(codemode.Options{Client: opts(srv.URL), Tools: tk, AcknowledgeTrusted: true, ScriptTimeout: 500 * time.Millisecond})
+	c, _ := codemode.NewClient(codemode.Options{StateDir: t.TempDir(), Client: opts(srv.URL), Tools: tk, AcknowledgeTrusted: true, ScriptTimeout: 500 * time.Millisecond})
 	start := time.Now()
 	res, _ := c.Run(context.Background(), "go")
 	if time.Since(start) > 10*time.Second {
@@ -184,17 +186,19 @@ func TestCodeModeHangingScriptTimesOutAndIsKilled(t *testing.T) {
 	if !found {
 		t.Fatal("no timeout reported to the model")
 	}
-	time.Sleep(300 * time.Millisecond)
-	out, _ := exec.Command("pgrep", "-f", marker).Output()
-	if len(strings.TrimSpace(string(out))) > 0 {
-		t.Fatalf("orphan node process left: %s", out)
+	if out, _ := exec.Command("pgrep", "-f", tag).Output(); len(strings.TrimSpace(string(out))) == 0 {
+		t.Fatal("the session child should still be alive (a timeout ends the run, not the session)")
 	}
-	_ = os.Remove(marker)
+	_ = c.Close()
+	time.Sleep(300 * time.Millisecond)
+	if out, _ := exec.Command("pgrep", "-f", tag).Output(); len(strings.TrimSpace(string(out))) > 0 {
+		t.Fatalf("engine child left after Close: %s", out)
+	}
 }
 
 func TestCodeModeMissingRuntime(t *testing.T) {
 	tk, _ := tn.CreateToolkit(context.Background(), tn.Options{Builtins: false})
-	_, err := codemode.NewClient(codemode.Options{Client: opts("http://x"), Tools: tk, Node: "no-such-node-binary", AcknowledgeTrusted: true})
+	_, err := codemode.NewClient(codemode.Options{StateDir: t.TempDir(), Client: opts("http://x"), Tools: tk, Node: "no-such-node-binary", AcknowledgeTrusted: true})
 	if err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Fatalf("want runtime-not-found error, got %v", err)
 	}
