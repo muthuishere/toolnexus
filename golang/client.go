@@ -421,6 +421,10 @@ type BeforeToolEvent struct {
 	// Hints are the called tool's Tool.Hints (nil = unknown or no such tool),
 	// for permission gates.
 	Hints *ToolHints
+	// ParentID is the id of the tool call that made this one, set only for calls a
+	// harness runs on the model's behalf (codemode's inner ops calls, with the REPL
+	// call as parent). Empty for every call the loop itself makes.
+	ParentID string
 }
 
 // AfterToolEvent is passed to Hooks.AfterTool.
@@ -430,6 +434,8 @@ type AfterToolEvent struct {
 	Result ToolResult
 	ID     string
 	Turn   int
+	// ParentID mirrors BeforeToolEvent.ParentID.
+	ParentID string
 }
 
 // LLMOverride is returned by Hooks.BeforeLLM. A nil field leaves that value
