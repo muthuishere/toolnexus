@@ -22,7 +22,7 @@ are gone, a documented breaking change), the engine is node or bun, and freehand
 | Writes, payments or anything a person must approve call by call | **Standard** | Every call reaches `BeforeTool` with its arguments, and the model sees a typed schema per tool. |
 | Weaker or local models, or you cannot trust the box | **Standard** | SPEC section 8E: weaker or local models keep the default client. No shell, no script engine. |
 | A handful of tools and short outputs | **Standard** | Nothing to save. The fan-out benchmark shows no gap at 5 calls (3,804 B vs 3,706 B). |
-| The work is files and the shell: repos, logs, data munging, build and test loops | **Freehand** | One general tool the model already knows, plus a way to drop stale output from its own context. |
+| The work is files and the shell: repos, logs, data munging, build and test loops, with a Sonnet-class or stronger model | **Freehand** | One general tool the model already knows, plus a way to drop stale output from its own context. |
 | A long run where old tool output piles up | **Freehand** | In the chain benchmark, dropping stale results cut total request bytes by 34.5% to 44.1% against not dropping. |
 | Many tools, parallel lookups, joins across systems, large intermediate results | **CodeMode** | Results stay inside the script; only what it prints enters the transcript. At 50 tickets: 28,541 B vs 3,711 B. |
 | A big tool catalogue and a fixed prompt budget | **CodeMode** | Tools are one-line signatures in the prompt: 30 custom tools, 13,243 B vs 4,999 B for the first request. |
@@ -52,7 +52,7 @@ standard client for writes and a codemode client for read-only analysis (this gu
 
 ## Freehand
 
-**Choose it when** the task is mostly commands and files, you trust the environment, and a long run would otherwise drown in old output.
+**Choose it when** the task is mostly commands and files, you trust the environment, and a long run would otherwise drown in old output. Use it with strong models only: Sonnet-class and above (or an equivalent frontier model). With a single shell tool the model has to plan and recover on its own, and we have not measured weaker models, so keep those on standard tools. This is our recommendation, not a measured result.
 
 - Gains: one tool most models know how to use; a short prompt appended to yours; the model can replace stale tool results by stubs (`history` with `drop=[ids]`); your MCP tools and skills stay callable; your hooks still see every `bash` command.
 - Costs: bash and history add to the first request (+479 B over standard with the default builtins: 5,918 B vs 5,439 B). Only `HideOtherBuiltins` shrinks it (1,266 B), and it removes only builtins, not your MCP or custom tools.
