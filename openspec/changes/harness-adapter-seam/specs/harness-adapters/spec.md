@@ -45,3 +45,35 @@ Core SHALL ship harnesstest cases any adapter runs against itself: hooks chain, 
 #### Scenario: kit run
 - **WHEN** an adapter runs harnesstest
 - **THEN** it passes only if the three properties hold
+
+### Requirement: Freehand over the host's client and toolkit
+The freehand adapter SHALL accept the host's existing client (HTTP or in-process) and toolkit, and add bash and history to that toolkit; MCP tools and skills in the host toolkit MUST remain callable. The system prompt SHALL be appended to the host's, never replace it.
+
+#### Scenario: host tools reachable
+- **WHEN** freehand wraps a host toolkit that has an MCP tool and a skill
+- **THEN** the model can call bash, history, the MCP tool and the skill
+
+#### Scenario: in-process client
+- **WHEN** freehand wraps a client created for in-process use
+- **THEN** a fake request yields a tool call and a final answer through the same loop
+
+### Requirement: Policy-gated bash
+bash SHALL be a normal registered tool so permission rules, BeforeTool, AfterTool and turn cancellation apply to it. AcknowledgeTrusted only silences the warning; it MUST NOT bypass the gate unless the host opts out explicitly.
+
+#### Scenario: deny rule
+- **WHEN** a deny rule matches a bash command
+- **THEN** the command does not run and BeforeTool saw the call
+
+### Requirement: Id-based prune
+history SHALL accept call ids to stub chosen tool results and leave the rest intact. Prunes MUST be batched so the prompt prefix changes at most once per configured number of turns.
+
+#### Scenario: selective stub
+- **WHEN** history is called with ids [call_12]
+- **THEN** only that result becomes a stub
+
+### Requirement: Meter and shell
+Freehand SHALL optionally inject one line per turn with context used, cache-hit share and cost, built from the llm metric event. The shell command SHALL be configurable (default bash -lc; a Windows shell may be set, unverified on Windows).
+
+#### Scenario: meter line
+- **WHEN** Meter is on
+- **THEN** each turn's request carries one meter line derived from the previous turn's usage

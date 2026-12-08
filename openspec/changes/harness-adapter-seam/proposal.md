@@ -4,6 +4,8 @@ Issue #267: the shipped `freehand` and `codemode` clients overwrite the host's h
 
 ## What Changes
 
+**Delivery:** Go first on branch feat/harness-adapter-seam so Go hosts (askx, Karya; #267, #268) can consume it now via the branch; the other seven ports follow in a separate release (tracked, unchecked, in tasks.md). Parity rule is deliberately suspended for this interval.
+
 - New `Harness` interface (Tools, Prompt, Hooks, Close) plus `ChainHooks`, a harness registry, `harnessApi` version and a `harnesstest` kit. Opt-in: no harness set means byte-identical behaviour.
 - `freehand` and `codemode` become embedded adapters over that interface. The old per-style `NewClient` wrappers stay one release as deprecated aliases.
 - Freehand chains the host's hooks and system prompt, and bash honours turn cancellation. `history(prune)` and its pruner are exported building blocks.

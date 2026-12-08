@@ -10,7 +10,7 @@
 - [ ] 2.5 Process ledger, listProcs, reapStale, CLI `toolnexus procs`
 - [ ] 2.6 Tests incl. killed-host orphan, pid reuse, protocol conformance cases
 
-## 3. Ports (parity: js python java csharp elixir clojure rust)
+## 3. Ports (DEFERRED: separate release after Go is consumed by hosts; parity debt is intentional)
 - [ ] 3.1 js
 - [ ] 3.2 python
 - [ ] 3.3 java
@@ -23,4 +23,12 @@
 ## 4. Docs and release
 - [ ] 4.1 Docs harness pages, examples per port, CHANGELOG (BREAKING note, gaps named)
 - [ ] 4.2 Reply on #267; open clicodemode issue for protocol v1
-- [ ] 4.3 0.31.1 freehand patch, then 0.32.0 release
+- [ ] 4.3 Go consumable from the branch (go get ...@feat/harness-adapter-seam); no tag until the owner says
+- [ ] 4.4 Other ports, then 0.32.0 for all
+
+## 5. Issue #268 additions (Go)
+- [ ] 5.1 Freehand accepts host Client (HTTP or in-process) + Toolkit; prompt appended
+- [ ] 5.2 bash is a registered tool; permission gate, BeforeTool/AfterTool, cancellation
+- [ ] 5.3 history by call ids, batched prunes
+- [ ] 5.4 Meter line from llm metric event; configurable shell
+- [ ] 5.5 Tests per #268 acceptance; examples/harnessstyles updated
