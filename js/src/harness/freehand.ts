@@ -9,6 +9,9 @@ import { createClient, type Client, type ClientOptions, type RunResult } from ".
 import { createToolkit, type Toolkit } from "../toolkit.js"
 import { defineTool } from "../native.js"
 
+// SPEC §8D.1: the Harness adapter (layers on the host's client via `client.withHarness`). The FreehandClient below is the older stand-alone client.
+export * from "./freehand-adapter.js"
+
 /** Describes only how the runtime works. */
 export const FREEHAND_PROMPT =
   "You have one tool, bash, for a persistent shell-like environment: run commands, write scripts, inspect files. Set a timeout_seconds for slow commands. Your context is yours to manage: when old tool output is no longer needed, call history with prune=true to replace it with a stub. Work until the task is done, then answer briefly."
