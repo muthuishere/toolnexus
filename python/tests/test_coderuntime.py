@@ -146,7 +146,7 @@ async def test_ledger_lifecycle_and_run(eng, tmp_path):
         raw = json.loads(Path(ledger.entry_path(cfg.state_dir, "sess-1")).read_text())
         assert list(raw) == ["pid", "startedAt", "procStart", "hostPid", "hostStartedAt", "runtime",
                              "runtimeVersion", "sessionId", "lastSeenAt"]
-        out = subprocess.run(["ps", "-o", "command=", "-p", str(e.pid)], capture_output=True, text=True).stdout
+        out = subprocess.run(["ps", "-ww", "-o", "command=", "-p", str(e.pid)], capture_output=True, text=True).stdout
         assert "--toolnexus-proc=sess-1" in out
         assert (Path(cfg.state_dir) / ("driver-%s.mjs" % cr.driver_sha256())).exists()
         r = await s.run("const a = 1\nlet b = {x: 2}\nfunction f(n){ return n*2 }\n[a, b.x, f(3)]")
