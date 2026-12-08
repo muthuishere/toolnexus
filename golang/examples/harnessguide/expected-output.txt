@@ -1,0 +1,29 @@
+== 1. standard tools: refund desk ==
+  gate: allow lookup_order map[order_id:A-1001]
+  gate: DENY issue_refund amount=250
+  gate: allow issue_refund map[amount:100 order_id:A-1001]
+  answer: Refunded 100 of 250; the rest needs a manager.
+  turns=4 toolCalls=3 actually refunded=[A-1001:100.00]
+
+== 2. freehand: log triage ==
+  gate: allow bash "wc -l app.log; grep -c ERROR app.log"
+  gate: allow bash "grep ERROR app.log | awk '{print $3}' | sort | uniq -c | sort -rn"
+  gate: allow bash "cat app.log"
+  gate: DENY bash "rm app.log"
+  gate: allow bash "printf 'checkout and login are failing; see app.log\\n' > report.md && ..."
+  answer: Top failing endpoint: /api/checkout. Report written to report.md.
+  request bytes per turn: [1279 1537 1839 25705 25956 2912]
+
+== 3. codemode: support digest ==
+  gate: outer call REPL
+  gate: outer call REPL
+  gate: outer call REPL
+  REPL #1 result: error: check failed 2:17 unknown operation get_custmer (did you mean get_customer?)
+  REPL #2 result: [{"id":"T-4","plan":"free","events":5},{"id":"T-3","plan":"enterprise","events":4},{"id":"T-8","plan":"free","events":4}]
+  REPL #3 result: T-3,T-2,T-7,T-6
+  inner ops.get_customer calls: 8
+  inner ops.list_tickets calls: 1
+  inner ops.ticket_events calls: 8
+  turns=4 (3 REPL calls + the answer)
+
+ok: three scenarios ran
