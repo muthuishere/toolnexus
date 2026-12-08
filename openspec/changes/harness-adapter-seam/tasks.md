@@ -5,10 +5,10 @@
 ## 2. Go reference
 - [x] 2.1 Harness interface, ChainHooks, registry, harnessApi, harnesstest
 - [x] 2.2 Freehand adapter (chain hooks/prompt, cancellable bash, exported history pruner)
-- [ ] 2.3 CodeRuntime host, node and bun adapters, shared driver, creation-time check
-- [ ] 2.4 Codemode adapter (REPL+Poll, InnerHooks, cancel, Close)
-- [ ] 2.5 Process ledger, listProcs, reapStale, CLI `toolnexus procs`
-- [ ] 2.6 Tests incl. killed-host orphan, pid reuse, protocol conformance cases
+- [x] 2.3 CodeRuntime host, node and bun adapters, shared driver, creation-time check (golang/coderuntime)
+- [x] 2.4 Codemode adapter (REPL+Poll, InnerHooks, cancel, Close)
+- [x] 2.5 Process ledger, listProcs, reapStale, CLI `toolnexus procs`
+- [x] 2.6 Tests incl. killed-host orphan, pid reuse, protocol conformance cases (Go; run.mjs cases on node and bun)
 
 ## 3. Ports (DEFERRED: separate release after Go is consumed by hosts; parity debt is intentional)
 - [ ] 3.1 js
