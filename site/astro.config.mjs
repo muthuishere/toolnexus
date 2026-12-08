@@ -99,8 +99,10 @@ export default defineConfig({
 									label: 'Harness styles',
 									items: [
 										{ label: 'Default, freehand or codemode', slug: 'harness-styles' },
+										{ label: 'The harness seam', slug: 'harness-styles/seam' },
 										{ label: 'Freehand', slug: 'harness-styles/freehand' },
-										{ label: 'Codemode', slug: 'harness-styles/codemode' },
+										{ label: 'CodeMode', slug: 'harness-styles/codemode' },
+										{ label: 'Migrate CodeMode scripts', slug: 'harness-styles/migrate-codemode' },
 										{ label: 'Long runs', slug: 'harness-styles/long-runs' },
 									],
 								},
