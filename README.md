@@ -40,8 +40,8 @@ pip install toolnexus                             # Python (PyPI)
 go get github.com/muthuishere/toolnexus/golang    # Go
 dotnet add package Toolnexus                       # C# / .NET (NuGet)
 {:toolnexus, "~> 0.31"}                             # Elixir (mix.exs deps, Hex)
-# Java (Maven Central): io.github.muthuishere:toolnexus:0.31.0
-# Clojure (deps.edn, Clojars): net.clojars.muthuishere/toolnexus {:mvn/version "0.31.0"} (JVM and cljgo)
+# Java (Maven Central): io.github.muthuishere:toolnexus:0.32.0
+# Clojure (deps.edn, Clojars): net.clojars.muthuishere/toolnexus {:mvn/version "0.32.0"} (JVM and cljgo)
 cargo add toolnexus                                # Rust (crates.io)
 ```
 
