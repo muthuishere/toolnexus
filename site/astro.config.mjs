@@ -102,6 +102,9 @@ export default defineConfig({
 										{ label: 'Freehand', slug: 'harness-styles/freehand' },
 										{ label: 'Codemode', slug: 'harness-styles/codemode' },
 										{ label: 'Long runs', slug: 'harness-styles/long-runs' },
+									{ label: 'Decision guide', slug: 'harness-styles/guide' },
+									{ label: 'Real-world examples', slug: 'harness-styles/examples' },
+									{ label: 'Measured benchmark', slug: 'harness-styles/benchmark' },
 									],
 								},
 								{

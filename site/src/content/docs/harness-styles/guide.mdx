@@ -1,0 +1,116 @@
+---
+title: "Standard tools, freehand or codemode: a decision guide"
+description: "When to use the guarded default client, the bash-and-history harness, or the REPL-and-ops harness: the tradeoffs, the measured costs, and the limits of each."
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+You have the same toolkit (builtins, MCP servers, skills, your own functions) and three ways to put it in front of a model.
+A harness is the seam that changes that presentation without replacing your client, hooks or system prompt. This page helps you
+choose. It is written from the 0.32.0 Go code and changelog and the numbers on the [benchmark page](/toolnexus/harness-styles/benchmark/).
+
+<Aside type="note" title="Where this page and the older style pages differ">
+The [Freehand](/toolnexus/harness-styles/freehand/) and [Codemode](/toolnexus/harness-styles/codemode/) pages predate parts of 0.32.0.
+For the current behaviour this page follows the code: codemode scripts call `ops.<name>(args)` and `print(...)` (the old `tools.<name>` and `log`
+are gone, a documented breaking change), the engine is node or bun, and freehand's `history` tool takes `drop=[call ids]`.
+</Aside>
+
+## The short answer
+
+| Your situation | Pick | Why |
+|---|---|---|
+| Writes, payments or anything a person must approve call by call | **Standard** | Every call reaches `BeforeTool` with its arguments, and the model sees a typed schema per tool. |
+| Weaker or local models, or you cannot trust the box | **Standard** | SPEC section 8E: weaker or local models keep the default client. No shell, no script engine. |
+| A handful of tools and short outputs | **Standard** | Nothing to save. The fan-out benchmark shows no gap at 5 calls (3,804 B vs 3,706 B). |
+| The work is files and the shell: repos, logs, data munging, build and test loops | **Freehand** | One general tool the model already knows, plus a way to drop stale output from its own context. |
+| A long run where old tool output piles up | **Freehand** | In the chain benchmark, dropping stale results cut total request bytes by 34.5% to 44.1% against not dropping. |
+| Many tools, parallel lookups, joins across systems, large intermediate results | **CodeMode** | Results stay inside the script; only what it prints enters the transcript. At 50 tickets: 28,541 B vs 3,711 B. |
+| A big tool catalogue and a fixed prompt budget | **CodeMode** | Tools are one-line signatures in the prompt: 30 custom tools, 13,243 B vs 4,999 B for the first request. |
+
+If two rows fit, start with standard and move one task at a time. Styles are chosen per client, so one process can run a gated
+standard client for writes and a codemode client for read-only analysis (this guide did not test stacking two harnesses on one client).
+
+## At a glance
+
+| | Standard | Freehand | CodeMode |
+|---|---|---|---|
+| What the model sees | every tool, as a typed schema | your tools plus `bash` and `history` (`HideOtherBuiltins` drops the other builtins) | only `REPL` and `Poll` |
+| How it calls a tool | one tool call per tool | tool calls, or shell commands | `await ops.<name>(args)` in JavaScript |
+| Your `BeforeTool` and `AfterTool` hooks | every call | every call, `bash` included | the outer `REPL` call; inner `ops` calls only with `InnerHooks: true` and the same hooks passed as `Options.Hooks` |
+| Where code runs | your process, per tool | a shell child per `bash` call (default `bash -lc`) | one long-lived node or bun child per session |
+| Context management | host compaction and stop-recovery, as you configured | off by default (`KeepHostCompaction` turns them back on); the model prunes with `history` | results stay in the script; variables persist between scripts |
+| Needs on the machine | nothing extra | a shell | node 18 or newer (verified on 22 and 24) or bun 1.3.14 or newer, resolved when you build it |
+| Turn on | default | `freehand.Attach(client, opts)` or `client.WithHarness(h)` | `codemode.New(opts)` then `client.WithHarness(h)`, and `Close()` |
+
+## Standard tools
+
+**Choose it when** you need control per call, your model is not a strong script or shell writer, or the job is a few tools with short outputs.
+
+- Gains: the model gets a typed schema per tool; your hooks and permission rules gate each call individually; nothing executes arbitrary code.
+- Costs: every tool definition is sent on every request, and every tool result stays in the transcript until compaction. 30 custom tools cost 13,243 B in the first request; in the chain benchmark nothing is ever dropped, so the last request was 58,449 B.
+- Limits: independent calls cost a round trip each if the model does not batch them (50 tickets, one call per turn: 51 requests, 788,362 B in the benchmark; whether real models batch was not measured).
+
+## Freehand
+
+**Choose it when** the task is mostly commands and files, you trust the environment, and a long run would otherwise drown in old output.
+
+- Gains: one tool most models know how to use; a short prompt appended to yours; the model can replace stale tool results by stubs (`history` with `drop=[ids]`); your MCP tools and skills stay callable; your hooks still see every `bash` command.
+- Costs: bash and history add to the first request (+479 B over standard with the default builtins: 5,918 B vs 5,439 B). Only `HideOtherBuiltins` shrinks it (1,266 B), and it removes only builtins, not your MCP or custom tools.
+- Pruning is the point: in the chain benchmark total request bytes were 292,584 B with no pruning, 191,736 B after dropping four results once, and 163,632 B dropping every older result each turn.
+
+Limits:
+
+- A shell has full authority. Hooks and permission rules still apply to `bash`, but a string match on a command is a speed bump, not a sandbox.
+- Each `bash` call is its own process (default shell `bash -lc`, default timeout 120 s). The working directory and shell variables do not carry over; files do.
+- Compaction and stop-recovery are off by default, and pruning is the model's job. A model that never calls `history` pays for every old byte (292,584 B vs 288,021 B for standard in the chain benchmark).
+- Drops are batched: they apply at most once per `PruneEveryTurns` model calls (default 4). Pruning rewrites earlier messages, so on a provider that caches prompts the cached prefix changes when a batch applies. Not measured.
+- Windows is unverified: set `Shell` yourself.
+
+## CodeMode
+
+**Choose it when** the job fans out, joins several systems, loops, or produces results you do not want in the model's context.
+
+- Gains: one script replaces many round trips (50 tickets: 2 requests, 3,711 B); results stay in the script; `const`, `let` and function declarations persist between scripts; `detach: true` plus `Poll` for long work; a pre-flight check rejects syntax errors and unknown operations with a did-you-mean before anything runs; the tool list is a few lines in the prompt.
+- Costs: the model must write correct JavaScript (not measured here), and a failed script costs a turn (in the example, one typo cost one request). Operation lines carry parameter names and the first line of the description, not parameter types.
+- Where it does not help: at 5 independent calls it was a wash (3,706 B vs 3,804 B).
+
+Limits:
+
+- node and bun are not sandboxes: scripts run with the engine's full authority. Inner `ops` calls skip your hooks and permission gating unless you set `InnerHooks: true` and pass the same `Hooks` you gave the client.
+- `ops` calls return strings, so a structured result is whatever text the tool returned.
+- A script is stopped at `ScriptTimeout` (default 120 s). A cancel, timeout or limit stop cannot be caught by the script. A synchronous infinite loop cannot be interrupted inside the engine, so the host kills the child, the model is told the session state was lost, and the next call starts a fresh one.
+- Call `Close()` on the client: it kills the engine child. Children are recorded in a process ledger under the state directory, and a sweep at creation reaps children left by dead hosts (`toolnexus procs` lists them in the Go CLI).
+- Windows was compiled but never run.
+
+## Trust and cost, in one place
+
+| | Standard | Freehand | CodeMode |
+|---|---|---|---|
+| Arbitrary code on your machine | no (unless you enable the `bash` builtin) | yes, through the shell | yes, through node or bun |
+| Per-call approval | native | native, on the command string | outer call native; inner calls opt-in |
+| Cost grows with | tool count and result size | result size until the model prunes | script size and printed output |
+
+Both opt-in styles print one trusted-mode warning to stderr the first time they are built in a process; `AcknowledgeTrusted: true` silences it and bypasses no gate.
+
+## Setting each up in Go
+
+```go
+// standard: nothing to add
+client := toolnexus.CreateClient(opts)
+
+// freehand: layered on your client, your toolkit stays callable
+client, err := freehand.Attach(toolnexus.CreateClient(opts), freehand.Options{Dir: "./work", AcknowledgeTrusted: true})
+
+// codemode: the model sees REPL and Poll only; your toolkit becomes ops.<name>
+h, err := codemode.New(codemode.Options{Runtime: "auto", InnerHooks: true, Hooks: opts.Hooks, Tools: tk, AcknowledgeTrusted: true})
+client := toolnexus.CreateClient(opts).WithHarness(h)
+defer client.Close()
+```
+
+Runnable versions of all three, with recorded output, are on [the examples page](/toolnexus/harness-styles/examples/).
+
+## What this guide does not settle
+
+- Which style a given real model does best with. The benchmark uses a scripted mock, so it measures request mechanics, not model behaviour.
+- Latency, provider-side token counts and cost, and prompt-cache effects.
+- Ports other than Go. The changelog says all eight ports ship the seam and both adapters; the examples and benchmark here were run on Go only.
