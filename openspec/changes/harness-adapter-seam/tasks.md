@@ -1,5 +1,5 @@
 ## 1. Spec
-- [ ] 1.1 SPEC.md §8D: Harness, ChainHooks, registry, runtime protocol v1, ledger format
+- [x] 1.1 SPEC.md §8D: Harness, ChainHooks, registry, runtime protocol v1, ledger format
 - [x] 1.2 Spike (spikes/harness-adapter): shared driver on node and bun; record versions and findings (17/17 on node 26.7.0 and bun 1.4.3; FINDINGS.md)
 
 ## 2. Go reference
