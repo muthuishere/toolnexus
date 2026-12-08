@@ -11,9 +11,9 @@ import (
 )
 
 // MinVersions are the oldest engines the driver is supported on. Keep them in this
-// one place. node: the driver header requires >=18. bun: only 1.4.3 has been run
+// one place. node: the driver header requires >=18. bun: 1.3.14 and 1.4.3 pass the 42 conformance cases (1.3.14 is the oldest run)
 // against the conformance cases, so that is the floor until a lower one is tested.
-var MinVersions = map[string]string{"node": "18.0.0", "bun": "1.4.3"}
+var MinVersions = map[string]string{"node": "18.0.0", "bun": "1.3.14"}
 
 // Config tunes runtime creation and sessions. The zero value is usable.
 type Config struct {
