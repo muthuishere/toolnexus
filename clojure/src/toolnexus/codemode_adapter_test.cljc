@@ -36,12 +36,13 @@
 
 (defmacro ^:private with-adapter
   "Bind adapter-sym and tk-sym (the model-facing toolkit); close the adapter after."
-  [[a tk o] & body]
+  [bindings & body]
+  (let [[a tk o] bindings]
   `(if-not (sys/which "node")
      (println "SKIP node not installed")
      (let [~a (codemode/new-adapter (merge opts {:state-dir (fs/temp-dir! "cm-state")} ~o))
            ~tk ((:tools ~a) (host-toolkit))]
-       (try ~@body (finally ((:close ~a)))))))
+       (try ~@body (finally ((:close ~a))))))))
 
 (deftest harness-kit
   (when (sys/which "node")
