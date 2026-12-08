@@ -11,7 +11,7 @@ import asyncio
 import inspect
 import sys
 import threading
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Callable, Optional
 
 from .a2a import Agent, agent_tools, parse_agents_config
 from .adapters import to_anthropic, to_gemini, to_openai
@@ -327,6 +327,20 @@ class Toolkit:
     def tools(self) -> list[Tool]:
         with self._lock:
             return list(self._by_name.values())
+
+    def map_tools(self, fn: "Callable[[Tool], Optional[Tool]]") -> "Toolkit":
+        """A new Toolkit sharing this one's MCP and skill sources whose tools are this
+        one's passed through ``fn`` in order: ``fn`` returns the tool to keep (possibly
+        replaced) or ``None`` to drop it. This toolkit is not modified. Closing the result
+        closes the shared MCP connections, so close only one of the two."""
+        out = Toolkit(None, None, [], [], [], self._a2a_config, self._mcp_server_config)
+        out._mcp, out._skill = self._mcp, self._skill
+        with self._lock:
+            for t in list(self._by_name.values()):
+                kept = fn(t)
+                if kept is not None:
+                    out._by_name[kept.name] = kept
+        return out
 
     def get(self, name: str) -> Optional[Tool]:
         with self._lock:
