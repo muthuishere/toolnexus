@@ -1,15 +1,179 @@
 ---
-title: "Codemode"
-description: "The model sees one REPL tool. Your whole toolkit becomes tools.name(args) inside a Node script. Opt-in, trusted mode, all eight languages."
+title: "CodeMode"
+description: "The model sees REPL and Poll. Your whole toolkit becomes async ops.name(args) functions inside a script that runs in a long-lived node or bun session. A harness, opt-in, trusted mode, all eight languages."
 ---
 
 import { Tabs, TabItem, Aside } from '@astrojs/starlight/components';
 
-Codemode collapses the tool list into a programming surface. The model writes a script, calls
-several tools with `Promise.all`, filters the results in code, and logs only what it needs. It is
-**trusted mode**: read the [chooser](/toolnexus/harness-styles/) first.
+CodeMode collapses the tool list into a programming surface. The model writes a script, calls several
+tools with `Promise.all`, filters the results in code, and prints only what it needs. It is a
+[harness](/toolnexus/harness-styles/seam/) over a shared **code runtime**, and **trusted mode**: read the
+[chooser](/toolnexus/harness-styles/) first.
+
+<Aside type="caution" title="Breaking in 0.32.0 for codemode scripts">
+Scripts now call `ops.name(args)` and `print(...)`. They used to call `tools.name(args)` and `log(...)`.
+A script that still uses the old names fails with `ReferenceError`. The
+[migration guide](/toolnexus/harness-styles/migrate-codemode/) has the full list and a run you can reproduce.
+</Aside>
 
 ## Enable
+
+```go
+import (
+	toolnexus "github.com/muthuishere/toolnexus/golang"
+	"github.com/muthuishere/toolnexus/golang/harness/codemode"
+)
+
+h, err := codemode.New(codemode.Options{
+	Runtime:            "auto", // "node", "bun", or "auto" (node first, then bun)
+	Tools:              tk,     // lets the prompt list the operations; the toolkit you pass to Run
+	ScriptTimeout:      120 * time.Second, // default
+	AcknowledgeTrusted: true,
+})
+if err != nil {
+	log.Fatal(err) // *coderuntime.RuntimeUnavailableError: no node or bun, or too old
+}
+c := toolnexus.CreateClient(opts).WithHarness(h) // your client, prompt and hooks stay yours
+defer c.Close()                                  // kills the engine child
+res, err := c.Run(ctx, "summarise every open ticket, in parallel", tk)
+```
+
+You can also build the client by name: set `ClientOptions.HarnessName: "codemode"` and call
+`CreateClientE`. The engine is resolved and version-checked in `codemode.New`, so a missing runtime
+is a construction error, not a surprise on the model's first call. The child process itself starts on
+the first `REPL` call.
+
+Runnable and hermetic (a mock model, node or bun on PATH, no network, no key):
+`golang/examples/codemodemigrate`, run with `go run ./examples/codemodemigrate [node|bun]` from
+`golang/`. It sends ten scripted calls through `REPL` and `Poll` and prints what the model would have
+read back. Recorded on 2026-12-08, identical on node 24.18.0 and bun 1.4.5:
+
+```text
+1. legacy script: tools.add and log
+   error: ReferenceError: log is not defined
+2. migrated script: ops.add and print
+   5
+3. declare once ...
+   (no output)
+4. ... use it in a later call
+   84
+5. typo in an operation name
+   error: check failed
+   1:13 unknown operation ad (did you mean add?)
+6. detach a slow script
+   script 6 detached; call Poll
+7. collect it with Poll
+   script 6: slow script finished
+8. a script that never yields
+   error: script timed out (no reply to "poll" within 2s (engine wedged)); the session state was lost
+9. the next call opens a fresh session
+   2
+10. variables from the lost session are gone
+   error: ReferenceError: total is not defined
+```
+
+## What the model gets
+
+- Exactly two tools: `REPL` (`code`, optional `detach`) and `Poll` (optional `handle`, optional `wait`).
+  Your toolkit's other tools are hidden from the model and exist only as operations.
+- Inside a script every tool of the toolkit is an async function `ops.name(args)` that returns a string.
+  `print(...)` prints a line. Only what the script prints, plus the value of its last expression, comes
+  back to the model. Use `await`, and `Promise.all` to fan out.
+- Top-level `const`, `let`, `function` and `class` declarations **persist between `REPL` calls** in the
+  same session (steps 3 and 4 above). One long-lived child per session replaces the old fresh process per
+  call.
+- `detach: true` returns `script N detached; call Poll`, where N is the run's handle. `Poll` waits for
+  all detached scripts and returns `script N: output` lines, or `(no pending events)` when nothing is
+  pending. `Poll` with a `handle` waits for that one; `wait: false` returns without waiting.
+- A pre-flight `check` runs before anything executes. A syntax error or an unknown operation fails the
+  run with line and column and, for a near miss, a did-you-mean (step 5). Nothing ran, so nothing
+  needs undoing.
+- A throwing script returns `error: message`. The system prompt is appended to yours, never replacing
+  it, and lists the operations (a signature and the first line of the description) when you pass
+  `Options.Tools`; otherwise the list is carried in the `REPL` tool description.
+
+## Time limits and lost sessions
+
+A script is stopped at `ScriptTimeout` (default 120 s) and the model gets `error: script timed out`.
+The clock pauses while an operation that waits on a human is outstanding, so a slow approval does not
+burn the budget. Cancelling the turn cancels its runs and keeps the session.
+
+Neither engine can interrupt a synchronous infinite loop from inside, so the host enforces the limit
+too: on expiry with no reply it kills the child and returns a typed `*coderuntime.SessionLostError`.
+The model is told the session state was lost (step 8), and the next call opens a fresh session with
+empty variables (steps 9 and 10).
+
+## Gating inner calls
+
+Calls made **inside** a script do not pass `BeforeTool`, `AfterTool` or permission gating by default,
+which keeps the old no-hook-overhead behaviour. The outer `REPL` call is an ordinary tool call, so a
+host can gate that one. A harness is not handed the host's hooks, so to gate the inner calls pass the
+same set twice:
+
+```go
+hooks := &toolnexus.Hooks{BeforeTool: gate}
+h, _ := codemode.New(codemode.Options{Runtime: "auto", InnerHooks: true, Hooks: hooks, Tools: tk})
+c := toolnexus.CreateClient(toolnexus.ClientOptions{ /* ... */ Hooks: hooks }).WithHarness(h)
+```
+
+Each inner call then reaches your hook with `ParentID` set to the `REPL` call's id. The existing
+`golang/examples/harnessstyles` program prints it:
+`gated: [REPL(parent="") add(parent="call_1")]`.
+
+## The runtime, versions and orphans
+
+- **Engine.** `node` (at least 18) or `bun` (at least 1.3.14; the floor is the oldest version run, not a
+  measured minimum). Both run one dependency-free driver that every port embeds byte-identically and
+  hashes. The 42 language-neutral cases in `conformance/code-runtime/cases` are replayed against both with
+  `node conformance/code-runtime/run.mjs node` or `... bun`. CHANGELOG 0.32.0 records them verified on
+  node 22.23.2 and 24.18.0 and bun 1.3.14 and 1.4.5; node 18 and 20 are unrun.
+- **Protocol.** Newline-delimited JSON on the child's stdin and stdout. The engine exits when stdin
+  closes, which is the primary defence when a host is killed. Protocol v1 is specified in SPEC section 8D
+  ("Runtime protocol v1").
+- **Stops are uncatchable.** Cancel, timeout and limit stops cannot be caught by the script's own
+  `try`/`catch`. `max_calls` and `max_events` limits exist at the runtime level.
+- **Process ledger.** Each child gets a JSON entry under the state directory (`TOOLNEXUS_STATE_DIR`, else
+  `XDG_STATE_HOME/toolnexus`, else `~/Library/Application Support/toolnexus` on macOS or
+  `%LOCALAPPDATA%\toolnexus` on Windows, else `~/.local/state/toolnexus`), written before the first script
+  and removed on a clean close. The child carries `--toolnexus-proc=SESSION` in its argv and
+  `TOOLNEXUS_PROC` in its environment. `codemode.New` runs a quiet sweep that reaps children of dead hosts.
+- **Reaping by hand.** In the Go CLI:
+
+```text
+$ toolnexus procs list
+no tracked processes
+$ toolnexus procs reap --older-than 1h --dry-run
+nothing to reap
+```
+
+  `reap` sends SIGTERM and then SIGKILL after 2 s, and only when the live process start time equals the
+  one recorded, so a reused pid is never killed. It never touches the current host's children. Flags:
+  `--json`, `--state-dir DIR`, `--older-than`, `--dry-run`. The other ports expose `list_procs` and
+  `reap_stale` (or a module entry point) instead of a CLI.
+- A run of the example above leaves no `--toolnexus-proc` process behind (checked with `ps` after both
+  the node and the bun run).
+
+## Limits
+
+- Not a sandbox. node and bun run with the host's authority, which is why the trusted-mode warning stays.
+- A tool result is a string, so structured outputs are the tool's own text.
+- The pre-flight check validates names and syntax only, not argument schemas. A non-lexer syntax error is
+  located at the start of the offending statement, not the token. `typeof undeclaredName` throws.
+- Inner `ops` calls do not emit the `tool` metric event. The `InnerHooks` handover is explicit (you pass
+  the hooks twice), not automatic.
+- Windows is compiled but never run; there the reaper cannot read a process start time, so it removes
+  entries but never kills. `procStart` comes from `ps -o lstart=` (second resolution).
+- Quality tracks the model's JavaScript. Measure before you trust it on a weaker model.
+
+Items in this list marked as gaps (the `typeof` and statement-location limits, the metric event, Windows)
+come from the CHANGELOG 0.32.0 "Not done" notes and are not re-measured here.
+
+## The stand-alone client (older form)
+
+`codemode.NewClient` is a deprecated wrapper over the adapter in Go and uses `ops` and `print` like the
+rest of this page. In the other seven ports the stand-alone `CodeModeClient` is the pre-0.32
+implementation: a fresh Node process per call, `tools.name(args)` and `log(...)`. The tabs below show that form; for new code use the adapter through `withHarness`, whose
+names are in the table on [The harness seam](/toolnexus/harness-styles/seam/#the-same-seam-in-every-port).
 
 <Tabs syncKey="lang">
 <TabItem label="JavaScript">
@@ -57,7 +221,7 @@ agent, err := codemode.NewClient(codemode.Options{
 		BaseURL: "https://openrouter.ai/api/v1", Style: toolnexus.StyleOpenAI,
 		Model: "anthropic/claude-sonnet-4.5", APIKeyEnv: "OPENROUTER_API_KEY",
 	},
-	Tools:              tk,               // exposed to the model only as tools.<name>(args) inside REPL
+	Tools:              tk,               // exposed to the model only as ops.<name>(args) inside REPL
 	ScriptTimeout:      120 * time.Second, // default
 	AcknowledgeTrusted: true,
 })
@@ -132,32 +296,6 @@ let res = agent.run("summarise every open ticket, in parallel").await?;
 </TabItem>
 </Tabs>
 
-## What the model gets
 
-- Exactly two tools: `REPL` (`code`, optional `detach`) and `Poll`.
-- Inside a script, every tool of the wrapped toolkit is `tools.<name>(args)` and returns a string.
-  `log(...)` prints. Only what the script logs comes back to the model.
-- `detach: true` returns `script <n> detached; call Poll`. `Poll` waits for all detached scripts and
-  returns `script <n>: <output>` lines, or `(no pending events)`.
-- A throwing script returns `error: <message>`. A script that outlives `scriptTimeout`
-  (default 120 s) is killed and the model gets `error: script timed out`.
-
-## What is switched off
-
-Calls made **inside** a script do not pass `beforeTool`, `afterTool` or permission gating. The outer
-`REPL` call is an ordinary tool call, so a host can still gate that one. Your `systemPrompt` on the
-wrapped client options is replaced by this style. Tool tiers are unnecessary: the model never sees
-the individual schemas.
-
-## Limits
-
-- Needs a JavaScript runtime (`node` by default, configurable). A missing runtime is a
-  construction error, not a runtime surprise. The runtime is Node in every language, not the host
-  language.
-- The tool bridge is line-based over the child's stdin and stdout, so a tool result is a string:
-  structured outputs are the tool's own text.
-- No child process outlives its run.
-- Quality tracks the model's JavaScript. Measure before you trust it on a weaker model.
-
-Runnable examples are the same files as on the [Freehand](/toolnexus/harness-styles/freehand/) page
-(each covers both styles) and use a mock model with one native `add` tool.
+Runnable examples of the stand-alone form are the same files as on the [Freehand](/toolnexus/harness-styles/freehand/)
+page (each covers both styles) and use a mock model with one native `add` tool.

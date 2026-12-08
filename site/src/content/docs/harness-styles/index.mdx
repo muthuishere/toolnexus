@@ -1,26 +1,37 @@
 ---
 title: "Harness styles: default, freehand, codemode"
-description: "Three ways to drive a model with the same toolkit. Default is the guarded client; freehand and codemode are opt-in trusted styles. Pick by model strength and by how much you trust the box."
+description: "A harness is the seam that lets a style such as freehand or codemode run on top of your own client, toolkit, hooks and prompt. Default is the guarded client; freehand and codemode are opt-in trusted styles."
 ---
 
-import { Tabs, TabItem, Aside } from '@astrojs/starlight/components';
+import { Aside } from '@astrojs/starlight/components';
 
-Toolnexus ships one client loop (the **default**) and two opt-in styles built only on its public API:
-**freehand** (one `bash` tool, the model manages its own context) and **codemode** (one `REPL`
-tool, the toolkit becomes a JavaScript API). Core is untouched: a program that never imports them
-behaves byte-identically. All three exist in all eight languages. Contract: SPEC section 8D.
+Toolnexus ships one client loop (the **default**) and two opt-in styles that sit on top of it.
+Three words are used the same way on every page here:
+
+- **Harness** is the seam: a small interface (`Tools`, `Prompt`, `Hooks`, `ClientOverrides`, `Close`)
+  that lets a style layer onto YOUR client, toolkit, hooks and system prompt instead of replacing
+  them. See [The harness seam](/toolnexus/harness-styles/seam/).
+- **Freehand** is the style built on bash plus history: the model gets a shell and a `history`
+  tool to prune its own old tool output.
+- **CodeMode** is the style built on REPL plus Poll: the model writes JavaScript, and every tool of
+  your toolkit is an async `ops.name(args)` function inside it, with `print(...)` for output. The
+  scripts run in a **code runtime**, a long-lived `node` or `bun` child process per session.
+
+A client with no harness is byte-identical to one built before the seam existed. All three exist in
+all eight languages (js, python, golang, java, csharp, elixir, clojure, rust). Contract: SPEC section 8D.
 
 ## Choose
 
-| | Default client | Freehand | Codemode |
+| | Default client | Freehand | CodeMode |
 |---|---|---|---|
-| What the model sees | every tool, full schema (or tiers) | `bash`, `history` | `REPL`, `Poll` |
-| Your MCP / skills / native tools | direct tool calls | not exposed; the model uses the shell | `tools.<name>(args)` inside scripts |
-| Context management | automatic compaction, stop-recovery | **none**; the model prunes via `history` | the default loop's |
-| Guards (`beforeTool`, permissions, completion gate) | on | **off** | off for inner calls; the outer `REPL` call is gateable |
+| What the model sees | every tool, full schema (or tiers) | `bash` and `history`, plus your other tools unless you hide the builtins | `REPL` and `Poll` only |
+| Your MCP / skills / native tools | direct tool calls | still callable as normal tools (the shell replaces the builtin `bash`) | `ops.name(args)` inside scripts |
+| Context management | automatic compaction, stop-recovery | host compaction and stop-recovery are **off** by default; the model prunes via `history` | the default loop's |
+| Guards (`beforeTool`, permissions, completion gate) | on | **on**: `bash` is a normal tool, so your rules and hooks see it | the outer `REPL` call is gated; inner `ops` calls are not, unless you turn on `InnerHooks` |
 | Parallel fan-out in one turn | tool scheduling | the shell's own | `Promise.all` in one script |
-| Prompt size | grows with tool count | a few lines | a few lines plus tool names |
-| Runs code on your machine | only if you enable builtins | always | always (Node subprocess) |
+| State between calls | the transcript | files and environment (each `bash` call is its own process) | top-level `const`, `let`, `function` persist between `REPL` calls |
+| Prompt size | grows with tool count | a few lines added to yours | a few lines, plus the operation names |
+| Runs code on your machine | only if you enable builtins | always | always (`node` or `bun`) |
 | Best with | any model | strong frontier models | models that write reliable JavaScript |
 
 <Aside type="caution" title="Freehand wins on frontier models and loses on weaker ones">
@@ -32,17 +43,41 @@ default client.
 </Aside>
 
 <Aside type="danger" title="Trusted mode">
-Choosing freehand or codemode drops the guard layer on purpose. Freehand runs whatever shell
-command the model writes. Codemode runs whatever JavaScript the model writes, and the tool calls
-made inside the script do **not** pass `beforeTool` / `afterTool` or permission gating. On first
-construction in a process each style prints one warning to stderr naming what is off. Pass
-`acknowledgeTrusted: true` (idiomatic casing per language: `acknowledge_trusted`,
-`AcknowledgeTrusted`, `:acknowledge-trusted`) only after you have decided that is acceptable,
-for example inside a disposable container.
+Both styles run code the model wrote: a shell command for freehand, JavaScript for codemode. node
+and bun are not sandboxes. On first construction in a process each style prints one warning to
+stderr naming what is off. `AcknowledgeTrusted` (idiomatic casing per language) only silences that
+warning; it does not open or close any gate. What each style does and does not gate:
+freehand's `bash` goes through your `BeforeTool` / `AfterTool` hooks and permission rules like any
+other tool. CodeMode's outer `REPL` call does too, but the tool calls made **inside** a script do
+not unless you set `InnerHooks`. Use a disposable container when you cannot accept that.
 </Aside>
+
+## Layer a style on your own client
+
+```go
+host := toolnexus.CreateClient(opts)                       // your client, prompt and hooks
+c, err := freehand.Attach(host, freehand.Options{AcknowledgeTrusted: true})
+res, err := c.Run(ctx, "make the failing test pass", tk)   // tk is your toolkit
+```
+
+`Attach` is `freehand.New` plus `host.WithHarness(h)`. The same call exists in each port under
+that port's casing; see [The harness seam](/toolnexus/harness-styles/seam/#the-same-seam-in-every-port).
+A runnable version, recorded output included, is on the [Freehand](/toolnexus/harness-styles/freehand/)
+page.
 
 ## Pages
 
-- [Freehand](/toolnexus/harness-styles/freehand/): bash plus self-pruned history.
-- [Codemode](/toolnexus/harness-styles/codemode/): the toolkit as a JavaScript API.
+- [The harness seam](/toolnexus/harness-styles/seam/): the interface, how hooks and prompts compose, the registry, writing your own harness.
+- [Freehand](/toolnexus/harness-styles/freehand/): bash plus history, with the id-based, batched prune.
+- [CodeMode](/toolnexus/harness-styles/codemode/): REPL plus Poll, `ops.x` and `print`, the code runtime and the process ledger.
+- [Migrate CodeMode scripts to ops and print](/toolnexus/harness-styles/migrate-codemode/): what breaks in 0.32.0 and the one-line fix.
 - [Long runs](/toolnexus/harness-styles/long-runs/): cache tokens, verify-and-retry, resume by id, cache-hit share. These work with every style.
+
+## Port status in 0.32.0
+
+The seam, both adapters, the code-runtime host and the process ledger ship in all eight ports
+(CHANGELOG 0.32.0). The same entry lists what is still uneven, all tracked as GitHub issues:
+
+- Only the Go port has a `toolnexus procs` command; the other ports expose `list_procs` / `reap_stale` (or a module entry point).
+- The older stand-alone `FreehandClient` / `CodeModeClient` are rebased onto the adapters in Go only. In the other seven ports they are the pre-0.32 implementations, and the legacy codemode client there still uses `tools.x` and `log`.
+- Windows, node 18 and 20, and bun 1.3.14 are unrun in the ports.

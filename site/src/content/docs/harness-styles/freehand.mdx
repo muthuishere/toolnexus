@@ -1,14 +1,130 @@
 ---
 title: "Freehand"
-description: "A tiny prompt, one bash tool and a history tool the model uses to prune its own context. Opt-in, trusted mode, all eight languages."
+description: "A short prompt, a bash tool and a history tool the model uses to prune its own context, layered on your own client as a harness. Opt-in, trusted mode, all eight languages."
 ---
 
 import { Tabs, TabItem, Aside } from '@astrojs/starlight/components';
 
-Freehand gives the model a shell and gets out of the way. It is **trusted mode**: read the
-[chooser](/toolnexus/harness-styles/) first.
+Freehand gives the model a shell and a way to throw away its own stale tool output. It is a
+[harness](/toolnexus/harness-styles/seam/): it runs on top of your client, your toolkit, your hooks and
+your system prompt. It is **trusted mode**: read the [chooser](/toolnexus/harness-styles/) first.
 
 ## Enable
+
+```go
+import (
+	toolnexus "github.com/muthuishere/toolnexus/golang"
+	"github.com/muthuishere/toolnexus/golang/harness/freehand"
+)
+
+host := toolnexus.CreateClient(toolnexus.ClientOptions{ /* base URL, style, model, key, prompt, hooks */ })
+c, err := freehand.Attach(host, freehand.Options{
+	AcknowledgeTrusted: true,
+	PruneEveryTurns:    4,   // default: apply history drops at most once per 4 model calls
+})
+if err != nil {
+	log.Fatal(err) // *freehand.ShellMissingError when the shell is not installed
+}
+defer c.Close()
+res, err := c.Run(ctx, "make the failing test pass", tk) // tk: your toolkit, MCP and skills included
+```
+
+`Attach` is `freehand.New(opts)` followed by `host.WithHarness(h)`. `WithHarness` returns a new
+client; the receiver is not modified. Prefer this over the stand-alone client below. Other ports use
+the same shape under their own casing; the names are in the table on
+[The harness seam](/toolnexus/harness-styles/seam/#the-same-seam-in-every-port).
+
+Runnable and hermetic (a mock model, bash on PATH, no network, no key):
+`golang/examples/freehandhistory`, run with `go run ./examples/freehandhistory` from `golang/`.
+The output below was recorded from that program on 2026-12-08.
+
+```text
+answer: "all done"  turns: 5  bash and history offered: true
+tools offered: apply_patch, bash, edit, glob, grep, history, question, read, todowrite, webfetch, write
+prune events: [turn 4 stubbed [call_1]]
+meter lines stored in RunResult.Messages: 4
+what the model saw on its last turn:
+  user  run three commands, then drop the first result
+  tool  [pruned by model: call call_1]
+  user  [meter] context 1.2k tokens | cache hit n/a | cost n/a
+  tool  second-output
+  user  [meter] context 1.2k tokens | cache hit n/a | cost n/a
+  tool  ok: 1 tool result(s) queued to be stubbed
+  user  [meter] context 1.2k tokens | cache hit n/a | cost n/a
+  tool  third-output
+  user  [meter] context 1.2k tokens | cache hit n/a | cost n/a
+```
+
+Read it as: the toolkit had the default builtins, and they all stayed (freehand adds `history` and
+swaps in its own `bash`; `HideOtherBuiltins` removes the rest). The model asked to drop `call_1`;
+the drop applied on the next model call (the example sets `PruneEveryTurns: 1`) and the first tool
+result became a stub that names its call id.
+
+## What the model gets
+
+- Your tools, plus `bash` and `history`. `bash` is a normal toolkit tool. It replaces the builtin
+  `bash` in place and keeps that tool's hints, so permission rules keyed on the name still apply, and
+  your `BeforeTool` / `AfterTool` hooks and turn cancellation work on it. Cancelling a turn kills a
+  running command and its process group.
+- `bash` takes `command` and `timeout_seconds` (default 120), returns combined stdout and stderr, and
+  appends `[exit: ...]` on a non-zero exit.
+- `history` takes `drop`, an array of tool call ids: `{"drop": ["call_1"]}`. Drops are queued and
+  applied in batches, at most once per `PruneEveryTurns` model calls (default 4; 1 means the next
+  call), so the start of the prompt changes rarely and the provider cache survives. A dropped result is
+  replaced by the stub `[pruned by model: call call_1]`. No message is removed, so no tool result is ever
+  orphaned from its call. `{"prune": true}` (stub every tool result except the last two messages) is
+  still accepted but deprecated.
+- Your `AfterTool` hook sees the `history` call's id and the ids it dropped (in
+  `Metadata["history"]`); `OnPrune` receives a `PruneEvent` with the turn and the ids that were
+  actually stubbed when a batch applies.
+- A short prompt, **appended** to yours. `PromptMode` can be `prepend`, or `replace` (discards your
+  prompt; opt-in only). With `HideOtherBuiltins` the prompt describes a one-tool environment.
+
+## Options worth knowing
+
+| Option | Effect |
+|---|---|
+| `Shell` | command prefix for `bash`, default `bash -lc` (set it yourself on Windows, which is unrun) |
+| `Dir` | working directory of the shell |
+| `HideOtherBuiltins` | drop the toolkit's other builtin tools for true one-tool freehand; MCP tools, skills and your own tools stay |
+| `PruneEveryTurns`, `OnPrune` | batch size for drops, and a callback with what was stubbed |
+| `Meter` | one line per turn: context used, cache-hit share, cost from your `Cost` function; prints `n/a`, never 0, when cache or price data is missing |
+| `KeepHostCompaction` | leave your `CompactOnOverflow` and stop-recovery on (freehand turns them off by default) |
+| `MaxTurns` | a suggestion, used only when your client left `MaxTurns` at 0; yours always wins |
+| `AcknowledgeTrusted` | silences the one-time stderr warning; opens no gate |
+
+A missing shell fails at construction with `*ShellMissingError`. Building blocks for your own harness:
+`freehand.Tools`, `freehand.NewHistory`, `freehand.HistoryHook`.
+
+## What is switched off
+
+Automatic compaction and stop-recovery, unless you set `KeepHostCompaction`. Nothing else: your system
+prompt, hooks, permission rules and toolkit all still apply.
+
+## Limits
+
+- Unix-style shell by default. Set `Shell` for anything else.
+- Each `bash` call is its own process, so the model carries state through files and environment it
+  re-exports.
+- A command that outlives its timeout is killed and the model sees `[exit: signal: killed]` appended.
+- Cleaning up context is the model's job. A model that never calls `history` pays for every byte of
+  old output on every turn.
+- The meter line is not hidden from the transcript. In the recorded run above, four meter lines are
+  stored in `RunResult.Messages`, one after each turn that reported usage. CHANGELOG 0.32.0 describes
+  the meter line as persisting once in js, python and clojure; the Go run stores one per turn. Treat
+  this as current behaviour, not a contract: SPEC does not pin it.
+- `Tools(base)` is rebuilt per run, so a frozen tool-tier plan is per run when a harness is set, and
+  history ids are remembered per harness instance, not per conversation (both from the CHANGELOG
+  "Not done" list).
+
+## The stand-alone client (older form)
+
+Before 0.32.0 freehand was its own client that replaced yours. It still exists. In Go it is
+`freehand.NewClient`, a deprecated wrapper over the adapter on an empty toolkit: it no longer overwrites
+your `Client.SystemPrompt` or `Hooks`, and the model's `history` tool takes ids. In the other seven
+ports the stand-alone client is the pre-0.32 implementation (CHANGELOG 0.32.0: not yet rebased onto the
+adapters). In js, for example, its `history` tool still takes `prune: true` and stubs results as
+`[pruned by model]`.
 
 <Tabs syncKey="lang">
 <TabItem label="JavaScript">
@@ -143,39 +259,13 @@ println!("{}", res.text);
 </TabItem>
 </Tabs>
 
+
 The import is explicit and separate from the main package (`toolnexus/harness/freehand`,
-`toolnexus.harness.freehand`, `golang/harness/freehand`, and so on). Nothing else changes in
-your program.
+`toolnexus.harness.freehand`, `golang/harness/freehand`, and so on).
 
-## What the model gets
-
-- A short system prompt that describes only the runtime.
-- Exactly two tools. `bash` takes `command` and `timeout_seconds` (default 120), returns combined
-  stdout and stderr, and appends `[exit: ...]` on a non-zero exit. `history` takes `prune: true`.
-- After `history`, every later request replaces the content of older tool messages with the stub
-  `[pruned by model]`. The last two messages stay intact, the system prompt and tools prefix stay
-  byte-identical (so the prompt cache survives), and no tool result is ever orphaned from its call.
-
-Options: the wrapped client options, the shell interpreter (default `bash -lc`), a working
-directory, and `acknowledgeTrusted`.
-
-## What is switched off
-
-Automatic compaction, stop-recovery, and the guard layer. Your `systemPrompt` and hooks on the
-wrapped client options are replaced by this style. Your MCP servers and skills are not mounted;
-if you need them, use [codemode](/toolnexus/harness-styles/codemode/) or the default client.
-
-## Limits
-
-- Unix-style shell by default. Set the shell option for anything else.
-- The shell is not persistent between calls in the strict sense: each `bash` call is its own
-  process, so the model carries state through files and environment it re-exports.
-- A command that outlives its timeout is killed and the model sees `[exit: signal: killed]`.
-- Cleaning up context is the model's job. A model that never calls `history` pays for every
-  byte of old output on every turn.
-
-Runnable example in each port: `js/examples/harness_styles.ts`, `python/examples/harness_styles.py`,
-`golang/examples/harnessstyles`, `java/.../examples/HarnessStyles.java` (`./gradlew runHarnessStyles`),
+Runnable examples of the stand-alone form in each port: `js/examples/harness_styles.ts`,
+`python/examples/harness_styles.py`, `golang/examples/harnessstyles`,
+`java/.../examples/HarnessStyles.java` (`./gradlew runHarnessStyles`),
 `csharp/examples/Toolnexus.Examples/Harness.cs` (`dotnet run -- harness`),
 `elixir/examples/harness_styles.exs`, `clojure/examples/src/examples/harness_styles.cljc`,
 `rust/examples/harness_styles.rs`. All hermetic: a mock model, no network, no real key.

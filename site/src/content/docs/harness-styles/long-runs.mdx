@@ -275,9 +275,10 @@ compacts only whole older turns at a stable boundary. A compaction therefore cos
 the compacted region, then the new, shorter prefix caches again.
 
 - Default client: compaction is automatic. Watch `cacheHitShare` dip at a compaction and recover.
-- Freehand: there is no compaction. The model prunes through `history`, and the same rule holds
-  (prefix intact, last two messages intact). Pruning too often keeps the cache cold; never pruning
-  keeps it warm and expensive.
+- Freehand: there is no compaction by default. The model prunes through `history` by call id, and
+  drops are applied in batches (`PruneEveryTurns`, default 4) so the start of the prompt changes
+  rarely; the system prompt and tools prefix stay intact, and a dropped result becomes a stub, so no
+  message is removed. Pruning too often keeps the cache cold; never pruning keeps it warm and expensive.
 - Tool tiers keep the tools array frozen, which protects the front of the prefix. Registering a tool
   mid-session without tiers breaks it.
 
