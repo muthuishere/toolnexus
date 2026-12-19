@@ -1,45 +1,81 @@
 ## ADDED Requirements
 
-### Requirement: Freehand minimal tool surface
-By default the freehand adapter SHALL offer the model exactly two tools, `bash` then `history`, plus any relay tools of the host toolkit. Builtin tools other than `bash` SHALL be dropped. Every other host tool (MCP, custom, native, HTTP, A2A, media, skill) SHALL NOT be offered to the model and SHALL be callable through the `tn-tool` bridge. With `KeepTools` set, the 0.32 mapping SHALL apply unchanged: every host tool stays a model tool, `bash` replaces the builtin bash and `history` is added.
+### Requirement: Freehand has exactly one model tool
+By default the freehand adapter SHALL offer the model exactly one tool, `bash`, plus any relay tools of the host toolkit. Builtin tools other than `bash`, and every MCP, custom, native, HTTP, A2A, media and skill tool SHALL NOT be offered; they SHALL be reachable from bash through the `tn-tool` command. A `history` tool SHALL be offered only with `KeepHistoryTool`, and the 0.32 surface only with `KeepTools`.
 
 #### Scenario: default tool list
-- **WHEN** freehand wraps the shared examples toolkit (default builtins, the hello-world skill and an MCP tool)
-- **THEN** the request's tool list is exactly `bash`, `history`
+- **WHEN** freehand wraps a toolkit with default builtins, a skill, three MCP tools and a custom tool
+- **THEN** every request lists exactly one tool, `bash`, for 0, 3 and 40 host tools alike
 
-#### Scenario: empty toolkit
-- **WHEN** freehand runs over an empty toolkit
-- **THEN** the tool list is `bash`, `history` and the prompt has no tools line and no skills section
+#### Scenario: history is opt-in
+- **WHEN** `KeepHistoryTool` is set
+- **THEN** the tool list is `bash`, `history` and the prompt carries the extra history sentence
 
-#### Scenario: keep tools
-- **WHEN** `KeepTools` is true
-- **THEN** every host tool is offered next to `bash` and `history`, as in 0.32
+### Requirement: Bash result shape and output cap
+`bash` SHALL take `command` and `timeout_s` (`timeout_seconds` accepted), return the combined output followed by `[exit RC, S.Ss]` or `[killed after Ts timeout]`, cut an output longer than `ToolOutputMaxChars` (default 40000) in the middle with a marker naming the file that holds the full output, and always write the full output to `outputs/t<TTT>_c<K>.txt` under the state directory.
 
-### Requirement: Freehand tool bridge
-Freehand's `bash` SHALL put a `tn-tool` command on the shell's `PATH` whenever bridged tools exist. `tn-tool list` SHALL print one `NAME - DESC` line per bridged tool sorted by code point, `tn-tool help NAME` SHALL print the name, the description and the compact sorted-key input schema, and `tn-tool call NAME '<json>'` SHALL print the tool's output and exit 0, or exit 1 when the result is an error. Usage errors SHALL print to stderr and exit 2. The bridge MUST NOT open a network listener and MUST NOT need any program beyond a POSIX shell, `mkfifo`, `cat`, `rm` and `base64`. Its directory SHALL be private to the user (0700) and removed on Close.
+#### Scenario: long output
+- **WHEN** a command prints 100,000 characters
+- **THEN** the result holds the first 20,000 and last 20,000 characters, the marker `…[60000 chars truncated; full output: PATH]…` between them and the tail line, and PATH holds all 100,000 characters
 
-#### Scenario: call an MCP tool from bash
-- **WHEN** the model runs `tn-tool call files_read_file '{"path":"todo.md"}'` in bash
-- **THEN** the bash result is that tool's output and the exit code is 0
+### Requirement: Context is an editable transcript file
+The harness SHALL write `transcript.json` under the state directory after every turn and, before every model call, adopt the file when its content changed, keeping the items appended since it was written after the edited ones. An unparseable or invalid file SHALL be refused with a note and the previous transcript kept. A provider rejection of a request carrying an adopted edit SHALL restore the last accepted transcript, add a note and retry once. The host's conversation store SHALL keep the unedited messages. The host SHALL be told of every edit through `OnTranscriptEdit`.
 
-#### Scenario: unknown tool
-- **WHEN** the model runs `tn-tool call nope`
-- **THEN** stderr reads `tn-tool: unknown tool nope` and the exit code is 2
+#### Scenario: the model prunes its own context
+- **WHEN** the model removes an old tool result from `transcript.json` with bash
+- **THEN** the next request no longer carries it, the note `[harness] loaded your edited transcript.json (B -> A items; ...)` follows and `OnTranscriptEdit` fires with both counts
 
-#### Scenario: close removes the bridge
-- **WHEN** the adapter is closed
-- **THEN** the bridge directory no longer exists
+#### Scenario: broken edit
+- **WHEN** the model leaves a tool call without its result
+- **THEN** the next request uses the previous transcript and a note names the reason
 
-### Requirement: Bridged calls are gated like model calls
-A call made through `tn-tool` SHALL pass the host's permission rules, BeforeTool and AfterTool exactly as a model tool call does, with id `<parent>.<n>` and `ParentID` set to the bash call id. A gate's deny SHALL make `tn-tool` print the gate's output and exit 1 without running the tool. Cancelling the bash call SHALL cancel an in-flight bridged call. `Attach` SHALL use the host client's hooks; `Options.Hooks` SHALL override them.
+#### Scenario: provider rejects an edit
+- **WHEN** the provider answers 400 to a request that carries an edit
+- **THEN** the last accepted transcript is restored, a note says so and the call is retried once
 
-#### Scenario: deny rule on a bridged call
-- **WHEN** a BeforeTool hook denies `files_read_file` and the model calls it through `tn-tool`
-- **THEN** the tool does not run, BeforeTool saw ParentID equal to the bash call id, and `tn-tool` exits 1
+### Requirement: Meter line
+After every model call that reported usage the harness SHALL append the note `[harness] turn N | context C / W tokens | total in I (cached K) out O | $X.XX | M.M min elapsed`, omitting the window when unknown and the cost when unknown, never printing a zero for unknown. It SHALL be on by default and disabled with `NoMeter`.
 
-### Requirement: Freehand prompt with tools line and skills
-The default freehand prompt SHALL be the pinned one-tool text, followed by the pinned tools line (with the number of bridged tools) when bridged tools exist, followed by the pinned skills section (one `- NAME: DESCRIPTION` line per described skill, sorted by code point) when skills exist. Under the default mode the core skills catalog SHALL NOT be sent. The prompt SHALL be byte-identical across ports for the same toolkit.
+#### Scenario: unknown price
+- **WHEN** the host gave no `Cost` function
+- **THEN** the line has no cost segment
 
-#### Scenario: skills listed and loaded through bash
-- **WHEN** freehand wraps the shared examples toolkit with the hello-world skill
-- **THEN** the system prompt contains `- hello-world: ` with its description, does not contain the core skills catalog, and `tn-tool call skill '{"name":"hello-world"}'` prints the same bytes the `skill` tool returns
+### Requirement: First-message context block and fixed prompt
+The system prompt SHALL be the pinned text and SHALL NOT vary with the toolkit. When a transcript is new, a leading user item SHALL carry the environment line, one line per described skill with the path of its `SKILL.md`, the tools line (with MCP server names) and the attachment list, omitting empty parts. The core skills catalog SHALL NOT be sent.
+
+#### Scenario: skill read by path
+- **WHEN** the model runs `cat PATH` for the listed hello-world skill
+- **THEN** it reads the same instructions the `skill` tool returns
+
+### Requirement: Images and other attachments
+Host-supplied image, file and audio parts, tool-result parts from bridged tools and images the model adds to the transcript SHALL be stored as blobs next to the transcript and referenced by hash. The model SHALL view an image by adding `{"type":"image","url":"file:///path"}` to an item; the harness SHALL accept only regular png, jpeg, gif or webp files under the working directory, the state directory or the OS temp directories, up to `ImageMaxBytes`, and otherwise replace the part with `[image not attached: REASON]`. A stored attachment the style cannot carry SHALL be replaced for that request by a text note naming its file, never by an error. A `ContentPart` SHALL never hold a path.
+
+#### Scenario: user sends an image and a PDF
+- **WHEN** the host runs the freehand client with an image part and a PDF part
+- **THEN** both are blobs, the image reaches an image-capable style natively, the PDF becomes a note naming its file on a style without file input, and the context block lists both paths
+
+#### Scenario: model looks at a screenshot
+- **WHEN** the model writes a PNG with a shell tool and adds an image part for it to the transcript
+- **THEN** the next request carries the image and the file now holds a blob reference
+
+#### Scenario: not an image
+- **WHEN** the part points at a text file renamed `.png`
+- **THEN** it becomes `[image not attached: not an image]`
+
+### Requirement: Freehand bridge
+Freehand SHALL make non-builtin host tools callable from bash through `tn-tool list [PREFIX]`, `tn-tool help NAME` and `tn-tool call NAME '<json>'` (pinned output, exit codes, gating, cancellation and cleanup as specified in SPEC.md §8D), over named pipes in a private directory, without a network listener. A bridged tool's non-text parts SHALL be saved as blobs and announced on a line after the text output.
+
+#### Scenario: MCP call from bash
+- **WHEN** the model runs `tn-tool call files_read_file '{"path":"todo.md"}'`
+- **THEN** the output is that tool's output, exit 0, and the host's BeforeTool and AfterTool saw it with the bash call as parent
+
+### Requirement: Host adoption
+Freehand SHALL layer over the host's own client (HTTP or in-process; openai, anthropic and gemini styles; streaming), toolkit, hooks, system prompt, budgets and conversation store without replacing any of them, SHALL keep per-run state in a private `StateDir` (host-suppliable, durable across a resumed conversation), SHALL isolate concurrent runs, and SHALL report edits and meter lines to the host through callbacks.
+
+#### Scenario: resumed conversation
+- **WHEN** a host supplies a `StateDir` and resumes a conversation id
+- **THEN** the run continues from the stored `transcript.json`, with its blobs and outputs intact
+
+#### Scenario: host budgets win
+- **WHEN** the host set `MaxTurns` and the harness suggests another
+- **THEN** the host's value applies
