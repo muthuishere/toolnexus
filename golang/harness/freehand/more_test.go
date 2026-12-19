@@ -231,3 +231,179 @@ func TestTranscriptEditRolledBackOnProviderRejection(t *testing.T) {
 		t.Fatal("transcript.json must stay valid")
 	}
 }
+
+// anthropicLLM is a scripted Anthropic Messages endpoint: replies[i] answers
+// request i; it records every request body.
+type anthropicLLM struct {
+	mu      sync.Mutex
+	bodies  []map[string]any
+	replies []string
+	srv     *httptest.Server
+}
+
+func newAnthropicLLM(t *testing.T, replies ...string) *anthropicLLM {
+	a := &anthropicLLM{replies: replies}
+	a.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		a.mu.Lock()
+		i := len(a.bodies)
+		a.bodies = append(a.bodies, body)
+		a.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		if i >= len(a.replies) {
+			i = len(a.replies) - 1
+		}
+		_, _ = io.WriteString(w, a.replies[i])
+	}))
+	t.Cleanup(a.srv.Close)
+	return a
+}
+
+// SPEC §8D on the anthropic style over several turns: the tool_result block
+// directly follows its tool_use, and the meter note comes after the results.
+func TestAnthropicMultiTurnToolUseAndMeter(t *testing.T) {
+	a := newAnthropicLLM(t,
+		`{"id":"m1","type":"message","role":"assistant","content":[{"type":"text","text":"running"},{"type":"tool_use","id":"tu1","name":"bash","input":{"command":"echo hi"}}],"stop_reason":"tool_use","usage":{"input_tokens":100,"output_tokens":5,"cache_read_input_tokens":40}}`,
+		`{"id":"m2","type":"message","role":"assistant","content":[{"type":"text","text":"done"}],"stop_reason":"end_turn","usage":{"input_tokens":120,"output_tokens":3}}`)
+	host := tn.CreateClient(tn.ClientOptions{BaseURL: a.srv.URL, Style: tn.StyleAnthropic, Model: "m", APIKey: "YOUR_KEY_HERE", MaxTurns: 4})
+	c, err := freehand.Attach(host, freehand.Options{AcknowledgeTrusted: true, StateDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	res, err := c.Run(context.Background(), "go", emptyToolkit(t))
+	if err != nil || res.Text != "done" {
+		t.Fatalf("run: %v %+v", err, res)
+	}
+	if len(a.bodies) != 2 {
+		t.Fatalf("want 2 requests, got %d", len(a.bodies))
+	}
+	if tools, _ := a.bodies[1]["tools"].([]any); len(tools) != 1 {
+		t.Fatalf("anthropic tools = %v", a.bodies[1]["tools"])
+	}
+	msgs, _ := a.bodies[1]["messages"].([]any)
+	raw, _ := json.Marshal(msgs)
+	at := -1
+	for i, m := range msgs {
+		mm, _ := m.(map[string]any)
+		if mm["role"] != "assistant" {
+			continue
+		}
+		blocks, _ := mm["content"].([]any)
+		for _, b := range blocks {
+			if bb, _ := b.(map[string]any); bb["type"] == "tool_use" && bb["id"] == "tu1" {
+				at = i
+			}
+		}
+	}
+	if at < 0 || at+1 >= len(msgs) {
+		t.Fatalf("no tool_use tu1 followed by a message:\n%s", raw)
+	}
+	next, _ := msgs[at+1].(map[string]any)
+	blocks, _ := next["content"].([]any)
+	first, _ := blocks[0].(map[string]any)
+	if next["role"] != "user" || first["type"] != "tool_result" || first["tool_use_id"] != "tu1" {
+		t.Fatalf("tool_result must directly follow tool_use:\n%s", raw)
+	}
+	if !strings.Contains(string(raw), "hi\\n\\n[exit 0, ") {
+		t.Fatalf("bash result missing:\n%s", raw)
+	}
+	// anthropic: context and "total in" = input + cache read + cache write ("cached"
+	// is part of "in", as with openai's prompt_tokens)
+	if !strings.Contains(string(raw), "[harness] turn 1 | context 140 tokens | total in 140 (cached 40) out 5") {
+		t.Fatalf("meter note missing or wrong:\n%s", raw)
+	}
+	if strings.Index(string(raw), "tool_result") > strings.Index(string(raw), "[harness] turn 1") {
+		t.Fatalf("the meter note must come after the tool results:\n%s", raw)
+	}
+}
+
+// The rollback (Send + OnRejected) also works in the streaming loop.
+func TestTranscriptEditRolledBackWhileStreaming(t *testing.T) {
+	e := newEnv(t)
+	dir := filepath.Join(e.work, "state")
+	tf := filepath.Join(dir, "transcript.json")
+	bad := "python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d[\"items\"].append({\"id\":\"zz\",\"role\":\"note\",\"text\":\"BAD\"+\"EDIT\"}); json.dump(d,open(p,\"w\"))' " + tf
+	l := newLLM(t, func(r *wreq) wstep {
+		if r.nTool() == 0 {
+			return do(bash("c1", bad))
+		}
+		return fsay("streamed fin")
+	})
+	rejected := 0
+	l.fail = func(r *wreq) (int, string) {
+		if strings.Contains(string(r.Raw), "BADEDIT") {
+			rejected++
+			return 400, `{"error":{"message":"messages: invalid content"}}`
+		}
+		return 0, ""
+	}
+	c := attach(t, e, l.client(nil), freehand.Options{StateDir: dir})
+	ch, err := c.Stream(context.Background(), "go", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var done *tn.RunResult
+	for ev := range ch {
+		if ev.Type == "error" {
+			t.Fatalf("stream error: %v", ev.Err)
+		}
+		if ev.Type == "done" {
+			done = ev.Result
+		}
+	}
+	if done == nil || done.Text != "streamed fin" || rejected != 1 {
+		t.Fatalf("done %+v rejected %d", done, rejected)
+	}
+	reqs := l.Reqs()
+	if last := string(reqs[len(reqs)-1].Raw); !reqs[len(reqs)-1].Stream || !strings.Contains(last, "restored the last accepted version") {
+		t.Fatalf("no streamed rollback:\n%s", last)
+	}
+}
+
+// A bridged tool's non-text parts are saved to blobs/ and announced.
+func TestBridgedToolPartsSavedAsBlobs(t *testing.T) {
+	dir := t.TempDir()
+	tk := emptyToolkit(t)
+	tk.Register(tn.Tool{Name: "snap", Source: tn.SourceCustom, Description: "Take a screenshot.",
+		Execute: func(map[string]any, *tn.ToolContext) (tn.ToolResult, error) {
+			return tn.ToolResult{Output: "took it", Parts: []tn.ContentPart{{Type: tn.PartImage, MimeType: "image/png", Data: base64.StdEncoding.EncodeToString(pngBytes)}}}, nil
+		}})
+	s, _, _ := fhRun(t, freehand.Options{StateDir: dir}, tk, callBash("c1", "tn-tool call snap"), say("done"))
+	out := toolMsg(s.reqs[1], "c1")
+	m := regexp.MustCompile(`^took it\n\[image saved: (\S+) image/png (\d+) bytes; add it to transcript\.json to view it\]\n$`).FindStringSubmatch(out)
+	if m == nil {
+		t.Fatalf("bridged parts announcement: %q", out)
+	}
+	p := m[1]
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(dir, p)
+	}
+	if b, err := os.ReadFile(p); err != nil || string(b) != string(pngBytes) {
+		t.Fatalf("saved blob %s: %v", p, err)
+	}
+}
+
+// Sequential runs on one adapter with a host StateDir and no conversation id
+// both use the StateDir itself: the first run's end released it.
+func TestSequentialRunsReuseHostStateDir(t *testing.T) {
+	dir := t.TempDir()
+	a := newHarness(t, freehand.Options{StateDir: dir})
+	defer a.Close()
+	pathRe := regexp.MustCompile(`Your context is the file (\S+transcript\.json),`)
+	for i, prompt := range []string{"first task", "second task"} {
+		s := &script{steps: []tn.InProcessResponse{callBash("c1", "echo hi"), say("done")}}
+		c := tn.CreateInProcessClient(tn.InProcessOptions{Model: "m", Generate: s.gen}).WithHarness(a)
+		if _, err := c.Run(context.Background(), prompt, emptyToolkit(t)); err != nil {
+			t.Fatal(err)
+		}
+		m := pathRe.FindStringSubmatch(msgsJSON(s.reqs[0]))
+		if m == nil || m[1] != filepath.Join(dir, "transcript.json") {
+			t.Fatalf("run %d transcript path %v, want %s", i+1, m, filepath.Join(dir, "transcript.json"))
+		}
+		if !strings.Contains(msgsJSON(s.reqs[0]), prompt) {
+			t.Fatalf("run %d request lacks its prompt", i+1)
+		}
+	}
+}

@@ -1045,7 +1045,8 @@ func (c *Client) runAny(ctx context.Context, prompt any, tk *Toolkit, history []
 	ctx, cancel := c.withDeadline(ctx)
 	defer cancel()
 	ctx, _ = withAgentFiles(ctx)
-	ctx = withRunInfo(ctx, c.opts.Style)
+	ctx, endRun := c.startRun(ctx)
+	defer endRun()
 	var res RunResult
 	var err error
 	if c.opts.Style == StyleAnthropic {
@@ -2092,7 +2093,8 @@ func (c *Client) StreamWithID(ctx context.Context, prompt string, tk *Toolkit, i
 		sideOpen := true
 		defer func() { sideMu.Lock(); sideOpen = false; sideMu.Unlock() }()
 		dctx, _ = withAgentFiles(dctx)
-		dctx = withRunInfo(withConversationID(dctx, id), c.opts.Style)
+		dctx, endRun := c.startRun(withConversationID(dctx, id))
+		defer endRun()
 		dctx = withStreamSide(dctx, func(ev StreamEvent) {
 			sideMu.Lock()
 			defer sideMu.Unlock()

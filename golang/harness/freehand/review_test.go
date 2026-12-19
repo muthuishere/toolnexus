@@ -90,9 +90,10 @@ func TestTnToolRacingCloseExitsNonZeroPromptly(t *testing.T) {
 			if o.el > 5*time.Second {
 				t.Fatalf("delay %v: tn-tool took %v", delay, o.el)
 			}
-			// any code: served before Close, "bridge closed" (1) or no bridge (2); on
-			// darwin a tn-tool exec racing the bridge dir's removal can also be
-			// SIGKILLed by the kernel (bash then prints "Killed: 9", rc=137)
+			// any code: served before Close, "bridge closed" (1) or no bridge (2).
+			// Observed on darwin only, cause not established: a tn-tool started as
+			// Close removes the bridge dir dies of SIGKILL (bash prints "Killed: 9",
+			// rc=137). Still a prompt non-zero exit, which is what this pins.
 			if got := stripTail(o.r.Output); !strings.HasPrefix(got, "rc=") && !strings.Contains(got, "Killed: 9") {
 				t.Fatalf("delay %v: %q", delay, o.r.Output)
 			}

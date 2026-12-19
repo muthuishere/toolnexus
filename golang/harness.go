@@ -103,7 +103,19 @@ func withConversationID(ctx context.Context, id string) context.Context {
 	return context.WithValue(ctx, convIDKey{}, id)
 }
 
-// withRunInfo starts a run: a fresh RunInfo (an outer one is replaced).
+// startRun starts a run: a fresh RunInfo (an outer one is replaced) and, when a
+// harness is set, a context the caller cancels when the run ends, so a harness
+// that keyed state to the run (RunTools, context.AfterFunc) sees the run end
+// even when the host's context never ends. Without a harness cancel is a no-op.
+func (c *Client) startRun(ctx context.Context) (context.Context, context.CancelFunc) {
+	ctx = withRunInfo(ctx, c.opts.Style)
+	if len(c.harnesses) == 0 {
+		return ctx, func() {}
+	}
+	return context.WithCancel(ctx)
+}
+
+// withRunInfo sets a fresh RunInfo (an outer one is replaced).
 func withRunInfo(ctx context.Context, style ClientStyle) context.Context {
 	if ctx == nil { // Run/Ask accept a nil ctx (treated as Background)
 		ctx = context.Background()

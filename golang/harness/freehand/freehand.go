@@ -173,7 +173,9 @@ type Options struct {
 	Meter *MeterOptions
 	// KeepHostCompaction leaves StopRecovery on (and, under KeepTools, the host's
 	// CompactOnOverflow). By default freehand turns stop recovery off; the host's
-	// reactive overflow compaction stays as the last resort.
+	// reactive overflow compaction (CompactOnOverflow) stays as the last resort.
+	// The Go client has no threshold compaction, so there is nothing else for
+	// KeepHostCompaction to keep.
 	KeepHostCompaction bool
 	// MaxTurns is suggested when the host set none; a host MaxTurns always wins.
 	MaxTurns int

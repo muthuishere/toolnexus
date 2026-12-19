@@ -1854,7 +1854,8 @@ func TestE2E_F_NoCompactionByDefaultKeepHostCompactionOptsBackIn(t *testing.T) {
 		res, err := c.Run(ctx, "go", tk)
 		cancel()
 		// SPEC §8D: the host's reactive overflow compaction stays as the last resort,
-		// with or without KeepHostCompaction (which only keeps stop recovery too).
+		// with or without KeepHostCompaction. Go has no threshold compaction, so
+		// in Go KeepHostCompaction differs only in keeping stop recovery on.
 		if err != nil || res.Text != "fin" || compacted.Load() != 1 {
 			t.Errorf("keep=%v: err %v text %q compactions %d", keep, err, res.Text, compacted.Load())
 		}
