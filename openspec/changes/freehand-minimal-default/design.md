@@ -58,6 +58,16 @@ Skills (load one with tn-tool call skill '{"name":"NAME"}' before following it):
 ```
 P joins the host prompt per `PromptMode` (append by default). Under the default mode the core skills catalog (§0.10) MUST NOT be sent. `Options.Prompt` replaces ONE_TOOL only; the tools line and skills section are still added.
 
+### Settled after the Go spike review
+- Request JSON also carries `"run"`, a per-bash-call random token (`TOOLNEXUS_RUN`); the host trusts it, not `"parent"`, to find the run's toolkit, context and parent.
+- Newlines: every `list`/`help` line and every stderr error line ends with `\n`. DESC cut: first 120 code points + `…`.
+- Hook errors are non-fatal through the bridge (`tn-tool: hook error: <msg>`, exit 1); suspensions are not supported through the bridge (AfterTool skipped, `tn-tool: NAME needs host input and cannot run from bash`, exit 1); non-text Parts are dropped; no `tool` metric; `callId` = `<parent>.<n>`.
+- Close cancels in-flight bridged calls; a line that arrives after Close gets an error reply.
+- The bridge dir is made absolute and clean; the PATH prefix is added only for POSIX shells.
+- Inline request lines are capped at 512 bytes (macOS PIPE_BUF); longer requests go through the file fallback.
+- Bridge cannot start => KeepTools surface and prompt for that run, one warning.
+- The "tn-tool calls do not pass hooks" notice is printed even when acknowledgeTrusted is set: it reports a missing gate, not trusted mode.
+
 ## Risks / Trade-offs
 
 - A model that does not read the prompt will not find MCP tools. Mitigation: the tools line names the count and the exact commands. `KeepTools` remains for hosts that want native tool calls.
