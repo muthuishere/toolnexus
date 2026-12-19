@@ -440,7 +440,7 @@ func (b *bridge) call(run *bridgeRun, t tn.Tool, args map[string]any) (tn.ToolRe
 	if args == nil {
 		args = map[string]any{}
 	}
-	res, err := cur.Execute(args, &tn.ToolContext{Ctx: ctx, CallID: id})
+	res, err := safeExecute(cur, args, &tn.ToolContext{Ctx: ctx, CallID: id})
 	if err != nil {
 		return res, err
 	}
@@ -457,6 +457,18 @@ func (b *bridge) call(run *bridgeRun, t tn.Tool, args map[string]any) (tn.ToolRe
 		}
 	}
 	return res, nil
+}
+
+// safeExecute runs a tool and turns a panic into an error result, so one bad
+// tool cannot take the host process down from the bridge's handler goroutine
+// (and leave tn-tool blocked on its reply pipe).
+func safeExecute(t tn.Tool, args map[string]any, tc *tn.ToolContext) (res tn.ToolResult, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			res, err = tn.ToolResult{Output: fmt.Sprintf("tool %s panicked: %v", t.Name, r), IsError: true}, nil
+		}
+	}()
+	return t.Execute(args, tc)
 }
 
 // listDesc is the first description line, trimmed, capped at 120 code points

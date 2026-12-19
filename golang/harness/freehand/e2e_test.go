@@ -1258,7 +1258,7 @@ func TestE2E_D_PanickingToolDoesNotKillTheRun(t *testing.T) {
 		if len(tail) > 1500 {
 			tail = tail[:1500]
 		}
-		t.Skipf("BUG: a tool that panics takes the host process down through tn-tool (same as a model tool call in the core loop; nothing recovers it). Child exit: %v\n%s", err, tail)
+		t.Fatalf("a tool that panics must not take the host down through tn-tool. Child exit: %v\n%s", err, tail)
 	}
 }
 
