@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -23,10 +24,12 @@ import (
 // tnToolScript is the bridge command freehand's bash finds on PATH. It is POSIX sh
 // and needs only mkfifo, cat, rm and base64. Protocol (SPEC §8D freehand): it
 // writes ONE line "<reply fifo>\t<base64(request json)>" (or "\t@<file>" for a
-// request too long to write atomically) to $TOOLNEXUS_BRIDGE/req, then reads the
+// request whose line would exceed 512 bytes) to $TOOLNEXUS_BRIDGE/req, then reads the
 // reply fifo: a status line ("ok", "err" or "exit N"), then the output bytes.
 const tnToolScript = `#!/bin/sh
 # tn-tool: call a host tool from the shell. Written by toolnexus freehand; do not edit.
+LC_ALL=C
+export LC_ALL
 usage() {
 	printf '%s\n' 'tn-tool: usage: tn-tool list | help NAME | call NAME [JSON]' >&2
 	exit 2
@@ -83,7 +86,9 @@ b="$*"
 IFS=$oifs
 set +f
 line="$r	$b"
-if [ ${#line} -gt 4094 ]; then
+# lengths are bytes (LC_ALL=C); a line of at most 512 bytes, newline included,
+# is one atomic write on every PIPE_BUF (macOS 512, Linux 4096)
+if [ ${#line} -gt 511 ]; then
 	q=$dir/q.$$.1
 	(umask 077 && printf '%s' "$req" >"$q") || exit 2
 	line="$r	@$q"
@@ -147,8 +152,15 @@ type bridge struct {
 }
 
 func startBridge(seq *atomic.Int64, hooks func() *tn.Hooks) (*bridge, error) {
-	dir, err := os.MkdirTemp("", "toolnexus-freehand-")
+	tmp, err := os.MkdirTemp("", "toolnexus-freehand-")
 	if err != nil {
+		return nil, err
+	}
+	// a TMPDIR like /tmp//x or a relative one must not make every reply path
+	// fail the inDir check: keep the directory absolute and clean
+	dir, err := filepath.Abs(tmp)
+	if err != nil {
+		_ = os.RemoveAll(tmp)
 		return nil, err
 	}
 	fail := func(err error) (*bridge, error) { _ = os.RemoveAll(dir); return nil, err }
@@ -193,34 +205,56 @@ func (b *bridge) read() {
 		if err != nil {
 			return
 		}
-		if b.ctx.Err() != nil {
-			return
-		}
-		b.wg.Add(1)
+		b.wg.Add(1) // after Close began, dispatch answers "bridge closed"
+
 		go b.handle(strings.TrimSuffix(line, "\n"))
 	}
 }
 
-// close stops the reader, cancels in-flight calls, waits for them and removes the
-// directory. Safe to call more than once.
+// drainWindow is how long Close keeps reading request lines already written (they
+// are answered "bridge closed") before it closes the request FIFO.
+const drainWindow = 150 * time.Millisecond
+
+// close cancels in-flight calls, then atomically replaces the request FIFO with a
+// symlink that cannot be opened (tn-tool/closed: a path through a regular file),
+// so a tn-tool that has not opened req yet fails at once. Merely unlinking req is
+// not enough: the script's `>` would create a regular file there, its write would
+// succeed and it would wait forever on its reply FIFO. Lines already written are
+// read for drainWindow and answered "bridge closed"; a writer that opened req
+// earlier but writes after the host's end is closed gets EPIPE. Then every handler
+// is waited for and the directory removed. Call once.
 func (b *bridge) close() error {
 	b.cancel()
-	_ = b.req.Close() // unblocks the reader
+	req, tomb := filepath.Join(b.dir, "req"), filepath.Join(b.dir, "req.closed")
+	if os.Symlink("tn-tool/closed", tomb) != nil || os.Rename(tomb, req) != nil {
+		_ = os.Remove(req)
+	}
+	if err := b.req.SetReadDeadline(time.Now().Add(drainWindow)); err != nil {
+		_ = b.req.Close() // not pollable: stop reading now
+	}
 	<-b.readers
+	_ = b.req.Close()
 	b.wg.Wait()
-	return os.RemoveAll(b.dir)
+	var err error
+	for i := 0; i < 3; i++ { // a dying tn-tool may still be removing its reply FIFO
+		if err = os.RemoveAll(b.dir); err == nil {
+			return nil
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return err
 }
 
 // inDir reports whether p names a direct child of the bridge dir with prefix.
 func (b *bridge) inDir(p, prefix string) bool {
-	return filepath.Dir(p) == b.dir && strings.HasPrefix(filepath.Base(p), prefix)
+	return filepath.Clean(filepath.Dir(p)) == b.dir && strings.HasPrefix(filepath.Base(p), prefix)
 }
 
 func (b *bridge) handle(line string) {
 	defer b.wg.Done()
 	replyPath, payload, ok := strings.Cut(line, "\t")
 	if !ok || !b.inDir(replyPath, "r.") {
-		return
+		return // no reply path we may write to
 	}
 	var body []byte
 	var err error
@@ -237,7 +271,7 @@ func (b *bridge) handle(line string) {
 	} else {
 		body, err = base64.StdEncoding.DecodeString(payload)
 	}
-	status, out := "exit 2", usageLine+"\n"
+	status, out := "exit 2", "tn-tool: bad request\n"
 	var run *bridgeRun
 	if err == nil {
 		run, status, out = b.dispatch(body)
@@ -247,9 +281,14 @@ func (b *bridge) handle(line string) {
 	writeReply(ctx, replyPath, []byte(status+"\n"+out))
 }
 
+// closeGrace is how long, after Close, a handler still tries to hand tn-tool its
+// reply (so a live tn-tool exits instead of waiting on its reply FIFO).
+const closeGrace = 2 * time.Second
+
 // replyContext bounds how long the host waits for tn-tool to open its reply FIFO:
-// the bash command's own context (cancel, timeout) and Close; a request that
-// names no live command gets a few seconds.
+// the bash command's own context (cancel, timeout; a killed tn-tool never opens
+// it), and closeGrace after Close. A request naming no live command gets a few
+// seconds.
 func (b *bridge) replyContext(run *bridgeRun) (context.Context, context.CancelFunc) {
 	var ctx context.Context
 	var cancel context.CancelFunc
@@ -258,9 +297,34 @@ func (b *bridge) replyContext(run *bridgeRun) (context.Context, context.CancelFu
 	} else {
 		ctx, cancel = context.WithTimeout(context.Background(), 5*time.Second)
 	}
-	stop := context.AfterFunc(b.ctx, cancel)
-	return ctx, func() { stop(); cancel() }
+	var timer *time.Timer
+	var tmu sync.Mutex
+	stop := context.AfterFunc(b.ctx, func() {
+		tmu.Lock()
+		timer = time.AfterFunc(closeGrace, cancel)
+		tmu.Unlock()
+	})
+	return ctx, func() {
+		stop()
+		tmu.Lock()
+		if timer != nil {
+			timer.Stop()
+		}
+		tmu.Unlock()
+		cancel()
+	}
 }
+
+// closedReply is the answer to a request after Close began.
+const closedReply = "tn-tool: bridge closed\n"
+
+// hookError is a hook's error on a bridged call: non-fatal, reported by tn-tool.
+type hookError struct{ err error }
+
+func (e hookError) Error() string { return e.err.Error() }
+
+// errPending marks a result that suspended (§10): not supported through the bridge.
+var errPending = fmt.Errorf("pending")
 
 const usageLine = "tn-tool: usage: tn-tool list | help NAME | call NAME [JSON]"
 
@@ -278,6 +342,9 @@ func (b *bridge) dispatch(body []byte) (*bridgeRun, string, string) {
 	}
 	if err := json.Unmarshal([]byte(s), &env); err != nil {
 		return nil, "exit 2", usageLine + "\n"
+	}
+	if b.ctx.Err() != nil {
+		return nil, "err", closedReply
 	}
 	b.mu.Lock()
 	run := b.runs[env.Run]
@@ -320,7 +387,15 @@ func (b *bridge) dispatch(body []byte) (*bridgeRun, string, string) {
 			args = m
 		}
 		res, err := b.call(run, t, args)
-		if err != nil {
+		var he hookError
+		switch {
+		case b.ctx.Err() != nil:
+			return run, "err", closedReply
+		case err == errPending:
+			return run, "exit 1", "tn-tool: " + t.Name + " needs host input and cannot run from bash\n"
+		case errors.As(err, &he):
+			return run, "exit 1", "tn-tool: hook error: " + he.Error() + "\n"
+		case err != nil:
 			return run, "err", err.Error()
 		}
 		if res.IsError {
@@ -333,15 +408,21 @@ func (b *bridge) dispatch(body []byte) (*bridgeRun, string, string) {
 
 // call runs one bridged call the way the client loop runs a model tool call:
 // BeforeTool (the host's permission gate: it may deny, answer or rewrite args),
-// execute, AfterTool. Its id is <parent>.<n> and ParentID is the bash call id.
+// execute (ToolContext.CallID = the bridged id), AfterTool. Its id is <parent>.<n>
+// and ParentID is the bash call id. It is cancelled with the bash command and by
+// Close. A hook error comes back as hookError (non-fatal); a suspension as
+// errPending, without AfterTool. No tool metric is emitted.
 func (b *bridge) call(run *bridgeRun, t tn.Tool, args map[string]any) (tn.ToolResult, error) {
-	ctx := run.ctx
+	ctx, cancel := context.WithCancel(run.ctx)
+	defer cancel()
+	stop := context.AfterFunc(b.ctx, cancel)
+	defer stop()
 	id := fmt.Sprintf("%s.%d", run.parent, b.seq.Add(1))
 	h := b.hooks()
 	if h != nil && h.BeforeTool != nil {
 		ov, err := h.BeforeTool(ctx, tn.BeforeToolEvent{Name: t.Name, Args: args, ID: id, ParentID: run.parent, Hints: t.Hints})
 		if err != nil {
-			return tn.ToolResult{}, err
+			return tn.ToolResult{}, hookError{err}
 		}
 		if ov != nil {
 			if ov.Result != nil {
@@ -352,14 +433,24 @@ func (b *bridge) call(run *bridgeRun, t tn.Tool, args map[string]any) (tn.ToolRe
 			}
 		}
 	}
-	res, err := run.set.base.Execute(ctx, t.Name, args)
+	cur, ok := run.set.base.Get(t.Name)
+	if !ok || cur.Execute == nil {
+		return tn.ToolResult{Output: "Unknown tool: " + t.Name, IsError: true}, nil
+	}
+	if args == nil {
+		args = map[string]any{}
+	}
+	res, err := cur.Execute(args, &tn.ToolContext{Ctx: ctx, CallID: id})
 	if err != nil {
 		return res, err
+	}
+	if tn.PendingOf(res) != nil {
+		return res, errPending
 	}
 	if h != nil && h.AfterTool != nil {
 		ov, err := h.AfterTool(ctx, tn.AfterToolEvent{Name: t.Name, Args: args, Result: res, ID: id, ParentID: run.parent})
 		if err != nil {
-			return res, err
+			return res, hookError{err}
 		}
 		if ov != nil && ov.Result != nil {
 			res = *ov.Result

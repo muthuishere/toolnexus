@@ -20,9 +20,11 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -94,7 +96,10 @@ type Options struct {
 	// ["bash","-lc"]. Windows is unverified: set e.g. ["cmd","/C"] yourself.
 	Shell []string
 	// AcknowledgeTrusted silences the one-time trusted-mode warning. It does NOT
-	// bypass any gate: bash is a normal tool and every host rule still applies.
+	// bypass any gate: bash is a normal tool and every host rule still applies. It
+	// does not silence the separate notice New prints (once per process) when no
+	// Hooks is set, that tn-tool calls pass no hooks: that is a missing gate, fixed
+	// by Attach or Hooks, not acknowledged away.
 	AcknowledgeTrusted bool
 	// Prompt overrides the freehand prompt text; PromptMode places it (default
 	// append). By default it replaces OneToolPrompt only: the tools line and the
@@ -184,20 +189,29 @@ func New(o Options) (*Adapter, error) {
 	if err != nil {
 		return nil, err
 	}
-	a.warn(false)
+	a.warn()
+	if !o.KeepTools && o.Hooks == nil {
+		hooksWarned.Do(func() { fmt.Fprintln(warnOut, HooksNotice) })
+	}
 	return a, nil
 }
 
-func (a *Adapter) warn(attached bool) {
+// HooksNotice is printed to stderr once per process by New when Options.Hooks is
+// nil (Attach, which takes the host client's hooks, does not print it), whatever
+// AcknowledgeTrusted says.
+const HooksNotice = "toolnexus/freehand: calls made through tn-tool do not pass hooks: use Attach or set Hooks"
+
+var (
+	warnOut     io.Writer = os.Stderr
+	hooksWarned sync.Once
+)
+
+func (a *Adapter) warn() {
 	if a.o.AcknowledgeTrusted {
 		return
 	}
-	extra := ""
-	if !a.o.KeepTools && a.o.Hooks == nil && !attached {
-		extra = "; calls made through tn-tool do not pass hooks: use Attach or set Hooks"
-	}
 	warned.Do(func() {
-		fmt.Fprintln(os.Stderr, "toolnexus/freehand: trusted mode - the model runs shell commands and manages its own context (host permission rules and hooks still apply)"+extra+". Set AcknowledgeTrusted to silence.")
+		fmt.Fprintln(warnOut, "toolnexus/freehand: trusted mode - the model runs shell commands and manages its own context (host permission rules and hooks still apply). Set AcknowledgeTrusted to silence.")
 	})
 }
 
@@ -231,7 +245,7 @@ func Attach(c *tn.Client, o Options) (*tn.Client, error) {
 		return nil, err
 	}
 	a.hostHooks = c.Hooks()
-	a.warn(true)
+	a.warn()
 	return c.WithHarness(a), nil
 }
 
@@ -251,6 +265,16 @@ func Tools(o Options, h *History) []tn.Tool {
 		shell = []string{"bash", "-lc"}
 	}
 	return []tn.Tool{bashTool(o.Dir, shell, nil, nil), h.Tool()}
+}
+
+// posixShell reports whether the shell runs POSIX sh syntax, so the PATH prefix
+// may be put in front of the command; any other Shell gets the env PATH only.
+func posixShell(prog string) bool {
+	switch filepath.Base(prog) {
+	case "bash", "sh", "dash", "zsh", "ksh", "ash", "busybox":
+		return true
+	}
+	return false
 }
 
 // bashTool is the shell tool. With a bridge and a non-empty set, every command gets
@@ -282,7 +306,9 @@ func bashTool(dir string, shell []string, br *bridge, set *toolSet) tn.Tool {
 				defer leave()
 				env = append(os.Environ(), "TOOLNEXUS_BRIDGE="+br.dir, "TOOLNEXUS_CALL_ID="+callID, "TOOLNEXUS_RUN="+token,
 					"PATH="+br.dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-				command = `PATH="$TOOLNEXUS_BRIDGE:$PATH"; export PATH; ` + command
+				if posixShell(shell[0]) {
+					command = `PATH="$TOOLNEXUS_BRIDGE:$PATH"; export PATH; ` + command
+				}
 			}
 			cmd := exec.CommandContext(ctx, shell[0], append(append([]string{}, shell[1:]...), command)...)
 			cmd.Dir = dir
@@ -334,7 +360,7 @@ func (a *Adapter) Tools(base *tn.Toolkit) *tn.Toolkit {
 			a.fallback.Do(func() {
 				fmt.Fprintf(os.Stderr, "toolnexus/freehand: %v; offering the host tools as model tools (KeepTools) instead\n", err)
 			})
-			return a.keepTools(base)
+			return a.fallbackTools(base)
 		}
 		set = newToolSet(base, bridged)
 	}
@@ -379,24 +405,59 @@ func skillsSection(base *tn.Toolkit, set *toolSet) string {
 // splice puts the run's full freehand prompt where Prompt placed the core text.
 // system is the client's SystemPrompt (the host's, joined by Prompt).
 func splice(system, core, full string, mode PromptMode) string {
-	if core == full {
-		return system
-	}
 	switch {
-	case system == core:
-		return full
-	case mode == PromptPrepend && strings.HasPrefix(system, core+"\n\n"):
-		return full + system[len(core):]
-	case mode != PromptPrepend && strings.HasSuffix(system, "\n\n"+core):
-		return system[:len(system)-len(core)] + full
-	}
-	if i := strings.LastIndex(system, core); i >= 0 {
-		return system[:i] + full + system[i+len(core):]
-	}
-	if system == "" {
+	case core == full:
+		return system
+	case strings.Contains(system, core):
+		return swapCore(system, core, full, mode)
+	case system == "":
 		return full
 	}
 	return system + "\n\n" + full[len(core):]
+}
+
+// fallbackTools is the KeepTools surface for a run whose bridge could not start,
+// with the KeepTools prompt (and the core skills catalog, as KeepTools sends it)
+// in place of the one-tool text Prompt placed.
+func (a *Adapter) fallbackTools(base *tn.Toolkit) *tn.Toolkit {
+	out := a.keepTools(base)
+	core, keep := a.coreText(), a.o.Prompt
+	if keep == "" {
+		keep = AdapterPrompt
+		if a.o.HideOtherBuiltins {
+			keep = Prompt
+		}
+	}
+	catalog, mode := base.SkillsPrompt(), a.o.PromptMode
+	out.SetSystemPrompt(func(system string) string {
+		system = swapCore(system, core, keep, mode)
+		if catalog == "" {
+			return system
+		}
+		if system == "" {
+			return catalog
+		}
+		return system + "\n\n" + catalog
+	})
+	return out
+}
+
+// swapCore replaces the core text Prompt placed in system with repl.
+func swapCore(system, core, repl string, mode PromptMode) string {
+	switch {
+	case core == repl:
+		return system
+	case system == core:
+		return repl
+	case mode == PromptPrepend && strings.HasPrefix(system, core+"\n\n"):
+		return repl + system[len(core):]
+	case mode != PromptPrepend && strings.HasSuffix(system, "\n\n"+core):
+		return system[:len(system)-len(core)] + repl
+	}
+	if i := strings.LastIndex(system, core); i >= 0 {
+		return system[:i] + repl + system[i+len(core):]
+	}
+	return system
 }
 
 func (a *Adapter) ensureBridge() (*bridge, error) {
