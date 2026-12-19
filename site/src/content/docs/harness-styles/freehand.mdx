@@ -36,13 +36,14 @@ the same shape under their own casing; the names are in the table on
 
 Runnable and hermetic (a mock model, bash on PATH, no network, no key):
 `golang/examples/freehandhistory`, run with `go run ./examples/freehandhistory` from `golang/`.
-The output below was recorded from that program on 2026-12-08.
+The output below was recorded from that program on 2026-12-19 (Go spike of OpenSpec
+`freehand-minimal-default`).
 
 ```text
-answer: "all done"  turns: 5  bash and history offered: true
-tools offered: apply_patch, bash, edit, glob, grep, history, question, read, todowrite, webfetch, write
+answer: "all done"  turns: 6  bash and history offered: true
+tools offered: bash, history
 prune events: [turn 4 stubbed [call_1]]
-meter lines stored in RunResult.Messages: 4
+meter lines stored in RunResult.Messages: 5
 what the model saw on its last turn:
   user  run three commands, then drop the first result
   tool  [pruned by model: call call_1]
@@ -53,12 +54,16 @@ what the model saw on its last turn:
   user  [meter] context 1.2k tokens | cache hit n/a | cost n/a
   tool  third-output
   user  [meter] context 1.2k tokens | cache hit n/a | cost n/a
+  tool  skill - Load a specialized skill when the task at hand matches one of the skills listed in the system prompt.
+  user  [meter] context 1.2k tokens | cache hit n/a | cost n/a
 ```
 
-Read it as: the toolkit had the default builtins, and they all stayed (freehand adds `history` and
-swaps in its own `bash`; `HideOtherBuiltins` removes the rest). The model asked to drop `call_1`;
-the drop applied on the next model call (the example sets `PruneEveryTurns: 1`) and the first tool
-result became a stub that names its call id.
+Read it as: the toolkit had the default builtins and the hello-world skill, and the model was offered
+only `bash` and `history` (Go; the other ports still offer every host tool until they catch up). The
+builtins other than `bash` were dropped; the `skill` tool stayed reachable from bash, and the last
+command, `tn-tool list`, listed it. The model asked to drop `call_1`; the drop applied on the next
+model call (the example sets `PruneEveryTurns: 1`) and the first tool result became a stub that names
+its call id.
 
 ## What the model gets
 
@@ -109,7 +114,7 @@ prompt, hooks, permission rules and toolkit all still apply.
 - A command that outlives its timeout is killed and the model sees `[exit: signal: killed]` appended.
 - Cleaning up context is the model's job. A model that never calls `history` pays for every byte of
   old output on every turn.
-- The meter line is not hidden from the transcript. In the recorded run above, four meter lines are
+- The meter line is not hidden from the transcript. In the recorded run above, five meter lines are
   stored in `RunResult.Messages`, one after each turn that reported usage. CHANGELOG 0.32.0 describes
   the meter line as persisting once in js, python and clojure; the Go run stores one per turn. Treat
   this as current behaviour, not a contract: SPEC does not pin it.

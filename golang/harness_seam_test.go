@@ -176,3 +176,32 @@ func TestMapToolsDoesNotMutateBase(t *testing.T) {
 		t.Fatal("nil base maps to an empty toolkit")
 	}
 }
+
+func TestToolkitSetSystemPromptReplacesCatalogJoinAndSkillsAccessor(t *testing.T) {
+	tk, err := CreateToolkit(context.Background(), Options{Builtins: false, SkillsDir: []string{"../examples/skills"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := CreateClient(ClientOptions{SystemPrompt: "HOST"})
+	if got := c.system(tk); got != "HOST\n\n"+tk.SkillsPrompt() {
+		t.Fatalf("default join changed: %q", got)
+	}
+	if sk := tk.Skills(); len(sk) != 1 || sk[0].Name != "hello-world" {
+		t.Fatalf("Skills() = %+v", sk)
+	}
+	mapped := tk.MapTools(func(x Tool) (Tool, bool) { return x, true })
+	mapped.SetSystemPrompt(func(s string) string { return s + "|mine" })
+	if got := c.system(mapped); got != "HOST|mine" {
+		t.Fatalf("SetSystemPrompt ignored: %q", got)
+	}
+	if got := c.system(mapped.MapTools(func(x Tool) (Tool, bool) { return x, true })); got != "HOST|mine" {
+		t.Fatal("MapTools must carry the system prompt func")
+	}
+	if c.system(tk) != "HOST\n\n"+tk.SkillsPrompt() || (*Toolkit)(nil).Skills() != nil {
+		t.Fatal("the source toolkit must be unaffected")
+	}
+	h := &Hooks{}
+	if CreateClient(ClientOptions{Hooks: h}).Hooks() != h || CreateClient(ClientOptions{}).Hooks() != nil {
+		t.Fatal("Client.Hooks")
+	}
+}

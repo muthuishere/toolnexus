@@ -1,6 +1,7 @@
 // freehandhistory: freehand as a harness adapter on the host's own client, run for
-// real against an in-process mock. Shows the tools the model sees, history drop by
-// call id, the batched prune, and the optional meter line. No network, no real key.
+// real against an in-process mock. Shows the tools the model sees (bash and history
+// only), history drop by call id, the batched prune, the optional meter line, and
+// a host skill reached from bash through tn-tool. No network, no real key.
 //
 //	go run ./examples/freehandhistory      (needs bash on PATH)
 package main
@@ -82,12 +83,14 @@ func main() {
 		bash("echo second-output"),
 		{"history", map[string]any{"drop": []string{"call_1"}}},
 		bash("echo third-output"),
+		bash("tn-tool list"), // the host's skill tool, reached through the shell
 	}}
 	srv := httptest.NewServer(m)
 	defer srv.Close()
 
-	// The host's own client, toolkit and prompt. Builtins on, so there is a builtin bash to replace.
-	tk, err := toolnexus.CreateToolkit(ctx, toolnexus.Options{Builtins: true})
+	// The host's own client, toolkit and prompt. Builtins on (freehand drops all but
+	// bash) and the shared hello-world skill (bridged: callable via tn-tool).
+	tk, err := toolnexus.CreateToolkit(ctx, toolnexus.Options{Builtins: true, SkillsDir: []string{"../examples/skills"}})
 	if err != nil {
 		log.Fatal(err)
 	}

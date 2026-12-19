@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"sort"
 	"sync"
 )
 
@@ -72,6 +73,9 @@ type Toolkit struct {
 	byName map[string]Tool
 	mcp    *McpSource
 	skill  *SkillSource
+	// systemPrompt, when set (by a harness, see SetSystemPrompt), builds the run's
+	// system prompt in place of the client's SystemPrompt + SkillsPrompt() join.
+	systemPrompt func(system string) string
 	// a2aConfig is the A2A inbound profile from a top-level `a2a` config block;
 	// Serve() falls back to it when no inline A2A option is given.
 	a2aConfig *A2AConfig
@@ -422,6 +426,44 @@ func (tk *Toolkit) executeCall(ctx context.Context, name string, args map[string
 		args = map[string]any{}
 	}
 	return tool.Execute(args, &ToolContext{Ctx: ctx, Answer: answer, CallID: callID})
+}
+
+// Skills returns the skills the toolkit's skill source loaded, sorted by name
+// (byte-wise, which is code-point order); nil when the toolkit has no skill source.
+func (tk *Toolkit) Skills() []SkillInfo {
+	if tk == nil || tk.skill == nil {
+		return nil
+	}
+	out := make([]SkillInfo, 0, len(tk.skill.Skills))
+	for _, s := range tk.skill.Skills {
+		out = append(out, s)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// SetSystemPrompt makes the client build the system prompt of a run over tk as
+// fn(system), where system is the client's SystemPrompt (after any harness
+// Prompt), instead of joining SystemPrompt and SkillsPrompt(). It is meant for a
+// harness's Tools result (a fresh toolkit), so the prompt can depend on the run's
+// toolkit; nil restores the default. Returns tk.
+func (tk *Toolkit) SetSystemPrompt(fn func(system string) string) *Toolkit {
+	if tk == nil {
+		return tk
+	}
+	tk.mu.Lock()
+	tk.systemPrompt = fn
+	tk.mu.Unlock()
+	return tk
+}
+
+func (tk *Toolkit) systemPromptFn() func(string) string {
+	if tk == nil {
+		return nil
+	}
+	tk.mu.RLock()
+	defer tk.mu.RUnlock()
+	return tk.systemPrompt
 }
 
 // SkillsPrompt returns the markdown skill catalog for the system prompt.

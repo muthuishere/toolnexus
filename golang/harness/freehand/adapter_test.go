@@ -82,7 +82,7 @@ func TestKit(t *testing.T) {
 	})
 }
 
-func TestMCPToolAndSkillStayReachable(t *testing.T) {
+func TestKeepToolsMCPToolAndSkillStayModelTools(t *testing.T) {
 	if _, err := exec.LookPath("node"); err != nil {
 		t.Skip("node not on PATH")
 	}
@@ -110,7 +110,7 @@ func TestMCPToolAndSkillStayReachable(t *testing.T) {
 		{ToolCalls: []tn.InProcessToolCall{{ID: "s1", Name: "skill", Arguments: map[string]any{"name": "hello-world"}}}},
 		say("ok")}}
 	c := tn.CreateInProcessClient(tn.InProcessOptions{Model: "m", Generate: s.gen, SystemPrompt: "HOST"})
-	c, err = freehand.Attach(c, freehand.Options{AcknowledgeTrusted: true, HideOtherBuiltins: true})
+	c, err = freehand.Attach(c, freehand.Options{AcknowledgeTrusted: true, KeepTools: true, HideOtherBuiltins: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +198,7 @@ func TestDenyRuleBlocksBashAndCancelKillsSleep(t *testing.T) {
 	}
 }
 
-func TestBashReplacesBuiltinAndHideOtherBuiltins(t *testing.T) {
+func TestKeepToolsBashReplacesBuiltinAndHideOtherBuiltins(t *testing.T) {
 	tk, _ := tn.CreateToolkit(context.Background(), tn.Options{})
 	tk.Register(tn.Tool{Name: "srv_ping", Source: tn.SourceMCP, Execute: func(map[string]any, *tn.ToolContext) (tn.ToolResult, error) { return tn.ToolResult{}, nil }})
 	var builtinBash tn.Tool
@@ -222,7 +222,7 @@ func TestBashReplacesBuiltinAndHideOtherBuiltins(t *testing.T) {
 		}
 		return
 	}
-	keep := newHarness(t, freehand.Options{}).Tools(tk)
+	keep := newHarness(t, freehand.Options{KeepTools: true}).Tools(tk)
 	if count(keep, "bash") != 1 || count(keep, "history") != 1 || count(keep, "srv_ping") != 1 || len(keep.Tools()) != len(tk.Tools())+1 {
 		t.Fatalf("bash must replace the builtin one-for-one: %d tools vs %d", len(keep.Tools()), len(tk.Tools()))
 	}
@@ -230,7 +230,7 @@ func TestBashReplacesBuiltinAndHideOtherBuiltins(t *testing.T) {
 	if got.Source == tn.SourceBuiltin || got.Hints != builtinBash.Hints {
 		t.Fatal("replacement keeps the builtin's hints but is a freehand tool")
 	}
-	hide := newHarness(t, freehand.Options{HideOtherBuiltins: true}).Tools(tk)
+	hide := newHarness(t, freehand.Options{KeepTools: true, HideOtherBuiltins: true}).Tools(tk)
 	for _, x := range hide.Tools() {
 		if x.Source == tn.SourceBuiltin {
 			t.Fatalf("builtin %s should be hidden", x.Name)

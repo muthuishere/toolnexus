@@ -686,6 +686,12 @@ func CreateClient(opts ClientOptions) *Client {
 	return &Client{opts: opts, http: httpClient, store: store, registry: newMetricsRegistry(), harnesses: harnesses}
 }
 
+// Hooks returns the hooks this client runs around every tool and model call
+// (the host's, chained with those of any harness already layered on it); nil
+// when none are set. A harness that runs tool calls on the model's behalf uses
+// them to gate those calls like the loop's own.
+func (c *Client) Hooks() *Hooks { return c.opts.Hooks }
+
 // Metrics renders the cumulative metrics as Prometheus text exposition format
 // (§8). Always valid — empty-but-valid (only # HELP/# TYPE lines) before any
 // activity. Byte-identical across ports. Mirrors js Client.metrics().
@@ -881,6 +887,9 @@ func hostOf(baseURL string) string {
 }
 
 func (c *Client) system(tk *Toolkit) string {
+	if fn := tk.systemPromptFn(); fn != nil {
+		return fn(c.opts.SystemPrompt)
+	}
 	parts := []string{}
 	if c.opts.SystemPrompt != "" {
 		parts = append(parts, c.opts.SystemPrompt)

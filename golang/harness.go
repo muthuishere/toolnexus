@@ -223,6 +223,7 @@ func (tk *Toolkit) MapTools(fn func(Tool) (Tool, bool)) *Toolkit {
 	defer tk.mu.RUnlock()
 	out.mcp, out.skill = tk.mcp, tk.skill
 	out.a2aConfig, out.mcpServerConfig = tk.a2aConfig, tk.mcpServerConfig
+	out.systemPrompt = tk.systemPrompt
 	for _, name := range tk.order {
 		t, keep := fn(tk.byName[name])
 		if !keep {
