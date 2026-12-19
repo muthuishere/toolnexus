@@ -112,7 +112,23 @@ func (c *Client) startRun(ctx context.Context) (context.Context, context.CancelF
 	if len(c.harnesses) == 0 {
 		return ctx, func() {}
 	}
-	return context.WithCancel(ctx)
+	ctx, cancel := context.WithCancel(ctx)
+	return ctx, func() {
+		// synchronous, before Run returns: context.AfterFunc callbacks run on
+		// their own goroutine, too late for a run that starts right after
+		for _, h := range c.harnesses {
+			if re, ok := h.(RunEnder); ok {
+				re.EndRun(ctx)
+			}
+		}
+		cancel()
+	}
+}
+
+// RunEnder is optional: the client calls EndRun with the run's context when the
+// run (or stream) returns, before control goes back to the caller.
+type RunEnder interface {
+	EndRun(ctx context.Context)
 }
 
 // withRunInfo sets a fresh RunInfo (an outer one is replaced).

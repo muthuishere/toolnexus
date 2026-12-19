@@ -185,8 +185,21 @@ func (a *Adapter) stateDirLocked(ri tn.RunInfo) (string, error) {
 	return dir, nil
 }
 
-// endRun runs when the run's context ends: the transcript is flushed and the run
-// forgotten (a conversation's next run reloads it from disk).
+// EndRun implements tn.RunEnder: the client calls it when the run returns, so
+// the run's state directory is free for the next run at once.
+func (a *Adapter) EndRun(ctx context.Context) {
+	ri, _ := tn.RunInfoFrom(ctx)
+	a.mu.Lock()
+	st := a.runs[ri.ID]
+	a.mu.Unlock()
+	if st != nil {
+		a.endRun(ri.ID, st)
+	}
+}
+
+// endRun runs when the run ends (EndRun, or the run's context ending): the
+// transcript is flushed and the run forgotten (a conversation's next run reloads
+// it from disk). Calling it twice is harmless.
 func (a *Adapter) endRun(id string, st *runState) {
 	st.mu.Lock()
 	if st.dirty {

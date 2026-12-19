@@ -1868,12 +1868,22 @@ func TestE2E_G_BridgeDirIsPrivateNoListenerNoNetworkTools(t *testing.T) {
 	e := newEnv(t)
 	p := newKProbe()
 	tk := buildKit(t, p)
+	// listeners are the listening TCP sockets THIS process holds (the host side
+	// of the harness): /proc/net/tcp is system-wide, and under go test ./...
+	// other packages' test servers come and go meanwhile.
 	listeners := func() string {
+		mine := map[string]bool{}
+		fds, _ := os.ReadDir("/proc/self/fd")
+		for _, fd := range fds {
+			if l, err := os.Readlink("/proc/self/fd/" + fd.Name()); err == nil && strings.HasPrefix(l, "socket:[") {
+				mine[strings.TrimSuffix(strings.TrimPrefix(l, "socket:["), "]")] = true
+			}
+		}
 		var all []string
 		for _, f := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
 			b, _ := os.ReadFile(f)
 			for _, ln := range strings.Split(string(b), "\n")[1:] {
-				if fs := strings.Fields(ln); len(fs) > 3 && fs[3] == "0A" {
+				if fs := strings.Fields(ln); len(fs) > 9 && fs[3] == "0A" && mine[fs[9]] {
 					all = append(all, f+" "+fs[1]+" "+fs[9])
 				}
 			}
