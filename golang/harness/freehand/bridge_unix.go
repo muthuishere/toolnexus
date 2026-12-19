@@ -17,7 +17,14 @@ func openRequestFIFO(path string) (*os.File, error) {
 	if err := syscall.Mkfifo(path, 0o600); err != nil {
 		return nil, err
 	}
-	return os.OpenFile(path, os.O_RDWR, 0)
+	// os.OpenFile does not hand a FIFO to the poller on darwin (the fd stays
+	// blocking and a read deadline cannot interrupt the reader, so Close hung);
+	// opening it O_NONBLOCK and wrapping it with NewFile does.
+	fd, err := syscall.Open(path, syscall.O_RDWR|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	return os.NewFile(uintptr(fd), path), nil
 }
 
 // writeReply opens tn-tool's reply FIFO without blocking (retrying until the script

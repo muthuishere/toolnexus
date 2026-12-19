@@ -90,7 +90,10 @@ func TestTnToolRacingCloseExitsNonZeroPromptly(t *testing.T) {
 			if o.el > 5*time.Second {
 				t.Fatalf("delay %v: tn-tool took %v", delay, o.el)
 			}
-			if !strings.HasPrefix(o.r.Output, "rc=") { // any code: served before Close, "bridge closed" (1) or no bridge (2)
+			// any code: served before Close, "bridge closed" (1) or no bridge (2); on
+			// darwin a tn-tool exec racing the bridge dir's removal can also be
+			// SIGKILLed by the kernel (bash then prints "Killed: 9", rc=137)
+			if got := stripTail(o.r.Output); !strings.HasPrefix(got, "rc=") && !strings.Contains(got, "Killed: 9") {
 				t.Fatalf("delay %v: %q", delay, o.r.Output)
 			}
 		case <-time.After(6 * time.Second):
@@ -127,7 +130,7 @@ func TestUncleanAndRelativeTMPDIR(t *testing.T) {
 		r, _ := run.Execute(context.Background(), "bash", map[string]any{"command": `tn-tool call files_read_file '{"path":"t"}'; echo " rc=$?"`, "timeout_seconds": 10})
 		bd := a.BridgeDir()
 		a.Close()
-		if r.Output != "contents of t rc=0\n" {
+		if stripTail(r.Output) != "contents of t rc=0\n" {
 			t.Fatalf("TMPDIR %q: %q", dir, r.Output)
 		}
 		if !filepath.IsAbs(bd) || filepath.Clean(bd) != bd {
@@ -147,7 +150,7 @@ func TestNonPOSIXShellGetsNoPrefix(t *testing.T) {
 	defer a.Close()
 	run := a.Tools(tk)
 	r, _ := run.Execute(context.Background(), "bash", map[string]any{"command": "import os\nprint('hi', os.environ['PATH'].split(':')[0] == os.environ['TOOLNEXUS_BRIDGE'])"})
-	if r.Output != "hi True\n" {
+	if stripTail(r.Output) != "hi True\n" {
 		t.Fatalf("python shell: %q", r.Output)
 	}
 }
@@ -325,20 +328,31 @@ func TestRequestSizesAroundTheAtomicThreshold(t *testing.T) {
 	}
 }
 
-// Review item 7: the exported prompt texts equal SPEC.md §8D freehand, copied
-// verbatim from the spec.
+// The exported prompt texts equal SPEC.md §8D freehand, copied verbatim from
+// the spec.
 func TestPromptTextsMatchSpecLiterals(t *testing.T) {
-	const oneTool = `You have one tool, bash, for a shell-like environment: run commands, write scripts, inspect and edit files. Each call is a fresh process, so keep state in files; set timeout_seconds for slow commands. Your context is yours to manage: when old tool output is no longer needed, call history with drop=[call ids] to replace those results with stubs. Work until the task is done, then answer briefly.`
-	const toolsLine3 = `3 more tools are callable from bash: run tn-tool list to see them, tn-tool help NAME for one's input, and tn-tool call NAME '<json>' to call one.`
-	const skills = `Skills (load one with tn-tool call skill '{"name":"NAME"}' before following it):`
-	if freehand.OneToolPrompt != oneTool {
-		t.Fatal("OneToolPrompt differs from SPEC ONE_TOOL")
+	const p1 = "You are a coding agent running inside a minimal framework: one loop sends this conversation to you, runs the tool you call, and appends its result. Nothing else is decided for you. How you approach the task, how you use your context and when you stop are yours to manage; do the task as efficiently and accurately as you can."
+	const p2 = "Tool: bash. Set timeout_s for a slow command; for a long job, start it detached and log to a file (nohup CMD > LOG 2>&1 &), then read the log later."
+	const p3 = `Your context is the file {transcript_path}, written by the framework after every turn. You can edit it with bash to remove, shorten or reorganize anything; if the file changed, your version is what is sent next. Keep it small and relevant. To look at an image, add {"type":"image","url":"file:///path/to/image.png"} as a part of an item in that file; you will see it on the next turn.`
+	const p4 = "After every turn the framework appends one line with the turn number, the context size, tokens and cost so far, and elapsed time. When the task is done, reply without calling a tool: that reply ends the task, so say what was produced and where."
+	const hist = "Your context is also yours to prune with the history tool: history drop=[call ids] stubs those tool results."
+	if freehand.SystemPrompt != p1+"\n\n"+p2+"\n\n"+p3+"\n\n"+p4 {
+		t.Fatal("SystemPrompt differs from SPEC §8D")
 	}
-	if freehand.ToolsLine(3) != toolsLine3 {
-		t.Fatal("ToolsLine differs from SPEC TOOLS_LINE")
+	if freehand.SystemPromptWithHistory != p1+"\n\n"+p2+"\n\n"+p3+"\n\n"+hist+"\n\n"+p4 || freehand.HistorySentence != hist {
+		t.Fatal("history sentence placement differs from SPEC §8D (after paragraph 3)")
 	}
-	if freehand.SkillsHeader != skills {
-		t.Fatal("SkillsHeader differs from SPEC SKILLS")
+	if got := freehand.ToolsLine(3, []string{"files", "git"}); got != "3 more tools are reachable from bash (files, git): tn-tool list [PREFIX] to see them, tn-tool help NAME for one's input, tn-tool call NAME '<json>' to call one." {
+		t.Fatalf("ToolsLine differs from SPEC: %q", got)
+	}
+	if got := freehand.ToolsLine(2, nil); got != "2 more tools are reachable from bash: tn-tool list [PREFIX] to see them, tn-tool help NAME for one's input, tn-tool call NAME '<json>' to call one." {
+		t.Fatalf("ToolsLine without servers: %q", got)
+	}
+	if freehand.SkillsHeader != "Skills (read a skill's SKILL.md when a task matches):" {
+		t.Fatal("SkillsHeader differs from SPEC")
+	}
+	if freehand.AttachmentsHeader != "Attachments (files on disk, open them from bash):" {
+		t.Fatal("AttachmentsHeader differs from SPEC")
 	}
 }
 

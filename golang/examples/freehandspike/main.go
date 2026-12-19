@@ -1,7 +1,7 @@
 // freehandspike: request size and tool count per turn for the same toolkit and the
 // same task under three surfaces: the plain client (no harness), freehand 0.32
 // (KeepTools: every host tool is a model tool) and the new default freehand (bash
-// + history; host tools and skills through tn-tool). Hermetic: an in-process mock
+// only; host tools and skills through tn-tool). Hermetic: an in-process mock
 // OpenAI-compatible server, simulated MCP-sourced tools, no network, no key.
 //
 // The scripted "model" does the same three things in every variant: load the
@@ -19,6 +19,7 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"sync"
 
@@ -105,6 +106,9 @@ func toolkit(ctx context.Context) *tn.Toolkit {
 	return tk
 }
 
+// failedTail is bash's tail line for a non-zero exit or a timeout.
+var failedTail = regexp.MustCompile(`\[exit [1-9][0-9]*, |\[killed after `)
+
 func bash(cmd string) call {
 	b, _ := json.Marshal(map[string]any{"command": cmd})
 	return call{"bash", string(b)}
@@ -121,7 +125,7 @@ func main() {
 	}{
 		{"plain client (no harness)", native, nil},
 		{"freehand 0.32 (KeepTools)", native, &freehand.Options{AcknowledgeTrusted: true, KeepTools: true}},
-		{"freehand default (bash+history, tn-tool)", viaBash, &freehand.Options{AcknowledgeTrusted: true}},
+		{"freehand default (bash, tn-tool)", viaBash, &freehand.Options{AcknowledgeTrusted: true}},
 	}
 	fmt.Println("| variant | turn | request bytes | system bytes | tools | tool names |")
 	fmt.Println("|---|---|---|---|---|---|")
@@ -143,7 +147,7 @@ func main() {
 			log.Fatalf("%s: status %q err %v", v.name, res.Status, err)
 		}
 		for i, tc := range res.ToolCalls {
-			if tc.IsError || strings.HasPrefix(tc.Output, "Unknown tool") || strings.Contains(tc.Output, "[exit:") {
+			if tc.IsError || strings.HasPrefix(tc.Output, "Unknown tool") || failedTail.MatchString(tc.Output) {
 				log.Fatalf("%s: call %d failed: %q", v.name, i, tc.Output)
 			}
 		}

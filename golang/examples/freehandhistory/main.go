@@ -1,7 +1,8 @@
 // freehandhistory: freehand as a harness adapter on the host's own client, run for
-// real against an in-process mock. Shows the tools the model sees (bash and history
-// only), history drop by call id, the batched prune, the optional meter line, and
-// a host skill reached from bash through tn-tool. No network, no real key.
+// real against an in-process mock. Shows the tools the model sees (bash, plus
+// history with KeepHistoryTool), history drop by call id, the batched prune, the
+// always-on meter line, and a host skill reached from bash through tn-tool. No
+// network, no real key.
 //
 //	go run ./examples/freehandhistory      (needs bash on PATH)
 package main
@@ -101,11 +102,11 @@ func main() {
 	var pruned []string
 	c, err := freehand.Attach(host, freehand.Options{
 		AcknowledgeTrusted: true,
-		PruneEveryTurns:    1, // apply a drop on the very next model call (default 4)
+		KeepHistoryTool:    true, // the default surface is bash only; this keeps history too
+		PruneEveryTurns:    1,    // apply a drop on the very next model call (default 4)
 		OnPrune: func(ev freehand.PruneEvent) {
 			pruned = append(pruned, fmt.Sprintf("turn %d stubbed %v", ev.Turn, ev.Stubbed))
 		},
-		Meter: &freehand.MeterOptions{}, // no Cost func: the line says cost n/a, never 0
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -127,12 +128,12 @@ func main() {
 	fmt.Println("tools offered:", strings.Join(m.tools, ", "))
 	fmt.Println("prune events:", pruned)
 	meters := 0
-	for _, msg := range res.Messages {
-		if mm, ok := msg.(map[string]any); ok && strings.HasPrefix(fmt.Sprint(mm["content"]), "[meter]") {
+	for _, msg := range m.last {
+		if strings.Contains(fmt.Sprint(msg["content"]), "[harness] turn ") {
 			meters++
 		}
 	}
-	fmt.Println("meter lines stored in RunResult.Messages:", meters)
+	fmt.Println("meter lines the model saw on its last turn (never stored in RunResult.Messages):", meters)
 	fmt.Println("what the model saw on its last turn:")
 	for _, msg := range m.last {
 		role := fmt.Sprint(msg["role"])

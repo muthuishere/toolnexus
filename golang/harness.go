@@ -2,9 +2,12 @@ package toolnexus
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"sync"
+	"sync/atomic"
+	"time"
 )
 
 // HarnessAPI is the version of the Harness interface. A harness built for another
@@ -44,6 +47,127 @@ type ClientOverrides struct {
 	MaxTurns int
 	// OnMetric is chained after the host's OnMetric (host first).
 	OnMetric func(MetricEvent)
+	// OnRejected is offered a request the provider refused with a status that is
+	// not a context overflow (e.g. 400 or 422), at most once per turn, before the
+	// error ends the run. A non-nil override with Messages or Send set retries the
+	// call once with it; nil lets the error stand. Freehand uses it to roll back an
+	// edited transcript the provider rejected. Layered harnesses are asked in
+	// order; the first override wins.
+	OnRejected func(ctx context.Context, ev RejectedEvent) (*LLMOverride, error)
+}
+
+// RejectedEvent is passed to ClientOverrides.OnRejected.
+type RejectedEvent struct {
+	Turn int
+	// Status and Body are the provider's (Body redacted, as on ProviderError).
+	Status int
+	Body   string
+	// Messages is what the refused request carried (LLMOverride.Send when set).
+	Messages []any
+}
+
+// RunInfo identifies the run a hook, tool or harness call belongs to. The loop
+// puts it on the run's context (hooks' ctx, ToolContext.Ctx); read it with
+// RunInfoFrom. It lets a harness keep per-run state when one client serves
+// several runs at once.
+type RunInfo struct {
+	// ID is unique per run in this process.
+	ID string
+	// ConversationID is the Ask / AskStream / StreamWithID id; empty for Run.
+	ConversationID string
+	// Style is the client's provider style.
+	Style ClientStyle
+}
+
+type runInfoKey struct{}
+type convIDKey struct{}
+
+var runSeq atomic.Int64
+
+// RunInfoFrom returns the run a context belongs to.
+func RunInfoFrom(ctx context.Context) (RunInfo, bool) {
+	if ctx == nil {
+		return RunInfo{}, false
+	}
+	ri, ok := ctx.Value(runInfoKey{}).(RunInfo)
+	return ri, ok
+}
+
+func withConversationID(ctx context.Context, id string) context.Context {
+	if id == "" {
+		return ctx
+	}
+	if ctx == nil { // Run/Ask accept a nil ctx (treated as Background)
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, convIDKey{}, id)
+}
+
+// withRunInfo starts a run: a fresh RunInfo (an outer one is replaced).
+func withRunInfo(ctx context.Context, style ClientStyle) context.Context {
+	if ctx == nil { // Run/Ask accept a nil ctx (treated as Background)
+		ctx = context.Background()
+	}
+	conv, _ := ctx.Value(convIDKey{}).(string)
+	if style == "" {
+		style = StyleOpenAI
+	}
+	return context.WithValue(ctx, runInfoKey{}, RunInfo{ID: fmt.Sprintf("run-%d-%d", time.Now().UnixNano(), runSeq.Add(1)), ConversationID: conv, Style: style})
+}
+
+// RunTools is optional: a harness that implements it gets the run's context
+// (RunInfoFrom) when the loop builds the run's toolkit, in place of Tools.
+type RunTools interface {
+	ToolsForRun(ctx context.Context, base *Toolkit) *Toolkit
+}
+
+// sendOr is the message list a request carries: send when set, else messages.
+func sendOr(send, messages []any) []any {
+	if send != nil {
+		return send
+	}
+	return messages
+}
+
+// applyRejected applies an OnRejected override to the working and sent lists.
+func applyRejected(ov *LLMOverride, messages, send []any) ([]any, []any) {
+	if ov.Messages != nil {
+		messages = ov.Messages
+	}
+	if ov.Send != nil {
+		send = ov.Send
+	}
+	return messages, send
+}
+
+// harnessRejected offers a refused request to the harnesses' OnRejected once per
+// turn. A context overflow is left to CompactOnOverflow.
+func (c *Client) harnessRejected(ctx context.Context, callErr error, asked *bool, sent []any, turn int) (*LLMOverride, bool, error) {
+	if c.opts.onRejected == nil || *asked {
+		return nil, false, nil
+	}
+	var pe *ProviderError
+	if !errors.As(callErr, &pe) || IsContextOverflow(pe.Status, pe.Body) {
+		return nil, false, nil
+	}
+	*asked = true
+	ov, err := c.opts.onRejected(ctx, RejectedEvent{Turn: turn, Status: pe.Status, Body: pe.Body, Messages: sent})
+	if err != nil {
+		return nil, false, err
+	}
+	if ov == nil || (ov.Messages == nil && ov.Send == nil) {
+		return nil, false, nil
+	}
+	return ov, true, nil
+}
+
+// streamUsage is one streamed call's usage: the run's sums minus their values
+// before the call.
+func streamUsage(u Usage, p, c, cr, cw int) Usage {
+	out := Usage{PromptTokens: u.PromptTokens - p, CompletionTokens: u.CompletionTokens - c,
+		CacheReadTokens: u.CacheReadTokens - cr, CacheWriteTokens: u.CacheWriteTokens - cw}
+	out.TotalTokens = out.PromptTokens + out.CompletionTokens
+	return out
 }
 
 // HarnessFactory builds a harness from a style-specific config value.
@@ -173,9 +297,15 @@ func (c *Client) Close() error {
 	return first
 }
 
-func (c *Client) withHarnessTools(tk *Toolkit) *Toolkit {
+func (c *Client) withHarnessTools(ctx context.Context, tk *Toolkit) *Toolkit {
 	for _, h := range c.harnesses {
-		if out := h.Tools(tk); out != nil {
+		var out *Toolkit
+		if rt, ok := h.(RunTools); ok {
+			out = rt.ToolsForRun(ctx, tk)
+		} else {
+			out = h.Tools(tk)
+		}
+		if out != nil {
 			tk = out
 		}
 	}
@@ -195,6 +325,18 @@ func applyHarness(opts ClientOptions, h Harness) ClientOptions {
 		}
 		if opts.MaxTurns == 0 && ov.MaxTurns > 0 {
 			opts.MaxTurns = ov.MaxTurns
+		}
+		if ov.OnRejected != nil {
+			if prev, mine := opts.onRejected, ov.OnRejected; prev == nil {
+				opts.onRejected = mine
+			} else {
+				opts.onRejected = func(ctx context.Context, ev RejectedEvent) (*LLMOverride, error) {
+					if o, err := prev(ctx, ev); err != nil || o != nil {
+						return o, err
+					}
+					return mine(ctx, ev)
+				}
+			}
 		}
 		if ov.OnMetric != nil {
 			host, mine := opts.OnMetric, ov.OnMetric
@@ -298,6 +440,9 @@ func ChainHooks(hs ...*Hooks) *Hooks {
 				}
 				if ov.Model != "" {
 					merged.Model, ev.Model = ov.Model, ov.Model
+				}
+				if ov.Send != nil {
+					merged.Send = ov.Send
 				}
 			}
 			return merged, nil

@@ -42,12 +42,24 @@ import (
 
 // ---- the spec's pinned texts (copied from SPEC.md, not from the implementation) ----
 
-const specOneTool = `You have one tool, bash, for a shell-like environment: run commands, write scripts, inspect and edit files. Each call is a fresh process, so keep state in files; set timeout_seconds for slow commands. Your context is yours to manage: when old tool output is no longer needed, call history with drop=[call ids] to replace those results with stubs. Work until the task is done, then answer briefly.`
+// specOneTool is the pinned freehand system prompt with its placeholder (SPEC.md
+// §8D; wreq.system() puts the placeholder back in place of the run's path).
+const specOneTool = "You are a coding agent running inside a minimal framework: one loop sends this conversation to you, runs the tool you call, and appends its result. Nothing else is decided for you. How you approach the task, how you use your context and when you stop are yours to manage; do the task as efficiently and accurately as you can.\n\n" +
+	"Tool: bash. Set timeout_s for a slow command; for a long job, start it detached and log to a file (nohup CMD > LOG 2>&1 &), then read the log later.\n\n" +
+	`Your context is the file {transcript_path}, written by the framework after every turn. You can edit it with bash to remove, shorten or reorganize anything; if the file changed, your version is what is sent next. Keep it small and relevant. To look at an image, add {"type":"image","url":"file:///path/to/image.png"} as a part of an item in that file; you will see it on the next turn.` + "\n\n" +
+	"After every turn the framework appends one line with the turn number, the context size, tokens and cost so far, and elapsed time. When the task is done, reply without calling a tool: that reply ends the task, so say what was produced and where."
 
-const specSkillsHeader = `Skills (load one with tn-tool call skill '{"name":"NAME"}' before following it):`
+// specWithHistory is specOneTool with the KeepHistoryTool sentence after paragraph 3.
+var specWithHistory = strings.Replace(specOneTool, "the next turn.\n\n", "the next turn.\n\nYour context is also yours to prune with the history tool: history drop=[call ids] stubs those tool results.\n\n", 1)
 
-func specToolsLine(n int) string {
-	return fmt.Sprintf("%d more tools are callable from bash: run tn-tool list to see them, tn-tool help NAME for one's input, and tn-tool call NAME '<json>' to call one.", n)
+const specSkillsHeader = "Skills (read a skill's SKILL.md when a task matches):"
+
+func specToolsLine(n int, servers ...string) string {
+	s := ""
+	if len(servers) > 0 {
+		s = " (" + strings.Join(servers, ", ") + ")"
+	}
+	return fmt.Sprintf("%d more tools are reachable from bash%s: tn-tool list [PREFIX] to see them, tn-tool help NAME for one's input, tn-tool call NAME '<json>' to call one.", n, s)
 }
 
 func stubOf(id string) string { return "[pruned by model: call " + id + "]" }
@@ -91,12 +103,42 @@ func parseReq(raw []byte) *wreq {
 	return r
 }
 
+// system is the request's system prompt with the run's transcript path put back
+// as {transcript_path}, so it compares with the spec text.
 func (r *wreq) system() string {
 	if len(r.M) > 0 && r.M[0]["role"] == "system" {
 		s, _ := r.M[0]["content"].(string)
+		const a, b = "Your context is the file ", ", written by the framework"
+		if i := strings.Index(s, a); i >= 0 {
+			if j := strings.Index(s[i:], b); j >= 0 {
+				s = s[:i+len(a)] + "{transcript_path}" + s[i+j:]
+			}
+		}
 		return s
 	}
 	return ""
+}
+
+// block is the first-message context block (the first user message).
+func (r *wreq) block() string {
+	for _, m := range r.M {
+		if m["role"] == "user" {
+			s, _ := m["content"].(string)
+			return s
+		}
+	}
+	return ""
+}
+
+// rawOut is the tool message content as sent (with bash's tail line).
+func (r *wreq) rawOut(id string) string {
+	for _, m := range r.M {
+		if m["role"] == "tool" && m["tool_call_id"] == id {
+			s, _ := m["content"].(string)
+			return s
+		}
+	}
+	return "<absent>"
 }
 
 func (r *wreq) nTool() int {
@@ -109,15 +151,14 @@ func (r *wreq) nTool() int {
 	return n
 }
 
-// out is the content of the tool message answering call id ("<absent>" when missing).
+// out is the output of the command answering call id, without bash's tail line
+// ("<absent>" when missing).
 func (r *wreq) out(id string) string {
-	for _, m := range r.M {
-		if m["role"] == "tool" && m["tool_call_id"] == id {
-			s, _ := m["content"].(string)
-			return s
-		}
+	s := r.rawOut(id)
+	if s == "<absent>" || strings.HasPrefix(s, "[pruned by model") {
+		return s
 	}
-	return "<absent>"
+	return stripTail(s)
 }
 
 type wcall struct{ ID, Name, Args string }
@@ -404,27 +445,13 @@ func bridgedNames(tk *tn.Toolkit) []string {
 	return out
 }
 
-// expectedSystem is the full system prompt the spec pins for a run over tk.
-func expectedSystem(host string, tk *tn.Toolkit) string {
-	core := specOneTool
-	if n := len(bridgedNames(tk)); n > 0 {
-		core += "\n\n" + specToolsLine(n)
-	}
-	var lines []string
-	sks := tk.Skills()
-	sort.Slice(sks, func(i, j int) bool { return sks[i].Name < sks[j].Name })
-	for _, s := range sks {
-		if s.Description != "" {
-			lines = append(lines, "- "+s.Name+": "+s.Description)
-		}
-	}
-	if len(lines) > 0 {
-		core += "\n\n" + specSkillsHeader + "\n" + strings.Join(lines, "\n")
-	}
+// expectedSystem is the full system prompt the spec pins (placeholder form): the
+// pinned text never varies with the toolkit.
+func expectedSystem(host string, _ *tn.Toolkit) string {
 	if host == "" {
-		return core
+		return specOneTool
 	}
-	return host + "\n\n" + core
+	return host + "\n\n" + specOneTool
 }
 
 func attach(t *testing.T, e *env, host *tn.Client, o freehand.Options) *tn.Client {
@@ -565,7 +592,7 @@ func TestE2E_A_ToolSurfaceAndPromptAcrossAllTurns(t *testing.T) {
 	if len(reqs) != 4 {
 		t.Fatalf("want 4 model requests, got %d", len(reqs))
 	}
-	assertToolsAre(t, reqs, "bash", "history")
+	assertToolsAre(t, reqs, "bash")
 	want := expectedSystem("HOST PROMPT", tk)
 	for i, r := range reqs {
 		if r.system() != want {
@@ -579,7 +606,7 @@ func TestE2E_A_ToolSurfaceAndPromptAcrossAllTurns(t *testing.T) {
 		}
 	}
 	n := len(bridgedNames(tk))
-	if !strings.Contains(reqs[0].system(), specToolsLine(n)) {
+	if !strings.Contains(reqs[0].block(), specToolsLine(n)) {
 		t.Errorf("tools line for %d tools missing", n)
 	}
 	if got := out(reqs[3], "c3"); got != "5" {
@@ -611,7 +638,7 @@ func TestE2E_A_ToolsArrayDoesNotGrowWithHostTools(t *testing.T) {
 			}
 			l := newLLM(t, func(r *wreq) wstep {
 				if r.nTool() == 0 {
-					return do(bash("c1", "tn-tool list | wc -l; command -v tn-tool >/dev/null && echo has || echo none"))
+					return do(bash("c1", "tn-tool list | wc -l | tr -d ' '; command -v tn-tool >/dev/null && echo has || echo none"))
 				}
 				return fsay("fin")
 			})
@@ -621,16 +648,16 @@ func TestE2E_A_ToolsArrayDoesNotGrowWithHostTools(t *testing.T) {
 				t.Fatalf("status %q", res.Status)
 			}
 			reqs := l.Reqs()
-			assertToolsAre(t, reqs, "bash", "history")
+			assertToolsAre(t, reqs, "bash")
 			wantSys := "HOST\n\n" + specOneTool
-			if n > 0 {
-				wantSys += "\n\n" + specToolsLine(n)
-			}
 			if reqs[0].system() != wantSys {
 				t.Errorf("system prompt\n got: %q\nwant: %q", reqs[0].system(), wantSys)
 			}
+			if n > 0 && !strings.Contains(reqs[0].block(), specToolsLine(n)) {
+				t.Errorf("context block lacks the tools line for %d tools: %q", n, reqs[0].block())
+			}
 			if n == 0 {
-				if strings.Contains(reqs[0].system(), "tn-tool list") {
+				if strings.Contains(reqs[0].block(), "tn-tool list") {
 					t.Error("no bridged tools: prompt must have no tools line")
 				}
 				if got := reqs[1].out("c1"); !strings.HasSuffix(got, "none\n") {
@@ -659,7 +686,7 @@ func TestE2E_A_EmptyToolkitPromptIsExactlyTheOneToolPrompt(t *testing.T) {
 	c := attach(t, e, l.client(nil), freehand.Options{}) // no host prompt
 	runTask(t, c, tk, "go")
 	reqs := l.Reqs()
-	assertToolsAre(t, reqs, "bash", "history")
+	assertToolsAre(t, reqs, "bash")
 	if reqs[0].system() != specOneTool {
 		t.Errorf("empty toolkit + empty host prompt: system must be exactly the one-tool prompt, got %q", reqs[0].system())
 	}
@@ -743,7 +770,7 @@ func TestE2E_B_FreehandWorkflowEndToEnd(t *testing.T) {
 			if want := "files_read_file\nRead a file from the project.\nPaths are relative.\n" + string(schema) + "\n"; r.out("c2") != want {
 				bad("help output %q, want %q", r.out("c2"), want)
 			}
-			sys := r.system()
+			sys := r.block()
 			i := strings.Index(sys, specSkillsHeader)
 			m := skillRe.FindStringSubmatch(sys[max(i, 0):])
 			name := "hello-world"
@@ -790,7 +817,7 @@ func TestE2E_B_FreehandWorkflowEndToEnd(t *testing.T) {
 		}
 		return fsay("all done: skill loaded, file written")
 	})
-	c := attach(t, e, l.client(func(o *tn.ClientOptions) { o.SystemPrompt = "HOST PROMPT" }), freehand.Options{PruneEveryTurns: 1})
+	c := attach(t, e, l.client(func(o *tn.ClientOptions) { o.SystemPrompt = "HOST PROMPT" }), freehand.Options{PruneEveryTurns: 1, KeepHistoryTool: true})
 	res := runTask(t, c, tk, "do the thing")
 	for _, pr := range problems {
 		t.Error(pr)
@@ -802,9 +829,9 @@ func TestE2E_B_FreehandWorkflowEndToEnd(t *testing.T) {
 	if len(reqs) != 8 {
 		t.Errorf("want 8 model requests, got %d", len(reqs))
 	}
-	assertToolsAre(t, reqs, "bash", "history")
+	assertToolsAre(t, reqs, "bash", "history") // KeepHistoryTool: this workflow prunes with history
 	assertPrefixStable(t, reqs)
-	if reqs[0].system() != expectedSystem("HOST PROMPT", tk) {
+	if reqs[0].system() != "HOST PROMPT\n\n"+specWithHistory {
 		t.Errorf("system prompt not the spec prompt: %q", reqs[0].system())
 	}
 	// the bridged tool really ran, once, with the exact decoded argument
@@ -884,7 +911,7 @@ func TestE2E_B_RealStdioMCPServerThroughTnTool(t *testing.T) {
 		t.Fatalf("status %q", res.Status)
 	}
 	reqs := l.Reqs()
-	assertToolsAre(t, reqs, "bash", "history")
+	assertToolsAre(t, reqs, "bash")
 	if got := reqs[2].out("c2"); got != direct.Output+" rc=0\n" {
 		t.Errorf("real MCP tool via tn-tool = %q, direct = %q", got, direct.Output)
 	}
@@ -1145,8 +1172,8 @@ func TestE2E_D_ExitCodesAndStderr(t *testing.T) {
 		"tn-tool: unknown tool nope\n rc=2\n",
 		"", // checked by prefix below
 		"", // not an object: also invalid arguments
-		"tn-tool: usage: tn-tool list | help NAME | call NAME [JSON]\n rc=2\n",
-		"tn-tool: usage: tn-tool list | help NAME | call NAME [JSON]\n rc=2\n",
+		"tn-tool: usage: tn-tool list [PREFIX] | help NAME | call NAME [JSON]\n rc=2\n",
+		"tn-tool: usage: tn-tool list [PREFIX] | help NAME | call NAME [JSON]\n rc=2\n",
 		"boom: no such file rc=1\n",
 		"boom: no such file rc=1\n", // IsError output is on stdout, exit 1
 		"kaboom from tool rc=1\n",
@@ -1198,7 +1225,7 @@ func TestE2E_D_LargeArgsLargeOutputBinaryAndParallel(t *testing.T) {
 		}
 		return fsay("fin")
 	})
-	c := attach(t, e, l.client(func(o *tn.ClientOptions) { o.Hooks = hooks }), freehand.Options{})
+	c := attach(t, e, l.client(func(o *tn.ClientOptions) { o.Hooks = hooks }), freehand.Options{ToolOutputMaxChars: -1}) // byte-exact bridge, no bash cap
 	res := runTask(t, c, tk, "go")
 	if res.Status != "done" {
 		t.Fatalf("status %q", res.Status)
@@ -1309,7 +1336,7 @@ func TestE2E_D_ConcurrentRunsOnOneAdapterSeeOnlyTheirOwnToolkit(t *testing.T) {
 	alpha, beta := mk("alpha"), mk("beta")
 	l := newLLM(t, func(r *wreq) wstep {
 		who := "beta"
-		if strings.Contains(r.system(), "alpha-skill") {
+		if strings.Contains(r.block(), "alpha-skill") {
 			who = "alpha"
 		}
 		if r.nTool() == 0 {
@@ -1348,12 +1375,12 @@ func TestE2E_D_ConcurrentRunsOnOneAdapterSeeOnlyTheirOwnToolkit(t *testing.T) {
 				bashOut = tc.Output
 			}
 		}
-		if !strings.Contains(bashOut, "only_"+who+" - "+who+" tool\n") || strings.Contains(bashOut, other) || !strings.HasSuffix(bashOut, who+" ran") {
+		if !strings.Contains(bashOut, "only_"+who+" - "+who+" tool\n") || strings.Contains(bashOut, other) || !strings.HasSuffix(stripTail(bashOut), who+" ran") {
 			t.Errorf("%s run's tn-tool saw %q", who, bashOut)
 		}
 	}
 	for _, r := range l.Reqs() {
-		sys := r.system()
+		sys := r.block() // skills and the tools line live in the first-message context block
 		for _, who := range []string{"alpha", "beta"} {
 			if strings.Contains(sys, who+"-skill") && strings.Contains(sys, map[string]string{"alpha": "beta", "beta": "alpha"}[who]+"-skill") {
 				t.Errorf("a prompt lists both runs' skills: %q", sys)
@@ -1571,11 +1598,11 @@ func TestE2E_E_TimeoutKillsRunawayCommandAndAppendsExitNote(t *testing.T) {
 		t.Fatalf("status %q", res.Status)
 	}
 	last := l.Reqs()[2]
-	if got := last.out("c1"); !strings.Contains(got, "started") || strings.Contains(got, "late") || !strings.Contains(got, "[exit:") {
+	if got := last.rawOut("c1"); got != "started\n\n[killed after 1s timeout]" {
 		t.Errorf("timed-out command result %q", got)
 	}
-	if got := last.out("c2"); got != "fine\n\n[exit: exit status 3]" {
-		t.Errorf("non-zero exit note %q", got)
+	if got := last.rawOut("c2"); !regexp.MustCompile(`^fine\n\n\[exit 3, \d+\.\ds\]$`).MatchString(got) {
+		t.Errorf("non-zero exit tail line %q", got)
 	}
 	waitNoProcs(t, "sleep 7313", 3*time.Second)
 }
@@ -1742,8 +1769,8 @@ func TestE2E_F_DeprecatedStandaloneClientRunsAndHistoryAcceptsDropAndPrune(t *te
 		t.Fatalf("res %+v err %v", res, err)
 	}
 	reqs := l.Reqs()
-	assertToolsAre(t, reqs, "bash", "history")
-	if got := reqs[0].system(); got != specOneTool {
+	assertToolsAre(t, reqs, "bash", "history") // the deprecated client keeps its history tool
+	if got := reqs[0].system(); got != specWithHistory {
 		t.Errorf("stand-alone client prompt on an empty toolkit: %q", got)
 	}
 	after3 := reqs[3] // first request after history{drop:[c1]}
@@ -1780,7 +1807,7 @@ func TestE2E_F_DefaultPruneBatchesNotImmediately(t *testing.T) {
 		}
 		return fsay("fin")
 	})
-	c := attach(t, e, l.client(nil), freehand.Options{}) // PruneEveryTurns default (4)
+	c := attach(t, e, l.client(nil), freehand.Options{KeepHistoryTool: true}) // PruneEveryTurns default (4)
 	runTask(t, c, tk, "go")
 	reqs := l.Reqs()
 	if reqs[2].out("c1") == stubOf("c1") {
@@ -1826,12 +1853,10 @@ func TestE2E_F_NoCompactionByDefaultKeepHostCompactionOptsBackIn(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		res, err := c.Run(ctx, "go", tk)
 		cancel()
-		if keep {
-			if err != nil || res.Text != "fin" || compacted.Load() != 1 {
-				t.Errorf("KeepHostCompaction: err %v text %q compactions %d", err, res.Text, compacted.Load())
-			}
-		} else if err == nil || compacted.Load() != 0 {
-			t.Errorf("freehand must not compact (the model prunes its own history): err %v compactions %d", err, compacted.Load())
+		// SPEC §8D: the host's reactive overflow compaction stays as the last resort,
+		// with or without KeepHostCompaction (which only keeps stop recovery too).
+		if err != nil || res.Text != "fin" || compacted.Load() != 1 {
+			t.Errorf("keep=%v: err %v text %q compactions %d", keep, err, res.Text, compacted.Load())
 		}
 	}
 }
@@ -2072,10 +2097,10 @@ func TestE2E_Stream_FreehandOverSSE(t *testing.T) {
 	if len(toolCalls) != 1 || toolCalls[0].Name != "bash" || toolCalls[0].ID != "c1" {
 		t.Errorf("tool_call events: %+v", toolCalls)
 	}
-	if len(toolResults) != 1 || toolResults[0].Output != tricky || toolResults[0].IsError {
+	if len(toolResults) != 1 || stripTail(toolResults[0].Output) != tricky || toolResults[0].IsError {
 		t.Errorf("tool_result events: %+v", toolResults)
 	}
-	assertToolsAre(t, l.Reqs(), "bash", "history")
+	assertToolsAre(t, l.Reqs(), "bash")
 	if sys := l.Reqs()[0].system(); sys != expectedSystem("HOST", tk) {
 		t.Errorf("streamed run system prompt: %q", sys)
 	}

@@ -160,19 +160,56 @@ func runBash(t *testing.T, a *freehand.Adapter, tk *tn.Toolkit, hooks *tn.Hooks,
 	last := s.reqs[len(s.reqs)-1]
 	out := make([]string, len(cmds))
 	for i := range cmds {
-		out[i] = toolMsg(last, fmt.Sprintf("c%d", i+1))
+		out[i] = stripTail(toolMsg(last, fmt.Sprintf("c%d", i+1)))
 	}
 	return out, s
 }
 
-func TestDefaultSurfaceIsBashAndHistoryWithPinnedPrompt(t *testing.T) {
+// stripTail removes bash's tail line ("\n[exit N, S.Ss]" / "[killed after Ts
+// timeout]"), leaving exactly the command's output: the harness puts one newline
+// between a non-empty output and the tail.
+func stripTail(s string) string {
+	for _, mark := range []string{"[exit ", "[killed after "} {
+		if i := strings.LastIndex(s, mark); i >= 0 && strings.HasSuffix(s, "]") {
+			if i == 0 {
+				return ""
+			}
+			return strings.TrimSuffix(s[:i], "\n")
+		}
+	}
+	return s
+}
+
+// pinnedSystem checks that sys is the pinned freehand prompt for some transcript
+// path, placed by before/after, and returns that path.
+func pinnedSystem(t *testing.T, sys, before, after string) string {
+	t.Helper()
+	i := strings.Index(sys, "Your context is the file ")
+	j := strings.Index(sys, ", written by the framework")
+	if i < 0 || j < i {
+		t.Fatalf("no transcript path in system prompt %q", sys)
+	}
+	path := sys[i+len("Your context is the file ") : j]
+	want := before + strings.ReplaceAll(freehand.SystemPrompt, freehand.TranscriptPlaceholder, path) + after
+	if sys != want {
+		t.Fatalf("system prompt:\n%q\nwant\n%q", sys, want)
+	}
+	if !strings.HasSuffix(path, "/transcript.json") {
+		t.Fatalf("transcript path %q", path)
+	}
+	return path
+}
+
+func TestDefaultSurfaceIsBashOnlyWithPinnedPrompt(t *testing.T) {
 	tk := examplesKit(t, newProbe())
 	tk.Register(tn.RelayTool("ask_host", "the host answers", tn.JSONSchema{"type": "object"}))
 	a := newHarness(t, freehand.Options{})
 	defer a.Close()
 	_, s := runBash(t, a, tk, nil, "true")
-	if got := strings.Join(toolNames(s.reqs[0]), ","); got != "bash,history,ask_host" {
-		t.Fatalf("tools offered = %s", got)
+	for i, r := range s.reqs {
+		if got := strings.Join(toolNames(r), ","); got != "bash,ask_host" {
+			t.Fatalf("req %d tools offered = %s", i, got)
+		}
 	}
 	bridged := 0
 	for _, x := range tk.Tools() {
@@ -183,17 +220,7 @@ func TestDefaultSurfaceIsBashAndHistoryWithPinnedPrompt(t *testing.T) {
 	if bridged != 7 { // skill + 6 host tools
 		t.Fatalf("bridged = %d", bridged)
 	}
-	want := "HOST\n\n" + freehand.OneToolPrompt + "\n\n" + freehand.ToolsLine(7) + "\n\n" + freehand.SkillsHeader + "\n- hello-world: " + helloDesc
-	if got := systemOf(s.reqs[0]); got != want {
-		t.Fatalf("system prompt:\n%q\nwant\n%q", got, want)
-	}
-	// byte-pinned texts (SPEC §8D)
-	if freehand.ToolsLine(7) != "7 more tools are callable from bash: run tn-tool list to see them, tn-tool help NAME for one's input, and tn-tool call NAME '<json>' to call one." {
-		t.Fatal("TOOLS_LINE drifted")
-	}
-	if freehand.SkillsHeader != `Skills (load one with tn-tool call skill '{"name":"NAME"}' before following it):` {
-		t.Fatal("SKILLS header drifted")
-	}
+	pinnedSystem(t, systemOf(s.reqs[0]), "HOST\n\n", "")
 	if strings.Contains(systemOf(s.reqs[0]), tn.SkillsPromptPreamble) || strings.Contains(systemOf(s.reqs[0]), "## Available Skills") {
 		t.Fatal("the core skills catalog must not be sent under default freehand")
 	}
@@ -207,11 +234,13 @@ func TestEmptyToolkitHasNoToolsLineNoSkillsNoBridge(t *testing.T) {
 	a := newHarness(t, freehand.Options{})
 	defer a.Close()
 	_, s := runBash(t, a, emptyToolkit(t), nil, "command -v tn-tool || echo absent")
-	if got := strings.Join(toolNames(s.reqs[0]), ","); got != "bash,history" {
+	if got := strings.Join(toolNames(s.reqs[0]), ","); got != "bash" {
 		t.Fatalf("tools = %s", got)
 	}
-	if got := systemOf(s.reqs[0]); got != "HOST\n\n"+freehand.OneToolPrompt {
-		t.Fatalf("system = %q", got)
+	pinnedSystem(t, systemOf(s.reqs[0]), "HOST\n\n", "")
+	block, _ := s.reqs[0].Messages[1].(map[string]any)["content"].(string)
+	if !strings.HasPrefix(block, "Environment: cwd ") || strings.Contains(block, "\n") {
+		t.Fatalf("an empty toolkit's context block is the environment line only: %q", block)
 	}
 	if a.BridgeDir() != "" {
 		t.Fatal("no bridged tools => no bridge")
@@ -220,27 +249,32 @@ func TestEmptyToolkitHasNoToolsLineNoSkillsNoBridge(t *testing.T) {
 	if got := strings.Join(toolNames(func() tn.InProcessRequest {
 		_, s := runBash(t, a, nil, nil, "true")
 		return s.reqs[0]
-	}()), ","); got != "bash,history" {
+	}()), ","); got != "bash" {
 		t.Fatalf("nil toolkit tools = %s", got)
 	}
 }
 
-func TestPromptOverrideAndModesKeepToolsLine(t *testing.T) {
+func TestPromptOverrideAndModes(t *testing.T) {
 	tk := examplesKit(t, newProbe())
 	for _, tc := range []struct {
-		o    freehand.Options
-		want string
+		o             freehand.Options
+		before, after string
+		exact         string
 	}{
-		{freehand.Options{Prompt: "FH"}, "HOST\n\nFH\n\n" + freehand.ToolsLine(7) + "\n\n" + freehand.SkillsHeader + "\n- hello-world: " + helloDesc},
-		{freehand.Options{PromptMode: freehand.PromptPrepend}, freehand.OneToolPrompt + "\n\n" + freehand.ToolsLine(7) + "\n\n" + freehand.SkillsHeader + "\n- hello-world: " + helloDesc + "\n\nHOST"},
-		{freehand.Options{PromptMode: freehand.PromptReplace}, freehand.OneToolPrompt + "\n\n" + freehand.ToolsLine(7) + "\n\n" + freehand.SkillsHeader + "\n- hello-world: " + helloDesc},
+		{o: freehand.Options{Prompt: "FH"}, exact: "HOST\n\nFH"},
+		{o: freehand.Options{PromptMode: freehand.PromptPrepend}, after: "\n\nHOST"},
+		{o: freehand.Options{PromptMode: freehand.PromptReplace}},
 	} {
 		a := newHarness(t, tc.o)
 		_, s := runBash(t, a, tk, nil, "true")
 		a.Close()
-		if got := systemOf(s.reqs[0]); got != tc.want {
-			t.Fatalf("%+v:\n%q\nwant\n%q", tc.o, got, tc.want)
+		if tc.exact != "" {
+			if got := systemOf(s.reqs[0]); got != tc.exact {
+				t.Fatalf("%+v: %q", tc.o, got)
+			}
+			continue
 		}
+		pinnedSystem(t, systemOf(s.reqs[0]), tc.before, tc.after)
 	}
 }
 
@@ -316,7 +350,7 @@ func TestTnToolExitCodesAndUsageErrors(t *testing.T) {
 	if outs[2] != "boom: no such file rc=1\n" {
 		t.Fatalf("IsError: %q", outs[2])
 	}
-	if outs[3] != "tn-tool: usage: tn-tool list | help NAME | call NAME [JSON]\nrc=2\n" {
+	if outs[3] != "tn-tool: usage: tn-tool list [PREFIX] | help NAME | call NAME [JSON]\nrc=2\n" {
 		t.Fatalf("usage: %q", outs[3])
 	}
 	if outs[4] != "tn-tool: unknown tool nope\nrc=2\n" {
@@ -586,7 +620,7 @@ func TestRealMCPServerThroughTnTool(t *testing.T) {
 		t.Fatal(err)
 	}
 	outs, s := runBash(t, nil, tk, nil, `tn-tool call `+name+` '{"ms":1}'; echo " rc=$?"`)
-	if strings.Join(toolNames(s.reqs[0]), ",") != "bash,history" {
+	if strings.Join(toolNames(s.reqs[0]), ",") != "bash" {
 		t.Fatal("MCP tool must not be a model tool")
 	}
 	if outs[0] != direct.Output+" rc=0\n" {

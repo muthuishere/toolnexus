@@ -31,7 +31,7 @@ const tnToolScript = `#!/bin/sh
 LC_ALL=C
 export LC_ALL
 usage() {
-	printf '%s\n' 'tn-tool: usage: tn-tool list | help NAME | call NAME [JSON]' >&2
+	printf '%s\n' 'tn-tool: usage: tn-tool list [PREFIX] | help NAME | call NAME [JSON]' >&2
 	exit 2
 }
 dir=${TOOLNEXUS_BRIDGE:-}
@@ -46,12 +46,12 @@ case $run in *[!0-9a-f]*) run= ;; esac
 op=${1:-}
 name=
 case $op in
-list) [ $# -eq 1 ] || usage ;;
+list) [ $# -le 2 ] || usage; name=${2:-} ;;
 help) [ $# -eq 2 ] || usage; name=$2 ;;
 call) { [ $# -eq 2 ] || [ $# -eq 3 ]; } || usage; name=$2 ;;
 *) usage ;;
 esac
-if [ "$op" != list ]; then
+if [ "$op" != list ] || [ -n "$name" ]; then
 	case $name in
 	'' | *[!A-Za-z0-9_.:-]*)
 		printf 'tn-tool: unknown tool %s\n' "$name" >&2
@@ -60,7 +60,7 @@ if [ "$op" != list ]; then
 	esac
 fi
 req='{"op":"'$op'","parent":"'$parent'","run":"'$run'"'
-[ "$op" = list ] || req=$req',"name":"'$name'"'
+req=$req',"name":"'$name'"'
 if [ "$op" = call ]; then
 	args=${3:-}
 	[ -n "$args" ] || args='{}'
@@ -114,6 +114,9 @@ type bridgeRun struct {
 	ctx    context.Context
 	set    *toolSet
 	parent string
+	// save stores a bridged tool's non-text parts and returns their announcement
+	// lines (nil: parts are not saved).
+	save func([]tn.ContentPart) []string
 }
 
 // toolSet is the bridged tools of one run.
@@ -183,12 +186,12 @@ func startBridge(seq *atomic.Int64, hooks func() *tn.Hooks) (*bridge, error) {
 
 // enter registers one bash command and returns its token and the env it needs;
 // leave must be called when the command has finished.
-func (b *bridge) enter(ctx context.Context, set *toolSet, parent string) (token string, leave func()) {
+func (b *bridge) enter(ctx context.Context, set *toolSet, parent string, save func([]tn.ContentPart) []string) (token string, leave func()) {
 	var raw [16]byte
 	_, _ = rand.Read(raw[:])
 	token = hex.EncodeToString(raw[:])
 	b.mu.Lock()
-	b.runs[token] = &bridgeRun{ctx: ctx, set: set, parent: parent}
+	b.runs[token] = &bridgeRun{ctx: ctx, set: set, parent: parent, save: save}
 	b.mu.Unlock()
 	return token, func() {
 		b.mu.Lock()
@@ -326,7 +329,7 @@ func (e hookError) Error() string { return e.err.Error() }
 // errPending marks a result that suspended (§10): not supported through the bridge.
 var errPending = fmt.Errorf("pending")
 
-const usageLine = "tn-tool: usage: tn-tool list | help NAME | call NAME [JSON]"
+const usageLine = "tn-tool: usage: tn-tool list [PREFIX] | help NAME | call NAME [JSON]"
 
 // dispatch runs one request and returns the reply status line and output.
 func (b *bridge) dispatch(body []byte) (*bridgeRun, string, string) {
@@ -360,6 +363,9 @@ func (b *bridge) dispatch(body []byte) (*bridgeRun, string, string) {
 	case "list":
 		var sb strings.Builder
 		for _, n := range set.names {
+			if !strings.HasPrefix(n, env.Name) {
+				continue
+			}
 			sb.WriteString(n + " - " + listDesc(set.byKey[n].Description) + "\n")
 		}
 		return run, "ok", sb.String()
@@ -398,10 +404,11 @@ func (b *bridge) dispatch(body []byte) (*bridgeRun, string, string) {
 		case err != nil:
 			return run, "err", err.Error()
 		}
+		out := withPartLines(res.Output, run, res.Parts)
 		if res.IsError {
-			return run, "err", res.Output
+			return run, "err", out
 		}
-		return run, "ok", res.Output
+		return run, "ok", out
 	}
 	return run, "exit 2", usageLine + "\n"
 }
@@ -495,4 +502,20 @@ func compactJSON(v tn.JSONSchema) string {
 		return "{}"
 	}
 	return strings.TrimSuffix(buf.String(), "\n")
+}
+
+// withPartLines appends one announcement line per saved non-text part after a
+// bridged tool's text output.
+func withPartLines(out string, run *bridgeRun, parts []tn.ContentPart) string {
+	if len(parts) == 0 || run == nil || run.save == nil {
+		return out
+	}
+	lines := run.save(parts)
+	if len(lines) == 0 {
+		return out
+	}
+	if out != "" && !strings.HasSuffix(out, "\n") {
+		out += "\n"
+	}
+	return out + strings.Join(lines, "\n") + "\n"
 }

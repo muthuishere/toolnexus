@@ -1,23 +1,27 @@
-// Package freehand is an OPT-IN harness style modelled on Microsoft's FreeHand: a
-// short prompt, one shell tool, and a tool that lets the model prune its own
-// history. It is a tn.Harness adapter: it runs over the HOST's client (HTTP or
-// in-process) and the HOST's toolkit, appends to the host's system prompt, chains
-// after the host's hooks, and registers bash as a normal toolkit tool so permission
-// rules, BeforeTool/AfterTool and turn cancellation apply to it.
+// Package freehand is an OPT-IN harness style modelled on Microsoft's FreeHand
+// (MIT, https://github.com/microsoft/FreeHand): the model gets a shell, its own
+// context and a meter, and decides everything else (SPEC §8D freehand).
 //
-// By default the model sees exactly two tools, bash and history (plus any relay
-// tools). The host's other builtins are dropped; every other host tool (MCP,
-// custom, native, HTTP, A2A, media, skill) stays callable from bash through the
-// tn-tool command (tn-tool list | help NAME | call NAME '<json>'), gated by the
-// host's hooks like a model call. KeepTools restores the 0.32 surface.
+// It is a tn.Harness adapter: it runs over the HOST's client (HTTP or in-process)
+// and the HOST's toolkit, appends to the host's system prompt, chains after the
+// host's hooks, and registers bash as a normal toolkit tool so permission rules,
+// BeforeTool/AfterTool and turn cancellation apply to it.
+//
+// By default the model sees exactly one tool, bash (plus any relay tools). Every
+// other host tool (MCP, custom, native, HTTP, A2A, media, skill) stays callable
+// from bash through the tn-tool command (tn-tool list [PREFIX] | help NAME | call
+// NAME '<json>'), gated by the host's hooks like a model call. The model's context
+// is the file <stateDir>/transcript.json: the harness writes it after every turn,
+// and when the model edits it with bash, the edited version is what is sent next.
+// The host's conversation store keeps the unedited messages. KeepTools restores
+// the 0.32 surface.
 //
 //	c, err := freehand.Attach(hostClient, freehand.Options{AcknowledgeTrusted: true})
-//	defer c.Close()                      // removes the tn-tool bridge
+//	defer c.Close()                      // removes the tn-tool bridge and temp state
 //	c.Run(ctx, "...", hostToolkit)       // MCP tools and skills reachable via tn-tool
 package freehand
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -28,24 +32,30 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	tn "github.com/muthuishere/toolnexus/golang"
 )
 
-// OneToolPrompt is the default freehand prompt (SPEC §8D ONE_TOOL, byte-pinned).
-// The tools line and skills section follow it when the run has bridged tools or
-// described skills.
-const OneToolPrompt = `You have one tool, bash, for a shell-like environment: run commands, write scripts, inspect and edit files. Each call is a fresh process, so keep state in files; set timeout_seconds for slow commands. Your context is yours to manage: when old tool output is no longer needed, call history with drop=[call ids] to replace those results with stubs. Work until the task is done, then answer briefly.`
+// TranscriptPlaceholder is the only placeholder of SystemPrompt.
+const TranscriptPlaceholder = "{transcript_path}"
 
-// SkillsHeader opens the skills section of the default prompt (SPEC §8D SKILLS);
-// one "- NAME: DESCRIPTION" line per described skill follows, in code-point order.
-const SkillsHeader = `Skills (load one with tn-tool call skill '{"name":"NAME"}' before following it):`
+// The four paragraphs of the pinned freehand system prompt (SPEC §8D).
+const (
+	promptP1 = "You are a coding agent running inside a minimal framework: one loop sends this conversation to you, runs the tool you call, and appends its result. Nothing else is decided for you. How you approach the task, how you use your context and when you stop are yours to manage; do the task as efficiently and accurately as you can."
+	promptP2 = "Tool: bash. Set timeout_s for a slow command; for a long job, start it detached and log to a file (nohup CMD > LOG 2>&1 &), then read the log later."
+	promptP3 = "Your context is the file {transcript_path}, written by the framework after every turn. You can edit it with bash to remove, shorten or reorganize anything; if the file changed, your version is what is sent next. Keep it small and relevant. To look at an image, add {\"type\":\"image\",\"url\":\"file:///path/to/image.png\"} as a part of an item in that file; you will see it on the next turn."
+	promptP4 = "After every turn the framework appends one line with the turn number, the context size, tokens and cost so far, and elapsed time. When the task is done, reply without calling a tool: that reply ends the task, so say what was produced and where."
+)
 
-// ToolsLine is the prompt line naming the n bridged tools (SPEC §8D TOOLS_LINE).
-func ToolsLine(n int) string {
-	return fmt.Sprintf("%d more tools are callable from bash: run tn-tool list to see them, tn-tool help NAME for one's input, and tn-tool call NAME '<json>' to call one.", n)
-}
+// SystemPrompt is the pinned freehand system prompt (SPEC §8D, byte-pinned). It
+// never varies with the toolkit; {transcript_path} is replaced per run.
+const SystemPrompt = promptP1 + "\n\n" + promptP2 + "\n\n" + promptP3 + "\n\n" + promptP4
+
+// HistorySentence is added after the third paragraph with KeepHistoryTool.
+const HistorySentence = "Your context is also yours to prune with the history tool: history drop=[call ids] stubs those tool results."
+
+// SystemPromptWithHistory is SystemPrompt with HistorySentence (KeepHistoryTool).
+const SystemPromptWithHistory = promptP1 + "\n\n" + promptP2 + "\n\n" + promptP3 + "\n\n" + HistorySentence + "\n\n" + promptP4
 
 // Prompt is the KeepTools prompt when HideOtherBuiltins makes bash the model's
 // only built-in tool (the 0.32 text, unchanged).
@@ -67,7 +77,15 @@ const (
 	PromptReplace PromptMode = "replace"
 )
 
-// MeterUsage is one model call's usage as the meter sees it.
+// Defaults (SPEC §8D).
+const (
+	DefaultTimeoutS           = 120
+	DefaultToolOutputMaxChars = 40000
+	DefaultImageMaxBytes      = 20 << 20
+)
+
+// MeterUsage is one model call's usage as the meter sees it. Turn and Line are
+// set on the value OnMeter receives.
 type MeterUsage struct {
 	Model            string
 	ContextTokens    int
@@ -76,13 +94,35 @@ type MeterUsage struct {
 	CacheReadTokens  int
 	CacheWriteTokens int
 	CacheHitShare    float64
+	// Turn is the model call's number in the conversation (from 1).
+	Turn int
+	// Line is the meter note appended after the turn ("" with NoMeter).
+	Line string
 }
 
-// MeterOptions turns on the per-turn meter line.
+// MeterOptions configures the KeepTools (0.32) meter line.
+//
+// Deprecated: the default surface always meters; use Options.Cost for prices.
 type MeterOptions struct {
-	// Cost prices one call. Return ok=false when the price is unknown; the line
-	// then says "cost n/a" (never 0).
+	// Cost prices one call. Return ok=false when the price is unknown.
 	Cost func(MeterUsage) (usd float64, ok bool)
+}
+
+// TranscriptEdit reports what happened to a model edit of transcript.json.
+type TranscriptEdit struct {
+	// Turn is the number of model calls made so far in the conversation.
+	Turn int
+	// When is "before-call" (checked before a model call) or "after-round"
+	// (checked when a round's tool results are in).
+	When string
+	// ItemsBefore/BytesBefore describe the transcript the harness last wrote;
+	// ItemsAfter/BytesAfter the edited file (refused: the file as found).
+	ItemsBefore, ItemsAfter int
+	BytesBefore, BytesAfter int
+	// Result is "adopted", "refused" or "rolled back".
+	Result string
+	// Reason says why a file was refused.
+	Reason string
 }
 
 // Options configures the adapter.
@@ -93,25 +133,27 @@ type Options struct {
 	// Dir is the working directory of bash ("" = the process's).
 	Dir string
 	// Shell is the command prefix the bash tool runs ("-c"-style); default
-	// ["bash","-lc"]. Windows is unverified: set e.g. ["cmd","/C"] yourself.
+	// ["bash","-lc"]. It may run commands elsewhere (["docker","exec","-i","c",
+	// "bash","-lc"]); then set TranscriptPathInShell.
 	Shell []string
 	// AcknowledgeTrusted silences the one-time trusted-mode warning. It does NOT
 	// bypass any gate: bash is a normal tool and every host rule still applies. It
 	// does not silence the separate notice New prints (once per process) when no
-	// Hooks is set, that tn-tool calls pass no hooks: that is a missing gate, fixed
-	// by Attach or Hooks, not acknowledged away.
+	// Hooks is set, that tn-tool calls pass no hooks.
 	AcknowledgeTrusted bool
-	// Prompt overrides the freehand prompt text; PromptMode places it (default
-	// append). By default it replaces OneToolPrompt only: the tools line and the
-	// skills section are still added.
+	// Prompt replaces the pinned SystemPrompt (it may use {transcript_path});
+	// PromptMode places it (default append).
 	Prompt     string
 	PromptMode PromptMode
 	// KeepTools restores the 0.32 surface: every host tool stays a model tool, bash
-	// replaces the builtin bash, history is added, no tn-tool bridge, and the core
-	// skills catalog is sent as without a harness.
+	// replaces the builtin bash, history is added, no tn-tool bridge, no transcript
+	// file, and the core skills catalog is sent as without a harness.
 	KeepTools bool
-	// HideOtherBuiltins drops the toolkit's other built-in tools under KeepTools
-	// (MCP tools, skills and custom tools are kept).
+	// KeepHistoryTool adds the history tool (drop=[call ids] stubs results) to the
+	// one-tool surface, and its sentence to the prompt. For weaker models and
+	// hosts built on 0.32.
+	KeepHistoryTool bool
+	// HideOtherBuiltins drops the toolkit's other built-in tools under KeepTools.
 	//
 	// Deprecated: the default surface already drops them; only KeepTools reads it.
 	HideOtherBuiltins bool
@@ -120,19 +162,51 @@ type Options struct {
 	// host client's hooks; a non-nil Hooks overrides them. With neither, tn-tool
 	// calls run directly.
 	Hooks *tn.Hooks
-	// PruneEveryTurns batches history drops: they are applied at most once per this
-	// many model calls (0 = 4; 1 = next call).
+	// PruneEveryTurns batches history drops (KeepTools, KeepHistoryTool): applied at
+	// most once per this many model calls (0 = 4; 1 = next call).
 	PruneEveryTurns int
 	// OnPrune is told which ids were actually stubbed when a batch applies.
 	OnPrune func(PruneEvent)
-	// Meter, when set, adds one line per turn (context used, cache-hit share, cost)
-	// built from the previous call's llm metric event.
+	// Meter configures the KeepTools (0.32) meter line.
+	//
+	// Deprecated: use Cost; the default surface always meters (NoMeter turns it off).
 	Meter *MeterOptions
-	// KeepHostCompaction leaves the host's CompactOnOverflow and StopRecovery on
-	// (by default freehand turns them off: the model manages its own context).
+	// KeepHostCompaction leaves StopRecovery on (and, under KeepTools, the host's
+	// CompactOnOverflow). By default freehand turns stop recovery off; the host's
+	// reactive overflow compaction stays as the last resort.
 	KeepHostCompaction bool
 	// MaxTurns is suggested when the host set none; a host MaxTurns always wins.
 	MaxTurns int
+
+	// StateDir holds transcript.json, blobs/ and outputs/. Empty: a private
+	// directory under the OS temp dir per run (per conversation id when known),
+	// removed on Close. Set: used as given (a subdirectory per conversation id when
+	// known), kept on Close, and a resumed conversation continues from it.
+	StateDir string
+	// DefaultTimeoutS is bash's timeout when the model sets none (0 = 120).
+	DefaultTimeoutS int
+	// ToolOutputMaxChars cuts longer bash output in the middle (0 = 40000; a
+	// negative value = no cap). The full output is always kept under outputs/.
+	ToolOutputMaxChars int
+	// ImageMaxBytes caps an image the model adds by path (0 = 20 MiB).
+	ImageMaxBytes int64
+	// NoMeter turns the meter note off.
+	NoMeter bool
+	// Cost prices one model call; ok=false means unknown (the cost segment is then
+	// omitted, never shown as zero).
+	Cost func(MeterUsage) (usd float64, ok bool)
+	// ContextWindow is the model's window in tokens, for the meter (0 = unknown).
+	ContextWindow int
+	// OnMeter receives each model call's usage and meter line.
+	OnMeter func(MeterUsage)
+	// OnTranscriptEdit is told of every adopted, refused or rolled-back edit.
+	OnTranscriptEdit func(TranscriptEdit)
+	// ExcludeEnv removes environment variables matching these glob patterns
+	// (path.Match on the name, e.g. "*KEY*") from bash's environment.
+	ExcludeEnv []string
+	// TranscriptPathInShell is the transcript path the prompt names, when Shell
+	// runs somewhere that sees the state directory under another path.
+	TranscriptPathInShell string
 }
 
 // ShellMissingError is returned by New when the configured shell is not installed.
@@ -154,7 +228,7 @@ type Adapter struct {
 	shell   []string
 	history *History
 	hooks   *tn.Hooks
-	meter   *meter
+	meter   *meter // KeepTools only
 
 	mu        sync.Mutex
 	bridge    *bridge
@@ -162,10 +236,17 @@ type Adapter struct {
 	hostHooks *tn.Hooks    // the host client's, set by Attach
 	seq       atomic.Int64 // numbers bridged calls (<parent>.<n>), per adapter
 	fallback  sync.Once    // one warning when the bridge cannot start
+	stateWarn sync.Once    // one warning when a state directory cannot be made
+	runs      map[string]*runState
+	busy      map[string]int // state dirs in use by live runs
+	tempRoot  string
 }
 
-// Compile-time check that Adapter is a harness.
-var _ tn.Harness = (*Adapter)(nil)
+// Compile-time checks.
+var (
+	_ tn.Harness  = (*Adapter)(nil)
+	_ tn.RunTools = (*Adapter)(nil)
+)
 
 func init() {
 	_ = tn.RegisterHarness("freehand", tn.HarnessAPI, func(cfg any) (tn.Harness, error) {
@@ -227,13 +308,17 @@ func newAdapter(o Options) (*Adapter, error) {
 	if every == 0 {
 		every = 4
 	}
-	a := &Adapter{o: o, shell: shell, history: NewHistory(every, o.OnPrune)}
-	hooks := []*tn.Hooks{a.history.Hook()}
-	if o.Meter != nil {
-		a.meter = &meter{cost: o.Meter.Cost}
-		hooks = append(hooks, a.meter.hook())
+	a := &Adapter{o: o, shell: shell, history: NewHistory(every, o.OnPrune), runs: map[string]*runState{}, busy: map[string]int{}}
+	if o.KeepTools {
+		hooks := []*tn.Hooks{a.history.Hook()}
+		if o.Meter != nil {
+			a.meter = &meter{cost: o.Meter.Cost}
+			hooks = append(hooks, a.meter.hook())
+		}
+		a.hooks = tn.ChainHooks(hooks...)
+	} else {
+		a.hooks = a.transcriptHooks()
 	}
-	a.hooks = tn.ChainHooks(hooks...)
 	return a, nil
 }
 
@@ -257,14 +342,14 @@ func (a *Adapter) bridgeHooks() *tn.Hooks {
 	return a.hostHooks
 }
 
-// Tools builds the building blocks without an adapter: the bash tool for o and the
-// history tool of h (h may be shared with HistoryHook(h)).
+// Tools builds the 0.32 building blocks without an adapter: the 0.32 bash tool for
+// o and the history tool of h (h may be shared with HistoryHook(h)).
 func Tools(o Options, h *History) []tn.Tool {
 	shell := o.Shell
 	if len(shell) == 0 {
 		shell = []string{"bash", "-lc"}
 	}
-	return []tn.Tool{bashTool(o.Dir, shell, nil, nil), h.Tool()}
+	return []tn.Tool{legacyBashTool(o.Dir, shell), h.Tool()}
 }
 
 // posixShell reports whether the shell runs POSIX sh syntax, so the PATH prefix
@@ -277,65 +362,20 @@ func posixShell(prog string) bool {
 	return false
 }
 
-// bashTool is the shell tool. With a bridge and a non-empty set, every command gets
-// the tn-tool directory on PATH (prepended in the command itself too, since a login
-// shell's profile may reset PATH) and TOOLNEXUS_BRIDGE/_CALL_ID/_RUN in its env.
-func bashTool(dir string, shell []string, br *bridge, set *toolSet) tn.Tool {
-	return tn.Tool{Name: "bash", Source: tn.SourceCustom, Description: "Run a shell command; returns combined stdout/stderr.",
-		InputSchema: tn.JSONSchema{"type": "object", "required": []string{"command"}, "properties": map[string]any{
-			"command": map[string]any{"type": "string"}, "timeout_seconds": map[string]any{"type": "number"}}},
-		Execute: func(a map[string]any, tc *tn.ToolContext) (tn.ToolResult, error) {
-			secs := 120.0
-			if v, ok := a["timeout_seconds"].(float64); ok && v > 0 {
-				secs = v
-			}
-			parent := context.Background()
-			if tc != nil && tc.Ctx != nil {
-				parent = tc.Ctx
-			}
-			ctx, cancel := context.WithTimeout(parent, time.Duration(secs*float64(time.Second)))
-			defer cancel()
-			command := fmt.Sprint(a["command"])
-			var env []string
-			if br != nil && set != nil {
-				callID := "bash"
-				if tc != nil && tc.CallID != "" {
-					callID = tc.CallID
-				}
-				token, leave := br.enter(ctx, set, callID)
-				defer leave()
-				env = append(os.Environ(), "TOOLNEXUS_BRIDGE="+br.dir, "TOOLNEXUS_CALL_ID="+callID, "TOOLNEXUS_RUN="+token,
-					"PATH="+br.dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-				if posixShell(shell[0]) {
-					command = `PATH="$TOOLNEXUS_BRIDGE:$PATH"; export PATH; ` + command
-				}
-			}
-			cmd := exec.CommandContext(ctx, shell[0], append(append([]string{}, shell[1:]...), command)...)
-			cmd.Dir = dir
-			cmd.Env = env
-			confine(cmd)
-			var buf bytes.Buffer
-			cmd.Stdout, cmd.Stderr = &buf, &buf
-			err := cmd.Run()
-			out := buf.String()
-			if err != nil {
-				if parent.Err() != nil {
-					return tn.ToolResult{Output: out + "\n[cancelled]", IsError: true}, nil
-				}
-				return tn.ToolResult{Output: out + "\n[exit: " + err.Error() + "]"}, nil
-			}
-			return tn.ToolResult{Output: out}, nil
-		}}
+// Tools implements tn.Harness for a caller without a run context; the loop uses
+// ToolsForRun.
+func (a *Adapter) Tools(base *tn.Toolkit) *tn.Toolkit {
+	return a.ToolsForRun(context.Background(), base)
 }
 
-// Tools implements tn.Harness. By default the result offers exactly bash then
-// history, plus base's relay tools (the host executes those, so they cannot run in
-// a shell). Builtins other than bash are dropped; every other tool of base is
-// bridged: reachable from bash through tn-tool, not offered to the model. The
-// result also carries the run's system prompt (one-tool text, tools line, skills
-// section) in place of the core skills catalog. With KeepTools it is the 0.32
-// mapping. base (may be nil) is not modified.
-func (a *Adapter) Tools(base *tn.Toolkit) *tn.Toolkit {
+// ToolsForRun implements tn.RunTools. By default the result offers exactly bash
+// (then history with KeepHistoryTool), plus base's relay tools (the host executes
+// those, so they cannot run in a shell). Builtins other than bash are dropped;
+// every other tool of base is bridged: reachable from bash through tn-tool, not
+// offered to the model. It also opens the run's state (transcript.json) and
+// carries the run's system prompt (the transcript path filled in) in place of the
+// core skills catalog. With KeepTools it is the 0.32 mapping. base is not modified.
+func (a *Adapter) ToolsForRun(ctx context.Context, base *tn.Toolkit) *tn.Toolkit {
 	if a.o.KeepTools {
 		return a.keepTools(base)
 	}
@@ -354,71 +394,46 @@ func (a *Adapter) Tools(base *tn.Toolkit) *tn.Toolkit {
 	}
 	var br *bridge
 	var set *toolSet
+	fellBack := false
 	if len(bridged) > 0 {
 		var err error
 		if br, err = a.ensureBridge(); err != nil {
 			a.fallback.Do(func() {
-				fmt.Fprintf(os.Stderr, "toolnexus/freehand: %v; offering the host tools as model tools (KeepTools) instead\n", err)
+				fmt.Fprintf(warnOut, "toolnexus/freehand: %v; offering the host tools as model tools (KeepTools) instead\n", err)
 			})
-			return a.fallbackTools(base)
+			fellBack = true
+		} else {
+			set = newToolSet(base, bridged)
 		}
-		set = newToolSet(base, bridged)
 	}
-	bash := bashTool(a.o.Dir, a.shell, br, set)
+	st := a.attachRun(ctx, base, set, fellBack)
+	if fellBack {
+		return a.fallbackTools(base)
+	}
+	bash := a.bashTool(br, set)
 	bash.Hints = bashHints
 	out := base.MapTools(func(t tn.Tool) (tn.Tool, bool) { return t, false })
-	out.Register(bash, a.history.Tool())
+	out.Register(bash)
+	if a.o.KeepHistoryTool {
+		out.Register(a.history.Tool())
+	}
 	out.Register(relays...)
-	core := a.coreText()
-	full := core
-	if len(bridged) > 0 {
-		full += "\n\n" + ToolsLine(len(bridged))
+	path := a.o.TranscriptPathInShell
+	if path == "" && st != nil {
+		path = st.transcriptPath()
 	}
-	if sk := skillsSection(base, set); sk != "" {
-		full += "\n\n" + sk
-	}
-	mode := a.o.PromptMode
-	out.SetSystemPrompt(func(system string) string { return splice(system, core, full, mode) })
-	return out
-}
-
-// skillsSection lists the described skills, when the skill tool is bridged.
-func skillsSection(base *tn.Toolkit, set *toolSet) string {
-	if set == nil {
-		return ""
-	}
-	if t, ok := set.byKey["skill"]; !ok || t.Source != tn.SourceSkill {
-		return ""
-	}
-	lines := []string{}
-	for _, s := range base.Skills() { // sorted by name, byte-wise (= code points)
-		if s.Description != "" {
-			lines = append(lines, "- "+s.Name+": "+s.Description)
+	out.SetSystemPrompt(func(system string) string {
+		if path == "" {
+			return system
 		}
-	}
-	if len(lines) == 0 {
-		return ""
-	}
-	return SkillsHeader + "\n" + strings.Join(lines, "\n")
-}
-
-// splice puts the run's full freehand prompt where Prompt placed the core text.
-// system is the client's SystemPrompt (the host's, joined by Prompt).
-func splice(system, core, full string, mode PromptMode) string {
-	switch {
-	case core == full:
-		return system
-	case strings.Contains(system, core):
-		return swapCore(system, core, full, mode)
-	case system == "":
-		return full
-	}
-	return system + "\n\n" + full[len(core):]
+		return strings.ReplaceAll(system, TranscriptPlaceholder, path)
+	})
+	return out
 }
 
 // fallbackTools is the KeepTools surface for a run whose bridge could not start,
 // with the KeepTools prompt (and the core skills catalog, as KeepTools sends it)
-// in place of the one-tool text Prompt placed.
+// in place of the freehand text Prompt placed.
 func (a *Adapter) fallbackTools(base *tn.Toolkit) *tn.Toolkit {
 	out := a.keepTools(base)
 	core, keep := a.coreText(), a.o.Prompt
@@ -513,14 +528,18 @@ func (a *Adapter) keepTools(base *tn.Toolkit) *tn.Toolkit {
 	return out
 }
 
-// coreText is the prompt text Prompt places: Options.Prompt, else OneToolPrompt
-// (KeepTools: the 0.32 AdapterPrompt, or Prompt with HideOtherBuiltins).
+// coreText is the prompt text Prompt places: Options.Prompt, else SystemPrompt
+// (with the history sentence under KeepHistoryTool; KeepTools: the 0.32
+// AdapterPrompt, or Prompt with HideOtherBuiltins).
 func (a *Adapter) coreText() string {
 	if a.o.Prompt != "" {
 		return a.o.Prompt
 	}
 	if !a.o.KeepTools {
-		return OneToolPrompt
+		if a.o.KeepHistoryTool {
+			return SystemPromptWithHistory
+		}
+		return SystemPrompt
 	}
 	if a.o.HideOtherBuiltins {
 		return Prompt
@@ -528,8 +547,8 @@ func (a *Adapter) coreText() string {
 	return AdapterPrompt
 }
 
-// Prompt implements tn.Harness. It places the core text; a run's tools line and
-// skills section are added by the toolkit Tools returns.
+// Prompt implements tn.Harness. It places the core text; the run's toolkit fills
+// in the transcript path.
 func (a *Adapter) Prompt(base string) string {
 	p := a.coreText()
 	switch {
@@ -541,32 +560,46 @@ func (a *Adapter) Prompt(base string) string {
 	return base + "\n\n" + p
 }
 
-// Hooks implements tn.Harness: the prune hook, then the meter.
+// Hooks implements tn.Harness: the transcript hooks (KeepTools: the prune hook,
+// then the 0.32 meter).
 func (a *Adapter) Hooks() *tn.Hooks { return a.hooks }
 
 // ClientOverrides implements tn.Harness.
 func (a *Adapter) ClientOverrides() *tn.ClientOverrides {
-	ov := &tn.ClientOverrides{DisableCompaction: !a.o.KeepHostCompaction, DisableStopRecovery: !a.o.KeepHostCompaction, MaxTurns: a.o.MaxTurns}
-	if a.meter != nil {
-		ov.OnMetric = a.meter.observe
+	if a.o.KeepTools {
+		ov := &tn.ClientOverrides{DisableCompaction: !a.o.KeepHostCompaction, DisableStopRecovery: !a.o.KeepHostCompaction, MaxTurns: a.o.MaxTurns}
+		if a.meter != nil {
+			ov.OnMetric = a.meter.observe
+		}
+		return ov
 	}
-	return ov
+	return &tn.ClientOverrides{DisableStopRecovery: !a.o.KeepHostCompaction, MaxTurns: a.o.MaxTurns, OnRejected: a.onRejected}
 }
 
 // Close implements tn.Harness: it stops the tn-tool bridge (cancelling in-flight
-// calls) and removes its directory. Idempotent.
+// calls), removes its directory and the private state directories. A
+// host-supplied StateDir is kept. Idempotent.
 func (a *Adapter) Close() error {
 	a.mu.Lock()
-	br := a.bridge
-	a.bridge = nil
+	br, root := a.bridge, a.tempRoot
+	a.bridge, a.tempRoot = nil, ""
+	a.runs = map[string]*runState{}
+	a.busy = map[string]int{}
 	a.mu.Unlock()
-	if br == nil {
-		return nil
+	var err error
+	if br != nil {
+		err = br.close()
 	}
-	return br.close()
+	if root != "" {
+		if e := os.RemoveAll(root); e != nil && err == nil {
+			err = e
+		}
+	}
+	return err
 }
 
-// meter keeps the previous llm call's usage and renders the one-line meter.
+// meter is the KeepTools (0.32) meter: the previous llm call's usage as a
+// trailing line of the outgoing request.
 type meter struct {
 	cost func(MeterUsage) (float64, bool)
 	mu   sync.Mutex
@@ -616,9 +649,8 @@ func humanTokens(n int) string {
 	return fmt.Sprint(n)
 }
 
-// hook appends the meter line as a trailing user message of the outgoing request
-// only (never stored), so the cached prefix is untouched. Nothing is added before
-// the first call has reported usage.
+// hook appends the meter line as a trailing user message of the outgoing request.
+// Nothing is added before the first call has reported usage.
 func (m *meter) hook() *tn.Hooks {
 	return &tn.Hooks{BeforeLLM: func(_ context.Context, ev tn.BeforeLLMEvent) (*tn.LLMOverride, error) {
 		line := m.line()
