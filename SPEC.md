@@ -4432,10 +4432,17 @@ Two **separate, opt-in clients** built only on the public API of every port. Cor
 **Trusted mode.** Selecting either style drops the guard layer on purpose. On first construction in a process each MUST print ONE warning to stderr naming what is off; `acknowledgeTrusted: true` silences it.
 
 ### freehand
-- System prompt: short, describes only the runtime (ours, not copied from FreeHand).
-- Tools: exactly `bash` (`command`, `timeout_seconds`; combined output; non-zero exit appended as `[exit: …]`) and `history` (`prune: true`).
-- After `history`, every later request replaces tool-message content with the stub `[pruned by model]` for all tool messages except the last two messages; the system prompt and tools prefix stay byte-identical and no tool result is ever orphaned.
-- No compaction, no stop-recovery.
+Modelled on Microsoft's FreeHand: one shell tool, a runtime-only prompt, model-managed context. MCP tools, host tools and skills stay usable, but through the shell, never as model tools (OpenSpec `freehand-minimal-default`).
+- **Tools the model sees:** exactly `bash` then `history`, plus any `relay` tools of the host toolkit (host-executed declarations cannot run in a shell). `bash` takes `command` and `timeout_seconds` (default 120), returns combined output and appends `[exit: …]` on a non-zero exit. `history` takes `drop: [call ids]`; drops apply in batches (`PruneEveryTurns`, default 4) and each dropped result becomes `[pruned by model: call ID]`; no message is removed. `prune: true` is accepted but deprecated.
+- **Host tools:** builtins other than `bash` are dropped. Every other host tool (mcp, custom, native, http, a2a, media, skill) is **bridged**: callable from bash as `tn-tool call NAME '<json>'`, listed by `tn-tool list` (`NAME - DESC` per line, code-point order, DESC = first description line cut to 120 code points with `…`), described by `tn-tool help NAME` (name, full description, compact sorted-key input schema). `call` prints the tool output and exits 0, or 1 when the result is an error or a gate denied it; usage errors go to stderr with exit 2 (`tn-tool: unknown tool NAME`, `tn-tool: invalid JSON arguments: <reason>`, `tn-tool: usage: tn-tool list | help NAME | call NAME [JSON]`).
+- **Bridge transport:** a POSIX `sh` script in a per-adapter 0700 directory prepended to bash's `PATH` (`TOOLNEXUS_BRIDGE`, `TOOLNEXUS_CALL_ID` set per command), talking to the host over named pipes. No network listener; needs only `sh`, `mkfifo`, `cat`, `rm`, `base64`. Removed on Close. Linux/macOS; Windows unrun.
+- **Gating:** a bridged call passes the host's permission rules, BeforeTool and AfterTool exactly like a model tool call, with id `<parent>.<n>` and `ParentID` = the bash call id. Cancelling the bash call cancels it. `Attach` uses the host client's hooks; `Options.Hooks` overrides.
+- **Prompt (byte-pinned):** ONE_TOOL, then `"\n\n"` + TOOLS_LINE when bridged tools exist, then `"\n\n"` + SKILLS when described skills exist, joined to the host prompt per `PromptMode` (append default). The core skills catalog (§0.10) is NOT sent. `Options.Prompt` replaces ONE_TOOL only.
+  - ONE_TOOL: `You have one tool, bash, for a shell-like environment: run commands, write scripts, inspect and edit files. Each call is a fresh process, so keep state in files; set timeout_seconds for slow commands. Your context is yours to manage: when old tool output is no longer needed, call history with drop=[call ids] to replace those results with stubs. Work until the task is done, then answer briefly.`
+  - TOOLS_LINE: `N more tools are callable from bash: run tn-tool list to see them, tn-tool help NAME for one's input, and tn-tool call NAME '<json>' to call one.`
+  - SKILLS: `Skills (load one with tn-tool call skill '{"name":"NAME"}' before following it):` then one `- NAME: DESCRIPTION` line per described skill, code-point order.
+- **`KeepTools` (opt-in):** the 0.32 surface: every host tool stays a model tool, `bash` replaces the builtin bash, `history` is added, prompt is the adapter prompt; `HideOtherBuiltins` (deprecated) drops the other builtins.
+- No compaction, no stop-recovery (unless `KeepHostCompaction`).
 
 ### codemode
 - The model sees exactly `REPL` (`code`, `detach?`) and `Poll`. The wrapped toolkit's tools exist only as `tools.<name>(args)` (returns a string) inside a Node subprocess; `log(...)` prints; `Promise.all` fans out.
@@ -4460,11 +4467,11 @@ All opt-in or additive; absent options leave every existing byte unchanged.
 The "llm" MetricEvent gains `cacheHitShare` (float 0..1, 0 when no cache data) = cacheRead / total input where total input = promptTokens + cacheRead (+ cacheWrite) for anthropic and = promptTokens for openai (which already includes cached). Compaction MUST keep the system prompt and tools prefix byte-identical and compact only whole older turns (stable boundary); a test pins this. Prometheus is unchanged (derive the share from the counters).
 
 ### Minimal preset
-There is no separate preset: the `freehand` client (§8D) is the documented minimal harness (short prompt, bash only, no forced compaction). Weaker/local models keep the default client.
+There is no separate preset: the `freehand` harness (§8D) is the documented minimal harness (short prompt, `bash` and `history` only, no forced compaction). Weaker/local models keep the default client.
 
 ### 8D.1 Harness adapters (Go reference; other ports pending)
 
-A harness is an object with `Tools(base)`, `Prompt(base)`, `Hooks()`, `ClientOverrides()` and `Close()` (idempotent). `ChainHooks` composes BeforeLLM, AfterLLM, BeforeTool, AfterTool and AfterRound in argument order, host first; a harness never overwrites the host's hooks or system prompt, and host budgets (MaxTurns) win over `ClientOverrides`. Harnesses register by name with an integer `HarnessAPI` (1); an unknown name or API mismatch fails at client creation. With no harness set behaviour is byte-identical to a plain client. Built-ins: `freehand` (bash replaces the builtin bash, `history` by call ids with batched prunes, optional meter, configurable shell) and `codemode` (REPL + Poll over a code runtime, `InnerHooks` opt-in). Status: golang only; tracked in `openspec/changes/harness-adapter-seam`.
+A harness is an object with `Tools(base)`, `Prompt(base)`, `Hooks()`, `ClientOverrides()` and `Close()` (idempotent). `ChainHooks` composes BeforeLLM, AfterLLM, BeforeTool, AfterTool and AfterRound in argument order, host first; a harness never overwrites the host's hooks or system prompt, and host budgets (MaxTurns) win over `ClientOverrides`. Harnesses register by name with an integer `HarnessAPI` (1); an unknown name or API mismatch fails at client creation. With no harness set behaviour is byte-identical to a plain client. Built-ins: `freehand` (tool surface, `tn-tool` bridge and prompt as in §8D freehand; optional meter, configurable shell) and `codemode` (REPL + Poll over a code runtime, `InnerHooks` opt-in). Status: golang only; tracked in `openspec/changes/harness-adapter-seam`.
 
 ### 8D.2 Process ledger
 
