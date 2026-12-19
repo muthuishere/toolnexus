@@ -8,8 +8,8 @@ Already built and kept from the Go spike (commits 657eb79, 8ea632e, 48edcb1): th
 
 ### Model-facing surface
 1. Tools: exactly `bash` (plus host `relay` tools, which a shell cannot run). `history` only with `KeepHistoryTool`.
-2. `bash`: params `command` (string, required), `timeout_s` (integer; `timeout_seconds` accepted). Runs `bash -lc` (configurable `Shell`), default timeout `DefaultTimeoutS` (120). Result text = combined output cut by the rule below, then a tail line `[exit RC, S.Ss]` (S one decimal) or `[killed after Ts timeout]`.
-3. Output cap: when the output is longer than `ToolOutputMaxChars` (default 40000 characters; 0 = no cap), keep the first `limit/2` and last `limit - limit/2` characters and put `\n…[N chars truncated; full output: PATH]…\n` between them (N = removed characters). The full output is always written to `<stateDir>/outputs/t<TTT>_c<K>.txt` (TTT = zero-padded turn, K = the call's index in that turn, from 1) before the cut.
+2. `bash`: params `command` (string, required), `timeout_s` (integer; `timeout_seconds` accepted). Runs `bash -lc` (configurable `Shell`), default timeout `DefaultTimeoutS` (120). Result text = combined output cut by the rule below, then one newline (only when that output is non-empty, whether or not it already ends with one, so everything before the last newline is the output byte for byte), then a tail line `[exit RC, S.Ss]` (S one decimal) or `[killed after Ts timeout]`. Example: `hi\n` gives `hi\n\n[exit 0, 0.0s]`; empty output gives `[exit 0, 0.0s]`.
+3. Output cap: when the output is longer than `ToolOutputMaxChars` (characters, i.e. code points; unset = the default 40000; a negative value = no cap), keep the first `limit/2` and last `limit - limit/2` characters and put `\n…[N chars truncated; full output: PATH]…\n` between them (N = removed characters). The full output is always written to `<stateDir>/outputs/t<TTT>_c<K>.txt` (TTT = zero-padded turn, K = the call's index in that turn, from 1) before the cut.
 4. Detached jobs need no feature: the tool description says to `nohup CMD > LOG 2>&1 &` and read the log later.
 
 ### Context file
@@ -46,7 +46,7 @@ Already built and kept from the Go spike (commits 657eb79, 8ea632e, 48edcb1): th
 
     After every turn the framework appends one line with the turn number, the context size, tokens and cost so far, and elapsed time. When the task is done, reply without calling a tool: that reply ends the task, so say what was produced and where.
     ```
-    Our own wording of FreeHand's idea (FreeHand's prompt is MIT-licensed; we do not copy it). With `KeepHistoryTool` one sentence is added after the second paragraph: `Your context is also yours to prune with the history tool: history drop=[call ids] stubs those tool results.`
+    Our own wording of FreeHand's idea (FreeHand's prompt is MIT-licensed; we do not copy it). With `KeepHistoryTool` one sentence is added, as its own paragraph, after the third paragraph: `Your context is also yours to prune with the history tool: history drop=[call ids] stubs those tool results.`
 
 ### Images and other attachments
 12. Attachment part forms in the transcript file (input forms the model or host may write, and the stored form):

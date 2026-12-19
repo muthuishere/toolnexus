@@ -12,7 +12,7 @@ By default the freehand adapter SHALL offer the model exactly one tool, `bash`, 
 - **THEN** the tool list is `bash`, `history` and the prompt carries the extra history sentence
 
 ### Requirement: Bash result shape and output cap
-`bash` SHALL take `command` and `timeout_s` (`timeout_seconds` accepted), return the combined output followed by `[exit RC, S.Ss]` or `[killed after Ts timeout]`, cut an output longer than `ToolOutputMaxChars` (default 40000) in the middle with a marker naming the file that holds the full output, and always write the full output to `outputs/t<TTT>_c<K>.txt` under the state directory.
+`bash` SHALL take `command` and `timeout_s` (`timeout_seconds` accepted), return the combined output, then one newline when that output is non-empty, then the tail line `[exit RC, S.Ss]` or `[killed after Ts timeout]` (so the output before the last newline is byte-exact), cut an output longer than `ToolOutputMaxChars` (default 40000) in the middle with a marker naming the file that holds the full output, and always write the full output to `outputs/t<TTT>_c<K>.txt` under the state directory.
 
 #### Scenario: long output
 - **WHEN** a command prints 100,000 characters
@@ -68,6 +68,17 @@ Freehand SHALL make non-builtin host tools callable from bash through `tn-tool l
 #### Scenario: MCP call from bash
 - **WHEN** the model runs `tn-tool call files_read_file '{"path":"todo.md"}'`
 - **THEN** the output is that tool's output, exit 0, and the host's BeforeTool and AfterTool saw it with the bash call as parent
+
+### Requirement: Harness seam for a per-call transcript
+The client SHALL let a harness send a per-call message list that is never kept (`LLMOverride.Send`), SHALL offer a provider rejection (not a context overflow) to the harness at most once per turn through `ClientOverrides.OnRejected` and retry with its answer, SHALL report each call's usage in `AfterLLMEvent.Usage`, SHALL expose the run's identity (`RunInfoFrom(ctx)`: run id, conversation id, style) to hooks and tools, and SHALL call a harness's `ToolsForRun(ctx, base)` with the run context when the harness implements it. With no harness using them, requests and stored history SHALL be byte-identical to before.
+
+#### Scenario: edited context does not reach the store
+- **WHEN** a BeforeLLM hook returns `Send` with a shortened message list
+- **THEN** that call's request carries the shortened list and the conversation store keeps the full, unedited messages
+
+#### Scenario: one retry after a rejection
+- **WHEN** the provider answers HTTP 400 and `OnRejected` returns messages to send
+- **THEN** the call is retried once with them, and a second rejection in the same turn takes the usual error path
 
 ### Requirement: Host adoption
 Freehand SHALL layer over the host's own client (HTTP or in-process; openai, anthropic and gemini styles; streaming), toolkit, hooks, system prompt, budgets and conversation store without replacing any of them, SHALL keep per-run state in a private `StateDir` (host-suppliable, durable across a resumed conversation), SHALL isolate concurrent runs, and SHALL report edits and meter lines to the host through callbacks.
