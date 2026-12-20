@@ -263,6 +263,79 @@ public class FreehandHarnessE2ETests
         Assert.All(paths, p => Assert.True(File.Exists(p), p));
     }
 
+    private static async Task<(Toolkit Tk, int[] Ran)> GuardedToolkit()
+    {
+        var ran = new int[1];
+        var tk = await Toolkit.CreateAsync(new Toolkit.Options { Builtins = false });
+        tk.Register(NativeTool.Of("guarded", "denied by the host", Schema(), a => { ran[0]++; return "ran"; }));
+        return (tk, ran);
+    }
+
+    private static LlmClient.Hooks Deny(string why) => new()
+    {
+        BeforeTool = ev => ev.Name == "guarded" ? LlmClient.ToolOverride.WithResult(ToolResult.Error(why)) : null,
+    };
+
+    [Fact]
+    public async Task HostHooks_ReachTnTool_ThroughOptionsHarness_AndWithHarness()
+    {
+        foreach (var how in new[] { "Options.Harness", "WithHarness" })
+        {
+            var (tk, ran) = await GuardedToolkit();
+            using var h = new Closer(new FreehandHarness(new FreehandHarness.Options { AcknowledgeTrusted = true }));
+            var m = new Script(Script.CallBash("c1", "tn-tool call guarded 2>&1; echo \"rc=$?\""), Script.Say("done"));
+            var o = new InProcess.Options { Model = "m", Generate = m.Gen, Hooks = Deny("denied by host policy") };
+            if (how == "Options.Harness") o.Harness = h.H;
+            var c = InProcess.CreateClient(o);
+            if (how == "WithHarness") c = c.WithHarness(h.H);
+            var res = await c.RunAsync("go", tk);
+            Assert.Equal("done", res.Text);
+            var outp = Script.ToolMsg(m.Reqs[^1], "c1");
+            Assert.True(outp.Contains("denied by host policy") && outp.Contains("rc=1"), $"{how}: the host BeforeTool must gate the bridged call: {outp}");
+            Assert.True(ran[0] == 0, $"{how}: a denied tool ran");
+        }
+    }
+
+    [Fact]
+    public async Task HostHooks_ArePerClient_ForOneAdapter()
+    {
+        var (tk, ran) = await GuardedToolkit();
+        using var h = new Closer(new FreehandHarness(new FreehandHarness.Options { AcknowledgeTrusted = true }));
+        const string cmd = "tn-tool call guarded 2>&1; echo \"rc=$?\"";
+        var mA = new Script(Script.CallBash("c1", cmd), Script.Say("done"));
+        var mB = new Script(Script.CallBash("c1", cmd), Script.Say("done"));
+        var cA = InProcess.CreateClient(new InProcess.Options { Model = "m", Generate = mA.Gen, Hooks = Deny("client A denies"), Harness = h.H });
+        var cB = InProcess.CreateClient(new InProcess.Options { Model = "m", Generate = mB.Gen }).WithHarness(h.H); // layered last, no hooks
+        await cA.RunAsync("go", tk);
+        await cB.RunAsync("go", tk);
+        var outA = Script.ToolMsg(mA.Reqs[^1], "c1");
+        var outB = Script.ToolMsg(mB.Reqs[^1], "c1");
+        Assert.True(outA.Contains("client A denies") && outA.Contains("rc=1"), $"client A's run must pass client A's hooks: {outA}");
+        Assert.True(outB.StartsWith("ranrc=0\n"), $"client B's run must not pass client A's hooks: {outB}");
+        Assert.Equal(1, ran[0]);
+    }
+
+    [Fact]
+    public async Task ModelTools_StayModelTools_BesideBash_AndBashHistoryAreIgnored()
+    {
+        var tk = await Toolkit.CreateAsync(new Toolkit.Options { Builtins = false });
+        foreach (var n in new[] { "write_plan", "other_a", "other_b" })
+            tk.Register(NativeTool.Of(n, n, Schema(), a => n + " ran"));
+        using var h = new Closer(new FreehandHarness(O(o => o.ModelTools = new[] { "write_plan", "bash", "history", "missing" })));
+        var m = new Script(
+            InProcess.Response.FromToolCalls(new InProcess.ToolCall { Id = "c1", Name = "write_plan", Arguments = new Dictionary<string, object?>() }),
+            Script.CallBash("c2", "tn-tool list"),
+            Script.Say("done"));
+        var res = await Client(m, h.H).RunAsync("go", tk);
+        Assert.Equal("done", res.Text);
+        Assert.Equal("bash,write_plan", string.Join(",", Script.ToolNames(m.Reqs[0]).Split(',').OrderBy(x => x, StringComparer.Ordinal)));
+        Assert.Contains("2 more tools are reachable from bash", Msgs(m.Reqs[0])[1].Text);
+        Assert.Equal("write_plan ran", Script.ToolMsg(m.Reqs[^1], "c1"));
+        var listed = Script.ToolMsg(m.Reqs[^1], "c2");
+        Assert.DoesNotContain("write_plan", listed);
+        Assert.Contains("other_a", listed);
+    }
+
     private sealed class Closer(FreehandHarness h) : IDisposable
     {
         public FreehandHarness H => h;
