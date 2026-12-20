@@ -2,7 +2,8 @@
 
 A tiny in-process mock OpenAI-compatible server stands in for the model, so there is no
 network and no real key (api_key is the placeholder YOUR_KEY_HERE). A harness plugs a style onto
-YOUR client with client.with_harness(...): freehand adds bash + history, codemode shows the model
+YOUR client with client.with_harness(...): freehand shows the model one tool, bash (every other host tool
+stays reachable from it as tn-tool call NAME '<json>'), codemode shows the model
 only REPL + Poll (scripts call toolkit tools as ops.<name>(args) and print(...)). Codemode needs
 node or bun on PATH.
 
@@ -18,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from toolnexus import create_client, create_toolkit, define_tool
 from toolnexus.harness.codemode import Codemode, CodemodeOptions
-from toolnexus.harness.freehand import Freehand, FreehandOptions
+from toolnexus.harness.freehand import FreehandOptions, attach
 
 
 def call(name: str, args: dict) -> dict:
@@ -67,26 +68,40 @@ def last_tool_output(body: dict) -> str:
 
 
 async def freehand_demo() -> None:
-    """Freehand on the host's client: bash + history join the host toolkit, the host before_tool
-    hook sees bash, and the host system prompt is kept (the harness prompt is appended)."""
-    srv, url, bodies = start_mock([call("bash", {"command": "echo hi"}), say("the shell said hi")])
+    """Freehand on the host's client: the model sees ONE tool, bash; the host's `add` tool is reached
+    from the shell through tn-tool, and the host before_tool hook gates both calls (the bridged one
+    as <bash call id>.1). The host system prompt is kept (the freehand prompt is appended)."""
+    srv, url, bodies = start_mock([
+        call("bash", {"command": "tn-tool call add '{\"a\":2,\"b\":3}'"}),
+        say("the shell said 5"),
+    ])
     seen: list[str] = []
     tk = await create_toolkit(builtins=False)
+    tk.register(define_tool(
+        lambda a, b: str(int(a) + int(b)),
+        name="add",
+        description="Add two numbers.",
+        input_schema={"type": "object", "required": ["a", "b"],
+                      "properties": {"a": {"type": "number"}, "b": {"type": "number"}}},
+    ))
     try:
-        client = create_client(
-            base_url=url, style="openai", model="mock", api_key="YOUR_KEY_HERE",
-            system_prompt="HOST PROMPT",
-            hooks={"before_tool": lambda ev: seen.append(ev["name"])},
-        ).with_harness(Freehand(FreehandOptions(acknowledge_trusted=True)))
-        res = await client.run("say hi from the shell", tk)
+        client = attach(
+            create_client(
+                base_url=url, style="openai", model="mock", api_key="YOUR_KEY_HERE",
+                system_prompt="HOST PROMPT",
+                hooks={"before_tool": lambda ev: seen.append("%s(%s)" % (ev["name"], ev["id"]))},
+            ),
+            FreehandOptions(acknowledge_trusted=True),
+        )
+        res = await client.run("add 2 and 3 from the shell", tk)
         print("freehand tools:", ", ".join(t["function"]["name"] for t in bodies[0]["tools"]))
         print("freehand host hook saw:", ", ".join(seen))
         print("freehand answer:", res.text)
-        assert tool_names(bodies[0]) == ["bash", "history"], tool_names(bodies[0])
-        assert seen == ["bash"], seen
+        assert tool_names(bodies[0]) == ["bash"], tool_names(bodies[0])
+        assert seen == ["bash(c1)", "add(c1.1)"], seen
         assert bodies[0]["messages"][0]["content"].startswith("HOST PROMPT"), bodies[0]["messages"][0]
-        assert "hi" in last_tool_output(bodies[1])
-        assert res.text == "the shell said hi", res.text
+        assert last_tool_output(bodies[1]).startswith("5\n[exit 0, "), last_tool_output(bodies[1])
+        assert res.text == "the shell said 5", res.text
         await client.close()
     finally:
         srv.shutdown()

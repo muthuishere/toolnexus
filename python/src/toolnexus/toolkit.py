@@ -23,7 +23,7 @@ from .mcp_serve import (
 )
 from .mcp_source import McpSource, load_mcp_with_context
 from .serve import A2AConfig, OnTask, ServeHandle, start_a2a_server
-from .skill import SkillDef, SkillProvider, SkillSource, load_skills
+from .skill import SkillDef, SkillInfo, SkillProvider, SkillSource, load_skills
 from .types import McpStatus, Tool, ToolContext, ToolResult
 
 if TYPE_CHECKING:
@@ -45,6 +45,9 @@ class Toolkit:
     ) -> None:
         self._mcp = mcp
         self._skill = skill
+        # SPEC §8D.1: set by a harness (see :meth:`set_system_prompt`) to build the run's system
+        # prompt in place of the client's prompt + skills catalog join.
+        self._system_prompt_fn: Optional[Callable[[str], str]] = None
         # A2A profile read from a top-level `a2a` config block (serve() falls back to this).
         self._a2a_config = a2a_config
         # MCP serve profile read from a top-level `mcpServer` (singular) config block
@@ -335,6 +338,7 @@ class Toolkit:
         closes the shared MCP connections, so close only one of the two."""
         out = Toolkit(None, None, [], [], [], self._a2a_config, self._mcp_server_config)
         out._mcp, out._skill = self._mcp, self._skill
+        out._system_prompt_fn = self._system_prompt_fn
         with self._lock:
             for t in list(self._by_name.values()):
                 kept = fn(t)
@@ -356,6 +360,25 @@ class Toolkit:
         if tool is None:
             return ToolResult(output=f"Unknown tool: {name}", is_error=True)
         return await tool.execute(args or {}, ctx)
+
+    def skills(self) -> list[SkillInfo]:
+        """The skills the toolkit's skill source loaded, sorted by name (code-point order);
+        empty when the toolkit has no skill source."""
+        if self._skill is None:
+            return []
+        return sorted(self._skill.skills.values(), key=lambda s: s.name)
+
+    def set_system_prompt(self, fn: Optional[Callable[[str], str]]) -> "Toolkit":
+        """Make the client build the system prompt of a run over this toolkit as
+        ``fn(system)``, where ``system`` is the client's system prompt (after any harness's
+        `prompt`), instead of joining it with :meth:`skills_prompt`. Meant for a harness's
+        :meth:`Harness.tools` result (a fresh toolkit); `None` restores the default. Returns
+        this toolkit."""
+        self._system_prompt_fn = fn
+        return self
+
+    def system_prompt_fn(self) -> Optional[Callable[[str], str]]:
+        return self._system_prompt_fn
 
     def skills_prompt(self) -> str:
         """Markdown skill catalog for the system prompt."""

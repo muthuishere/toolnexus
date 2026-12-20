@@ -26,6 +26,7 @@ import asyncio
 import contextvars
 import copy
 import inspect
+import itertools
 import json
 import os
 import queue as queue_mod
@@ -70,7 +71,7 @@ from .prompt_cache import PromptCacheOptions, apply_prompt_cache
 from .tool_tiers import ToolPlan, ToolTier, ToolTierOptions, build_plan, tool_search
 from .tool_concurrency import is_concurrency_safe, resolve_max_tool_concurrency, schedule_calls
 from .types import Answer, Request, Tool, ToolContext, ToolResult, pending_of
-from .seam import ClientOverrides, chain_hooks, lookup_harness
+from .seam import _RUN_INFO, ClientOverrides, RejectedEvent, RunInfo, chain_hooks, lookup_harness
 from .adapters import to_anthropic as _to_anthropic, to_openai as _to_openai
 
 # §10 Suspension resolver: (request) -> answer, idiomatic async per port. May be a
@@ -241,6 +242,8 @@ class _CallRecord(dict):
 # Per-run sink for files an in-process model produced itself (e.g. an ACP agent's own
 # tool calls, which are never RunResult.tool_calls). Set by run/ask/stream; the worker
 # thread sees it through the copied context; appended after the client-tool files.
+_RUN_SEQ = itertools.count(1)
+
 _AGENT_FILES: "contextvars.ContextVar[Optional[list[dict[str, Any]]]]" = contextvars.ContextVar(
     "toolnexus_agent_files", default=None
 )
@@ -873,6 +876,24 @@ def _per_call(raw: Any, style: ClientStyle) -> tuple[int, int]:
     return (raw.get("prompt_tokens") or 0, raw.get("completion_tokens") or 0)
 
 
+def _call_usage(raw: Any, style: ClientStyle) -> dict[str, int]:
+    """One call's usage as the `after_llm` event reports it (§8D.1): the provider's own
+    numbers for THAT call, as the "llm" metric reads them (anthropic excludes cache tokens,
+    openai includes the cached part); zeros when the provider reported none."""
+    prompt, completion = _per_call(raw, style)
+    cr, cw = _per_call_cache(raw, style)
+    return {"prompt_tokens": prompt, "completion_tokens": completion, "cache_read_tokens": cr,
+            "cache_write_tokens": cw, "total_tokens": prompt + completion}
+
+
+def _stream_usage(usage: dict[str, int], p: int, c: int, cr: int, cw: int) -> dict[str, int]:
+    """One streamed call's usage: the run's sums minus their values before the call."""
+    prompt, completion = usage["prompt_tokens"] - p, usage["completion_tokens"] - c
+    return {"prompt_tokens": prompt, "completion_tokens": completion,
+            "cache_read_tokens": usage.get("cache_read_tokens", 0) - cr,
+            "cache_write_tokens": usage.get("cache_write_tokens", 0) - cw, "total_tokens": prompt + completion}
+
+
 # FIXED across all ports for byte-parity of *_duration_seconds histograms. Seconds.
 _DURATION_BUCKETS = [0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60]
 # ``le`` label values rendered exactly like JS ``String(bucket)`` (1 not 1.0).
@@ -1302,6 +1323,11 @@ class Client:
         self._max_turns_set = max_turns is not None
         self.max_turns = max_turns if max_turns is not None else 10
         self.hooks = hooks
+        # §8D.1: the host's own hooks, before any harness's were chained on; every run carries
+        # them in `RunInfo.host_hooks`.
+        self._host_hooks = hooks
+        # The harnesses' `ClientOverrides.on_rejected`, merged by `_apply_harness`.
+        self._on_rejected: Optional[Callable[[RejectedEvent], Any]] = None
         self.retries = retries
         self.retry_base_ms = retry_base_ms
         # Extra HTTP statuses to treat as retryable, ADDED to the default set
@@ -1372,6 +1398,22 @@ class Client:
             if not self._max_turns_set and ov.max_turns and ov.max_turns > 0:
                 self.max_turns = ov.max_turns
                 self._max_turns_set = True
+            if ov.on_rejected is not None:
+                prev, mine_r = self._on_rejected, ov.on_rejected
+
+                async def first_answer(ev: RejectedEvent, _prev: Any = prev, _mine: Any = mine_r) -> Any:
+                    if _prev is not None:
+                        o = _prev(ev)
+                        if inspect.isawaitable(o):
+                            o = await o
+                        if o is not None:
+                            return o
+                    o = _mine(ev)
+                    if inspect.isawaitable(o):
+                        o = await o
+                    return o
+
+                self._on_rejected = first_answer if prev is not None else mine_r
             if ov.on_metric is not None:
                 host, mine = self.on_metric, ov.on_metric
 
@@ -1391,6 +1433,8 @@ class Client:
         if h is None:
             return self
         c = copy.copy(self)
+        if not self._harnesses:
+            c._host_hooks = self.hooks
         c._harnesses = list(self._harnesses)
         c._apply_harness(h)
         return c
@@ -1402,10 +1446,38 @@ class Client:
 
     def _harness_tools(self, toolkit: Optional[Toolkit]) -> Optional[Toolkit]:
         for h in self._harnesses:
-            out = h.tools(toolkit)
+            # §8D.1: a harness that keys state to the run implements `tools_for_run` (the run's
+            # `run_info()` is set), which the client calls in place of `tools`.
+            fn = getattr(h, "tools_for_run", None)
+            out = fn(toolkit) if callable(fn) else h.tools(toolkit)
             if out is not None:
                 toolkit = out
         return toolkit
+
+    def _begin_run(self, conversation_id: Optional[str] = None) -> tuple[RunInfo, Any]:
+        """Start a run: a fresh :class:`RunInfo` (an outer one is replaced) on the context."""
+        info = RunInfo(id="run-%d-%d" % (time.time_ns(), next(_RUN_SEQ)), conversation_id=conversation_id or "",
+                       style=self.style or "openai", host_hooks=self._host_hooks)
+        return info, _RUN_INFO.set(info)
+
+    def _finish_run(self, info: RunInfo, token: Any) -> None:
+        """End a run (or stream) before control returns to the caller: each harness's optional
+        `end_run(info)` is called synchronously, then `info.ended` is set (the run context
+        ended)."""
+        try:
+            for h in self._harnesses:
+                fn = getattr(h, "end_run", None)
+                if callable(fn):
+                    try:
+                        fn(info)
+                    except Exception:  # noqa: BLE001 - a harness cannot fail a finished run
+                        pass
+        finally:
+            info.ended.set()
+            try:
+                _RUN_INFO.reset(token)
+            except ValueError:  # finalised from another context (an abandoned generator)
+                pass
 
     async def close(self) -> None:
         """Close every harness layered on this client (idempotent harnesses make this
@@ -1672,6 +1744,10 @@ class Client:
         # skills_prompt() BEFORE anything touches tools. Null-guard is the whole fix —
         # a toolkit-less run is a plain completion, and its request body carries no
         # `tools` and no `tool_choice` key (not an empty array).
+        fn = toolkit.system_prompt_fn() if toolkit is not None else None
+        if fn is not None:
+            # §8D.1: a harness's toolkit builds the run's system prompt from the client's.
+            return fn(self.system_prompt or "")
         parts = [self.system_prompt or "", toolkit.skills_prompt() if toolkit is not None else ""]
         return "\n\n".join(p for p in parts if p)
 
@@ -2201,15 +2277,53 @@ class Client:
         compaction. ``box["messages"]`` is the working transcript, replaced in place."""
         while True:
             msgs = box["messages"]
+            sent = box["send"] if box.get("send") is not None else msgs
             try:
-                data = await self._llm_call_json(url, headers, build(msgs), deadline, cancel, style, self._part_summaries(msgs), model=model, served_out=served_out)
+                data = await self._llm_call_json(url, headers, build(sent), deadline, cancel, style, self._part_summaries(sent), model=model, served_out=served_out)
             except ProviderError as e:
+                if await self._harness_rejected(e, box, turn, sent, log):
+                    continue
                 box["messages"] = await self._compact_on_overflow(e, state, msgs, tools, model, turn)
+                box["send"] = None  # a reactive compaction drops the harness's `send`
                 if log is not None:
                     log.messages = box["messages"]
                 continue
             state.ok_since += 1
             return data
+
+    async def _harness_rejected(
+        self, err: Exception, box: dict[str, Any], turn: int, sent: list[Any], log: Optional["_TurnLog"]
+    ) -> bool:
+        """§8D.1 `ClientOverrides.on_rejected`: offer a refused request to the harnesses at most
+        once per turn (never a context overflow, which stays with `compact_on_overflow`). An
+        override carrying `messages` and/or `send` is applied to `box` and True says to retry
+        the call; otherwise the error takes its usual path."""
+        hook = self._on_rejected
+        if (
+            hook is None
+            or box.get("asked")
+            or not isinstance(err, ProviderError)
+            or isinstance(err, ContextOverflowError)
+            or is_context_overflow(err.status, err.body)
+        ):
+            return False
+        box["asked"] = True
+        ov = hook(RejectedEvent(turn=turn, status=err.status, body=err.body or "", messages=sent))
+        if inspect.isawaitable(ov):
+            ov = await ov
+        if not ov:
+            return False
+        new_messages = ov.get("messages") if isinstance(ov, Mapping) else getattr(ov, "messages", None)
+        new_send = ov.get("send") if isinstance(ov, Mapping) else getattr(ov, "send", None)
+        if new_messages is None and new_send is None:
+            return False
+        if new_messages is not None:
+            box["messages"] = list(new_messages)
+            if log is not None:
+                log.messages = box["messages"]
+        if new_send is not None:
+            box["send"] = new_send
+        return True
 
     async def _sse_compacting(
         self,
@@ -2232,13 +2346,17 @@ class Client:
         stop early at ``[DONE]``, so this generator cannot."""
         while True:
             msgs = box["messages"]
-            gen = self._sse_lines(url, headers, build(msgs), deadline, cancel)
+            sent = box["send"] if box.get("send") is not None else msgs
+            gen = self._sse_lines(url, headers, build(sent), deadline, cancel)
             try:
                 first = await gen.__anext__()
             except StopAsyncIteration:
                 return
             except ProviderError as e:
+                if await self._harness_rejected(e, box, turn, sent, log):
+                    continue
                 box["messages"] = await self._compact_on_overflow(e, state, msgs, tools, model, turn)
+                box["send"] = None  # a reactive compaction drops the harness's `send`
                 if log is not None:
                     log.messages = box["messages"]
                 continue
@@ -2650,14 +2768,18 @@ class Client:
         *latency* differs from the mid-request-abort ports (JS/Go/C#/Elixir); the
         observable outcome is identical.
         """
-        toolkit = self._harness_tools(toolkit)
-        token = _AGENT_FILES.set([])
+        info, rtok = self._begin_run()
         try:
-            if self.style == "anthropic":
-                return await self._run_anthropic(prompt, toolkit, history, cancel)
-            return await self._run_openai(prompt, toolkit, history, cancel)
+            toolkit = self._harness_tools(toolkit)
+            token = _AGENT_FILES.set([])
+            try:
+                if self.style == "anthropic":
+                    return await self._run_anthropic(prompt, toolkit, history, cancel)
+                return await self._run_openai(prompt, toolkit, history, cancel)
+            finally:
+                _AGENT_FILES.reset(token)
         finally:
-            _AGENT_FILES.reset(token)
+            self._finish_run(info, rtok)
 
     async def ask(
         self,
@@ -2696,25 +2818,29 @@ class Client:
             return result
         if not id:
             return await self.run(prompt, toolkit, cancel=cancel)
-        toolkit = self._harness_tools(toolkit)
-        history = await self.store.get(id) or []
-        log = _TurnLog()
-        token = _AGENT_FILES.set([])
+        info, rtok = self._begin_run(id)
         try:
-            if self.style == "anthropic":
-                result = await self._run_anthropic(prompt, toolkit, history, cancel, log)
-            else:
-                result = await self._run_openai(prompt, toolkit, history, cancel, log)
-        except BaseException:
-            # Interrupted turns are saved (SPEC §7): the prompt and every finished
-            # message survive a failure or a cancel; the original error still raises.
-            await self._save_interrupted(id, log, prompt, toolkit, history)
-            raise
+            toolkit = self._harness_tools(toolkit)
+            history = await self.store.get(id) or []
+            log = _TurnLog()
+            token = _AGENT_FILES.set([])
+            try:
+                if self.style == "anthropic":
+                    result = await self._run_anthropic(prompt, toolkit, history, cancel, log)
+                else:
+                    result = await self._run_openai(prompt, toolkit, history, cancel, log)
+            except BaseException:
+                # Interrupted turns are saved (SPEC §7): the prompt and every finished
+                # message survive a failure or a cancel; the original error still raises.
+                await self._save_interrupted(id, log, prompt, toolkit, history)
+                raise
+            finally:
+                _AGENT_FILES.reset(token)
+            await self.store.save(id, result.messages)
+            result.conversation_id = id
+            return result
         finally:
-            _AGENT_FILES.reset(token)
-        await self.store.save(id, result.messages)
-        result.conversation_id = id
-        return result
+            self._finish_run(info, rtok)
 
     async def _save_interrupted(
         self,
@@ -2755,9 +2881,14 @@ class Client:
         and saved back to the ConversationStore on the terminal ``done`` event.
         No ``id`` ⇒ stateless. Mirrors the JS ``stream``.
         """
-        toolkit = self._harness_tools(toolkit)
-        history = (await self.store.get(id) or []) if id else None
-        log = _TurnLog() if id else None
+        info, rtok = self._begin_run(id)
+        try:
+            toolkit = self._harness_tools(toolkit)
+            history = (await self.store.get(id) or []) if id else None
+            log = _TurnLog() if id else None
+        except BaseException:
+            self._finish_run(info, rtok)
+            raise
         if self.style == "anthropic":
             gen = self._stream_anthropic(prompt, toolkit, cancel, history, log)
         else:
@@ -2783,6 +2914,7 @@ class Client:
                 _AGENT_FILES.reset(token)
             except ValueError:  # finalised from another context (an abandoned generator)
                 pass
+            self._finish_run(info, rtok)
 
     # ----------------------------------------------------------------------- #
     # OpenAI-style: POST {base_url}/chat/completions
@@ -2825,6 +2957,7 @@ class Client:
             for turn in range(self.max_turns):
                 turns += 1
                 turn_model = self.model
+                send: Optional[list[Any]] = None  # LLM override `send`: this call's messages, not kept
                 before = _get_hook(self.hooks, "before_llm")
                 if before is not None:
                     ov = await _call_hook(
@@ -2838,6 +2971,10 @@ class Client:
                                 log.messages = messages
                         if ov.get("tools") is not None:
                             tools = ov["tools"]
+                        # §8D.1 `send`: the messages for THIS call only; the working transcript
+                        # (and so the conversation store) keeps its own.
+                        if ov.get("send") is not None:
+                            send = ov["send"]
                         # SPEC §8: a non-empty ``model`` applies to THIS turn only.
                         if ov.get("model"):
                             turn_model = ov["model"]
@@ -2855,7 +2992,7 @@ class Client:
 
                 last_model = turn_model
                 _served: list[str] = []
-                box = {"messages": messages}
+                box = {"messages": messages, "send": send}
                 try:
                     data = await self._llm_json_compacting(url, req_headers, build, box, overflow, tools, turn_model, turn, deadline, cancel, "openai", log, served_out=_served)
                 finally:
@@ -2865,7 +3002,7 @@ class Client:
                 _add_usage(usage, data.get("usage"), "openai")
                 after = _get_hook(self.hooks, "after_llm")
                 if after is not None:
-                    await _call_hook(after, {"response": data, "model": turn_model, "turn": turn})
+                    await _call_hook(after, {"response": data, "model": turn_model, "turn": turn, "usage": _call_usage(data.get("usage"), "openai")})
                 msg = data["choices"][0]["message"]
                 messages.append(msg)
                 calls = msg.get("tool_calls") or []
@@ -2975,6 +3112,7 @@ class Client:
             for turn in range(self.max_turns):
                 turns += 1
                 turn_model = self.model
+                send: Optional[list[Any]] = None  # LLM override `send`: this call's messages, not kept
                 before = _get_hook(self.hooks, "before_llm")
                 if before is not None:
                     ov = await _call_hook(
@@ -2988,6 +3126,10 @@ class Client:
                                 log.messages = messages
                         if ov.get("tools") is not None:
                             tools = ov["tools"]
+                        # §8D.1 `send`: the messages for THIS call only; the working transcript
+                        # (and so the conversation store) keeps its own.
+                        if ov.get("send") is not None:
+                            send = ov["send"]
                         # SPEC §8: a non-empty ``model`` applies to THIS turn only.
                         if ov.get("model"):
                             turn_model = ov["model"]
@@ -3005,7 +3147,7 @@ class Client:
 
                 last_model = turn_model
                 _served: list[str] = []
-                box = {"messages": messages}
+                box = {"messages": messages, "send": send}
                 try:
                     data = await self._llm_json_compacting(endpoint, req_headers, build, box, overflow, tools, turn_model, turn, deadline, cancel, "anthropic", log, served_out=_served)
                 finally:
@@ -3015,7 +3157,7 @@ class Client:
                 _add_usage(usage, data.get("usage"), "anthropic")
                 after = _get_hook(self.hooks, "after_llm")
                 if after is not None:
-                    await _call_hook(after, {"response": data, "model": turn_model, "turn": turn})
+                    await _call_hook(after, {"response": data, "model": turn_model, "turn": turn, "usage": _call_usage(data.get("usage"), "anthropic")})
                 content = data.get("content") or []
                 # §8.x: Anthropic rejects empty text blocks in history; an all-empty reply is not stored
                 kept = [b for b in content if not (b.get("type") == "text" and b.get("text") == "")]
@@ -3125,6 +3267,7 @@ class Client:
             for turn in range(self.max_turns):
                 turns += 1
                 turn_model = self.model
+                send: Optional[list[Any]] = None  # LLM override `send`: this call's messages, not kept
                 before = _get_hook(self.hooks, "before_llm")
                 if before is not None:
                     ov = await _call_hook(
@@ -3138,6 +3281,10 @@ class Client:
                                 log.messages = messages
                         if ov.get("tools") is not None:
                             tools = ov["tools"]
+                        # §8D.1 `send`: the messages for THIS call only; the working transcript
+                        # (and so the conversation store) keeps its own.
+                        if ov.get("send") is not None:
+                            send = ov["send"]
                         # SPEC §8: a non-empty ``model`` applies to THIS turn only.
                         if ov.get("model"):
                             turn_model = ov["model"]
@@ -3154,7 +3301,7 @@ class Client:
                         payload["tool_choice"] = "auto"
                     return self._finalize_body(payload)
 
-                box = {"messages": messages}
+                box = {"messages": messages, "send": send}
 
                 model = last_model = turn_model
                 t0 = _now()
@@ -3205,7 +3352,7 @@ class Client:
                 messages = box["messages"]
                 overflow.ok_since += 1
                 _ev: dict[str, Any] = {"event": "llm", "model": model, "status": "ok", "ms": _ms_since(t0), "prompt_tokens": usage["prompt_tokens"] - before_p, "completion_tokens": usage["completion_tokens"] - before_c, "cache_read_tokens": usage.get("cache_read_tokens", 0) - before_cr, "cache_write_tokens": usage.get("cache_write_tokens", 0) - before_cw, "cache_hit_share": _cache_hit_share("openai", usage["prompt_tokens"] - before_p, usage.get("cache_read_tokens", 0) - before_cr, usage.get("cache_write_tokens", 0) - before_cw)}
-                _parts = self._part_summaries(messages)
+                _parts = self._part_summaries(box["send"] if box.get("send") is not None else messages)
                 if _parts:
                     _ev["parts"] = _parts
                 self._emit(_ev)
@@ -3213,7 +3360,8 @@ class Client:
                 after = _get_hook(self.hooks, "after_llm")
                 if after is not None:
                     await _call_hook(
-                        after, {"response": {"streamed": True, "usage": usage}, "model": turn_model, "turn": turn}
+                        after, {"response": {"streamed": True, "usage": usage}, "model": turn_model, "turn": turn,
+                               "usage": _stream_usage(usage, before_p, before_c, before_cr, before_cw)}
                     )
 
                 calls = [acc[i] for i in sorted(acc)]
@@ -3326,6 +3474,7 @@ class Client:
             for turn in range(self.max_turns):
                 turns += 1
                 turn_model = self.model
+                send: Optional[list[Any]] = None  # LLM override `send`: this call's messages, not kept
                 before = _get_hook(self.hooks, "before_llm")
                 if before is not None:
                     ov = await _call_hook(
@@ -3339,6 +3488,10 @@ class Client:
                                 log.messages = messages
                         if ov.get("tools") is not None:
                             tools = ov["tools"]
+                        # §8D.1 `send`: the messages for THIS call only; the working transcript
+                        # (and so the conversation store) keeps its own.
+                        if ov.get("send") is not None:
+                            send = ov["send"]
                         # SPEC §8: a non-empty ``model`` applies to THIS turn only.
                         if ov.get("model"):
                             turn_model = ov["model"]
@@ -3355,7 +3508,7 @@ class Client:
                         payload["tools"] = tools
                     return self._finalize_body(payload)
 
-                box = {"messages": messages}
+                box = {"messages": messages, "send": send}
 
                 model = last_model = turn_model
                 t0 = _now()
@@ -3407,7 +3560,7 @@ class Client:
                 messages = box["messages"]
                 overflow.ok_since += 1
                 _ev: dict[str, Any] = {"event": "llm", "model": model, "status": "ok", "ms": _ms_since(t0), "prompt_tokens": usage["prompt_tokens"] - before_p, "completion_tokens": usage["completion_tokens"] - before_c, "cache_read_tokens": usage.get("cache_read_tokens", 0) - before_cr, "cache_write_tokens": usage.get("cache_write_tokens", 0) - before_cw, "cache_hit_share": _cache_hit_share("anthropic", usage["prompt_tokens"] - before_p, usage.get("cache_read_tokens", 0) - before_cr, usage.get("cache_write_tokens", 0) - before_cw)}
-                _parts = self._part_summaries(messages)
+                _parts = self._part_summaries(box["send"] if box.get("send") is not None else messages)
                 if _parts:
                     _ev["parts"] = _parts
                 self._emit(_ev)
@@ -3415,7 +3568,8 @@ class Client:
                 after = _get_hook(self.hooks, "after_llm")
                 if after is not None:
                     await _call_hook(
-                        after, {"response": {"streamed": True, "usage": usage}, "model": turn_model, "turn": turn}
+                        after, {"response": {"streamed": True, "usage": usage}, "model": turn_model, "turn": turn,
+                               "usage": _stream_usage(usage, before_p, before_c, before_cr, before_cw)}
                     )
 
                 content = [

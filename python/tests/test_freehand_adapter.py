@@ -82,6 +82,7 @@ def tool_msg(req, cid):
 @pytest.fixture(autouse=True)
 def reset_warning():
     fh._adapter_warned = False
+    fh._hooks_warned = False
     yield
 
 
@@ -100,7 +101,7 @@ async def test_mcp_tool_and_skill_stay_reachable():
         s = Script([{"tool_calls": [{"id": "m1", "name": mcp_tool, "arguments": {"ms": 1}}]},
                     {"tool_calls": [{"id": "s1", "name": "skill", "arguments": {"name": "hello-world"}}]}, say("ok")])
         c = attach(create_in_process_client(model="m", generate=s.gen, system_prompt="HOST"),
-                   FreehandOptions(acknowledge_trusted=True, hide_other_builtins=True))
+                   FreehandOptions(acknowledge_trusted=True, keep_tools=True, hide_other_builtins=True))
         res = await c.run("go", tk)
         assert res.status == "done"
         last = s.reqs[-1]
@@ -184,16 +185,16 @@ async def test_bash_replaces_builtin_and_hide_other_builtins():
     n_builtin = sum(1 for t in tk.tools() if t.source == "builtin")
     assert builtin_bash is not None and n_builtin >= 2
     count = lambda k, name: sum(1 for t in k.tools() if t.name == name)  # noqa: E731
-    keep = new_fh().tools(tk)
+    keep = new_fh(keep_tools=True).tools(tk)
     assert count(keep, "bash") == 1 and count(keep, "history") == 1 and count(keep, "srv_ping") == 1
     assert len(keep.tools()) == len(tk.tools()) + 1, "bash replaces the builtin one-for-one"
     got = keep.get("bash")
     assert got.source != "builtin" and got.hints == builtin_bash.hints, "keeps the builtin's hints but is a freehand tool"
-    hide = new_fh(hide_other_builtins=True).tools(tk)
+    hide = new_fh(keep_tools=True, hide_other_builtins=True).tools(tk)
     assert not [t for t in hide.tools() if t.source == "builtin"]
     assert count(hide, "bash") == 1 and count(hide, "srv_ping") == 1
     assert len(tk.tools()) == n_builtin + 1, "the base toolkit was mutated"
-    assert new_fh().tools(None).get("bash") is not None, "a None base works"
+    assert new_fh(keep_tools=True).tools(None).get("bash") is not None, "a None base works"
 
 
 async def test_history_drop_by_id_stubs_only_chosen_and_batches():
@@ -202,7 +203,7 @@ async def test_history_drop_by_id_stubs_only_chosen_and_batches():
         s = Script([bash("c1", "echo one"), bash("c2", "echo two"), history("h1", "c1"), bash("c3", "echo three"),
                     bash("c4", "echo four"), say("done")])
         c = attach(create_in_process_client(model="m", generate=s.gen),
-                   FreehandOptions(acknowledge_trusted=True, prune_every_turns=every, on_prune=evs.append))
+                   FreehandOptions(acknowledge_trusted=True, keep_tools=True, prune_every_turns=every, on_prune=evs.append))
         res = await c.run("go", await create_toolkit(builtins=False))
         assert res.status == "done"
         return s, evs
@@ -226,7 +227,8 @@ async def test_after_tool_sees_history_call_id_and_dropped_ids():
             got.update(ev)
 
     s = Script([bash("c1", "echo one"), history("h9", "c1", "c0"), say("ok")])
-    c = attach(create_in_process_client(model="m", generate=s.gen, hooks={"after_tool": after_tool}), acknowledge_trusted=True)
+    c = attach(create_in_process_client(model="m", generate=s.gen, hooks={"after_tool": after_tool}),
+               acknowledge_trusted=True, keep_tools=True)
     await c.run("go", await create_toolkit(builtins=False))
     assert got["id"] == "h9"
     assert got["result"].metadata["history"]["drop"] == ["c1", "c0"]
@@ -257,15 +259,17 @@ def test_prompt_modes():
     p = lambda m, base: new_fh(prompt="FH", prompt_mode=m).prompt(base)  # noqa: E731
     assert p("append", "HOST") == "HOST\n\nFH"
     assert p("prepend", "HOST") == "FH\n\nHOST" and p("replace", "HOST") == "FH" and p("append", "") == "FH"
-    assert fh.ONE_TOOL_PROMPT == new_fh(hide_other_builtins=True).prompt("")
-    assert fh.ADAPTER_PROMPT == new_fh().prompt("")
+    assert fh.ONE_TOOL_PROMPT == new_fh(keep_tools=True, hide_other_builtins=True).prompt("")
+    assert fh.ADAPTER_PROMPT == new_fh(keep_tools=True).prompt("")
+    assert new_fh().prompt("") == fh.SYSTEM_PROMPT, "the default surface places the pinned prompt"
 
 
 async def test_meter_line_n_a_when_fields_missing_cost_when_known_one_line_per_request():
     async def run(meter, steps=None):
         s = Script(steps or [bash("c1", "echo x"), bash("c2", "echo y"), say("done")],
                    usage={"prompt_tokens": 1500, "completion_tokens": 10, "total_tokens": 1510})
-        c = attach(create_in_process_client(model="m", generate=s.gen), FreehandOptions(acknowledge_trusted=True, meter=meter))
+        c = attach(create_in_process_client(model="m", generate=s.gen),
+                   FreehandOptions(acknowledge_trusted=True, keep_tools=True, meter=meter))
         await c.run("go", await create_toolkit(builtins=False))
         assert "[meter]" not in str(s.reqs[0]["messages"]), "no usage yet on the first call, so no meter line"
         return s
@@ -304,7 +308,7 @@ async def test_streaming_still_emits_text_and_tool_events_with_prune_and_meter()
         return {"content": "all done", "usage": {"prompt_tokens": 20}}
 
     c = attach(create_in_process_client(model="m", generate_stream=gen_stream),
-               FreehandOptions(acknowledge_trusted=True, meter=MeterOptions(), prune_every_turns=1))
+               FreehandOptions(acknowledge_trusted=True, keep_tools=True, meter=MeterOptions(), prune_every_turns=1))
     text, types = [], set()
     async for ev in c.stream("go", await create_toolkit(builtins=False)):
         types.add(ev["type"])
@@ -333,8 +337,12 @@ def test_registered_for_doctor_and_lookup():
 async def test_host_budgets_win_and_compaction_off():
     a = new_fh(max_turns=50)
     ov = a.client_overrides()
-    assert ov.disable_compaction and ov.disable_stop_recovery and ov.max_turns == 50
-    keep = new_fh(keep_host_compaction=True).client_overrides()
+    assert not ov.disable_compaction, "the host's reactive overflow compaction stays on the default surface"
+    assert ov.disable_stop_recovery and ov.max_turns == 50 and ov.on_rejected is not None
+    assert new_fh(keep_host_compaction=True).client_overrides().disable_stop_recovery is False
+    legacy = new_fh(keep_tools=True, max_turns=50).client_overrides()
+    assert legacy.disable_compaction and legacy.disable_stop_recovery and legacy.max_turns == 50 and legacy.on_rejected is None
+    keep = new_fh(keep_tools=True, keep_host_compaction=True).client_overrides()
     assert not keep.disable_compaction and not keep.disable_stop_recovery
     # a host max_turns of 2 stops a model that would loop forever, despite the suggested 50
     s = Script([bash("c", "echo x")])
@@ -346,10 +354,22 @@ async def test_host_budgets_win_and_compaction_off():
 
 
 def test_trusted_warning_once_and_acknowledge(capsys):
-    new_fh()
+    new_fh(keep_tools=True)
     assert capsys.readouterr().err == ""
-    Freehand(FreehandOptions())
+    Freehand(FreehandOptions(keep_tools=True))
     first = capsys.readouterr().err
     assert "trusted mode" in first and "freehand" in first
-    Freehand(FreehandOptions())
+    Freehand(FreehandOptions(keep_tools=True))
+    assert capsys.readouterr().err == ""
+
+
+def test_hooks_notice_once_from_bare_creation_only(capsys):
+    new_fh()  # acknowledge_trusted does not silence the hooks notice
+    assert capsys.readouterr().err == fh.HOOKS_NOTICE + "\n"
+    new_fh()
+    assert capsys.readouterr().err == "", "once per process"
+    fh._hooks_warned = False
+    attach(create_in_process_client(model="m", generate=lambda r: {"content": "x"}), acknowledge_trusted=True)
+    assert capsys.readouterr().err == "", "attach does not print it"
+    new_fh(hooks={})  # an explicit hooks object (even an empty one) is a decision
     assert capsys.readouterr().err == ""
