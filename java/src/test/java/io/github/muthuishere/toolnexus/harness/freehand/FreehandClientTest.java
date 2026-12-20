@@ -52,11 +52,13 @@ class FreehandClientTest {
             assertEquals(List.of("bash", "history"), MockLlm.toolNames(req));
             Map<String, Object> sys = MockLlm.messages(req).get(0);
             assertEquals("system", sys.get("role"));
-            assertEquals(FreehandClient.PROMPT, sys.get("content"));
-            // bash schema: required command, optional timeout_seconds; history: prune boolean
+            // the rebuilt client runs over the adapter: the pinned prompt with the history sentence
+            String text = String.valueOf(sys.get("content"));
+            assertTrue(text.startsWith(FreehandHarness.SYSTEM_PROMPT_WITH_HISTORY.substring(0, 200)), text);
+            assertTrue(text.contains("history drop=[call ids]"), text);
             String body = m.bodies.get(0);
-            assertTrue(body.contains("timeout_seconds"));
-            assertTrue(body.contains("\"prune\""));
+            assertTrue(body.contains("timeout_s"));
+            assertTrue(body.contains("\"drop\""));
         }
     }
 
@@ -64,7 +66,7 @@ class FreehandClientTest {
     void warnsOnceAndAcknowledgeSilences() throws Exception {
         try (MockLlm m = new MockLlm(List.of(r -> say("hi")))) {
             make(m, true);
-            assertEquals("", err.toString(), "acknowledgeTrusted silences the warning");
+            assertFalse(err.toString().contains("trusted mode"), "acknowledgeTrusted silences the trusted-mode warning");
             make(m, false);
             make(m, false);
             String s = err.toString();
@@ -96,13 +98,14 @@ class FreehandClientTest {
             for (Map<String, Object> req : m.requests) {
                 assertEquals(prefix0, Json.stringify(MockLlm.messages(req).get(0)) + Json.stringify(req.get("tools")));
             }
+            assertTrue(m.bodies.get(0).contains("transcript.json"), "the prompt names the transcript file");
             // pruned request: old tool outputs stubbed, last two messages untouched
             List<Map<String, Object>> msgs = MockLlm.messages(m.requests.get(3));
             int n = msgs.size();
             int stubs = 0;
             for (int i = 0; i < n; i++) {
                 if ("tool".equals(msgs.get(i).get("role"))) {
-                    boolean stub = "[pruned by model]".equals(msgs.get(i).get("content"));
+                    boolean stub = String.valueOf(msgs.get(i).get("content")).startsWith("[pruned by model");
                     if (i < n - 2) { assertTrue(stub, "old tool output stubbed at " + i); stubs++; }
                     else assertFalse(stub, "last turn untouched at " + i);
                 }
@@ -143,8 +146,11 @@ class FreehandClientTest {
             long t0 = System.currentTimeMillis();
             RunResult res = make(m, true).run("go");
             assertTrue(System.currentTimeMillis() - t0 < 10_000, "did not wait for sleep 30");
-            String tool = String.valueOf(MockLlm.messages(m.requests.get(1)).get(MockLlm.messages(m.requests.get(1)).size() - 1).get("content"));
-            assertTrue(tool.contains("start") && tool.contains("[exit:"), tool);
+            String tool = "";
+            for (Map<String, Object> msg : MockLlm.messages(m.requests.get(1))) {
+                if ("tool".equals(msg.get("role"))) tool = String.valueOf(msg.get("content"));
+            }
+            assertTrue(tool.contains("start") && tool.contains("[killed after"), tool);
             assertEquals("done", res.status);
         }
     }

@@ -220,6 +220,8 @@ public final class LlmClient {
          * toolkit each run, its prompt is applied to {@link #systemPrompt}, its hooks chain after
          * {@link #hooks}. Null (default) ⇒ byte-identical to a client without the seam. */
         public Harness harness; // optional
+        /** SPEC 8D.1: the harnesses' {@link ClientOverrides#onRejected}, merged by {@link Harnesses#apply}. */
+        java.util.function.Function<RejectedEvent, LLMOverride> onRejected;
         /** SPEC 8D.1: a registered harness name, resolved at {@link LlmClient#create} (an unknown name
          * throws {@link UnknownHarnessException}, naming it). Ignored when {@link #harness} is set. */
         public String harnessName; // optional
@@ -783,6 +785,38 @@ public final class LlmClient {
         }
     }
 
+    /**
+     * SPEC 8D.1: offers a refused request to the harnesses' {@code onRejected}, at most once per turn and never
+     * for a context overflow (that stays with {@code compactOnOverflow}). Non-null = retry the call with it.
+     */
+    private LLMOverride harnessRejected(RuntimeException e, boolean[] asked, List<Object> sent, int turn) {
+        if (opts.onRejected == null || asked[0]) return null;
+        if (!(e instanceof ProviderException pe) || isContextOverflow(pe.status, pe.body)) return null;
+        asked[0] = true;
+        LLMOverride ov = opts.onRejected.apply(new RejectedEvent(turn, pe.status, pe.body, sent));
+        if (ov == null || (ov.messages() == null && ov.send() == null)) return null;
+        return ov;
+    }
+
+    /** One call's usage from its raw response. */
+    @SuppressWarnings("unchecked")
+    private static Usage callUsage(Map<String, Object> data, String style) {
+        Usage u = new Usage();
+        addUsage(u, data == null ? null : (Map<String, Object>) data.get("usage"), style);
+        return u;
+    }
+
+    /** One streamed call's usage: the run's sums minus their values before the call. */
+    private static Usage streamUsage(Usage u, long p, long c, long cr, long cw) {
+        Usage out = new Usage();
+        out.promptTokens = u.promptTokens - p;
+        out.completionTokens = u.completionTokens - c;
+        out.cacheReadTokens = u.cacheReadTokens - cr;
+        out.cacheWriteTokens = u.cacheWriteTokens - cw;
+        out.totalTokens = out.promptTokens + out.completionTokens;
+        return out;
+    }
+
     /** Build a {@link ProviderException} from a response, applying {@link #safeErrorBody}. */
     private static ProviderException providerError(int status, String rawBody, String retryAfter) {
         // A5: the typed field carries the FULL redacted body; only the message is capped.
@@ -857,15 +891,30 @@ public final class LlmClient {
      * {@code model}, when non-empty, is transmitted for THIS turn only (request body and the
      * {@code afterLLM} event); null/empty ⇒ the configured model, verbatim (SPEC §8).
      */
-    public record LLMOverride(List<Object> messages, List<Map<String, Object>> tools, String model) {
-        public LLMOverride(List<Object> messages, List<Map<String, Object>> tools) { this(messages, tools, null); }
+    public record LLMOverride(List<Object> messages, List<Map<String, Object>> tools, String model, List<Object> send) {
+        public LLMOverride(List<Object> messages, List<Map<String, Object>> tools, String model) { this(messages, tools, model, null); }
+        public LLMOverride(List<Object> messages, List<Map<String, Object>> tools) { this(messages, tools, null, null); }
+
+        /**
+         * SPEC 8D.1: the messages sent for THIS call only. Unlike {@code messages}, which replaces the loop's
+         * working messages (and so reaches the conversation store), {@code send} is never kept.
+         */
+        public static LLMOverride withSend(List<Object> send) { return new LLMOverride(null, null, null, send); }
 
         /** An override that only routes this turn to {@code model}. */
         public static LLMOverride withModel(String model) { return new LLMOverride(null, null, model); }
     }
 
     /** Event passed to {@link Hooks#afterLLM}: the raw provider response (carries usage). */
-    public record AfterLLMEvent(Map<String, Object> response, String model, int turn) {}
+    public record AfterLLMEvent(Map<String, Object> response, String model, int turn, Usage usage) {
+        public AfterLLMEvent(Map<String, Object> response, String model, int turn) { this(response, model, turn, new Usage()); }
+    }
+
+    /**
+     * SPEC 8D.1: what {@link ClientOverrides#onRejected} is offered: a request the provider refused with a
+     * status that is not a context overflow (e.g. 400 or 422). {@code messages} is what the refused request carried.
+     */
+    public record RejectedEvent(int turn, int status, String body, List<Object> messages) {}
 
     /** Event passed to {@link Hooks#beforeTool}: the call the model wants to make. */
     public record BeforeToolEvent(String name, Map<String, Object> args, String id, int turn, ToolHints hints,
@@ -1476,12 +1525,15 @@ public final class LlmClient {
     private final MetricsRegistry registry;
     /** SPEC 8D.1: the harnesses layered on this client, in order (empty = the plain loop). */
     private final List<Harness> harnesses;
+    /** SPEC 8D.1: the host's own hooks, before any harness's were chained on; each run carries them in {@link RunInfo}. */
+    private final Hooks hostHooks;
 
     private LlmClient(Options opts) {
-        this(opts, List.of());
+        this(opts, List.of(), opts.hooks);
     }
 
-    private LlmClient(Options opts, List<Harness> harnesses) {
+    private LlmClient(Options opts, List<Harness> harnesses, Hooks hostHooks) {
+        this.hostHooks = hostHooks;
         this.opts = opts;
         this.store = opts.store != null ? opts.store : new InMemoryConversationStore();
         this.http = opts.httpClient;
@@ -1490,7 +1542,8 @@ public final class LlmClient {
     }
 
     /** A client sharing {@code parent}'s transport, store and metrics, with its options replaced. */
-    private LlmClient(Options opts, LlmClient parent, List<Harness> harnesses) {
+    private LlmClient(Options opts, LlmClient parent, List<Harness> harnesses, Hooks hostHooks) {
+        this.hostHooks = hostHooks;
         this.opts = opts;
         this.store = parent.store;
         this.http = parent.http;
@@ -1507,7 +1560,7 @@ public final class LlmClient {
         if (h == null) return this;
         List<Harness> hs = new ArrayList<>(harnesses);
         hs.add(h);
-        return new LlmClient(Harnesses.apply(opts, h), this, List.copyOf(hs));
+        return new LlmClient(Harnesses.apply(opts, h), this, List.copyOf(hs), harnesses.isEmpty() ? opts.hooks : hostHooks);
     }
 
     /** The harnesses layered on this client, in order. */
@@ -1528,9 +1581,50 @@ public final class LlmClient {
         if (first != null) throw first;
     }
 
-    private Toolkit withHarnessTools(Toolkit tk) {
+    /** The host's own hooks, before any harness's were chained on (null when none). */
+    public Hooks hostHooks() {
+        return hostHooks;
+    }
+
+    /** The hooks this client runs around every tool and model call: the host's, chained with any harness's. */
+    public Hooks hooks() {
+        return opts.hooks;
+    }
+
+    /** The client's provider style, "openai" or "anthropic". */
+    public String style() {
+        return "anthropic".equals(opts.style) ? "anthropic" : "openai";
+    }
+
+    /** Starts a run: a fresh {@link RunInfo} for the calling thread (an outer one is replaced until {@link #endRun}). */
+    @SuppressWarnings("unchecked")
+    private RunInfo[] startRun(String conversationId, Object prompt) {
+        RunInfo ri = new RunInfo(conversationId, style(), hostHooks);
+        if (prompt instanceof List<?> l && !l.isEmpty() && l.get(0) instanceof ContentPart) ri.setPromptParts((List<ContentPart>) l);
+        return new RunInfo[] {ri, RunInfo.set(ri)};
+    }
+
+    /** Ends a run: harnesses that asked are told synchronously, then the previous run info is restored. */
+    private void endRun(RunInfo[] run) {
+        try {
+            for (Harness h : harnesses) {
+                if (h instanceof RunEnder re) {
+                    try {
+                        re.endRun(run[0]);
+                    } catch (RuntimeException ignored) {
+                        // a harness must not mask the run's result
+                    }
+                }
+            }
+            run[0].end();
+        } finally {
+            RunInfo.set(run[1]);
+        }
+    }
+
+    private Toolkit withHarnessTools(RunInfo ri, Toolkit tk) {
         for (Harness h : harnesses) {
-            Toolkit out = h.tools(tk);
+            Toolkit out = h instanceof RunTools rt ? rt.toolsForRun(ri, tk) : h.tools(tk);
             if (out != null) tk = out;
         }
         return tk;
@@ -1579,7 +1673,7 @@ public final class LlmClient {
             h = Harnesses.lookup(opts.harnessName, opts.harnessConfig);
         }
         if (h == null) return new LlmClient(opts);
-        return new LlmClient(Harnesses.apply(opts, h), List.of(h));
+        return new LlmClient(Harnesses.apply(opts, h), List.of(h), opts.hooks);
     }
 
     /**
@@ -1696,8 +1790,98 @@ public final class LlmClient {
      */
     @SuppressWarnings("unchecked")
     private Object seed(Object prompt) {
-        if (prompt instanceof List<?> list) return encodeParts((List<ContentPart>) list, true);
+        // With a harness set the seed degrades an unsupported kind to a placeholder (SPEC 8D: never a typed error); the
+        // harness reads the original parts from RunInfo.promptParts().
+        if (prompt instanceof List<?> list) return encodeParts((List<ContentPart>) list, harnesses.isEmpty());
         return prompt;
+    }
+
+    /**
+     * SPEC 8D.1: the wire form of a {@code send} message list (LLMOverride.send). Messages arrive in the canonical
+     * shape a harness works in: user and tool parts as §1B maps ({@code type, mimeType, data|url, name}), a tool
+     * message's attachments under {@code parts}. User parts are encoded for the style; under openai a tool
+     * message's attachments move to a synthetic user message after the turn's last tool message, under anthropic
+     * they sit natively in the tool_result. A block that is already a wire block passes through.
+     */
+    @SuppressWarnings("unchecked")
+    private List<Object> emitSend(List<Object> send) {
+        boolean anthropic = "anthropic".equals(opts.style);
+        List<Object> out = new ArrayList<>(send.size());
+        List<Object> sink = new ArrayList<>();
+        for (int i = 0; i < send.size(); i++) {
+            Object o = send.get(i);
+            if (!(o instanceof Map<?, ?> mm)) {
+                out.add(o);
+                continue;
+            }
+            Map<String, Object> m = (Map<String, Object>) mm;
+            Object role = m.get("role");
+            if ("user".equals(role) && m.get("content") instanceof List<?> blocks) {
+                Map<String, Object> copy = new LinkedHashMap<>(m);
+                List<Object> enc = new ArrayList<>();
+                for (Object b : blocks) {
+                    if (b instanceof Map<?, ?> bm && "tool_result".equals(bm.get("type"))) {
+                        Map<String, Object> tr = new LinkedHashMap<>((Map<String, Object>) bm);
+                        Object parts = tr.remove("parts");
+                        if (parts instanceof List<?> pl && !pl.isEmpty()) {
+                            List<Object> cb = new ArrayList<>();
+                            cb.add(ContentParts.textBlock(String.valueOf(tr.get("content"))));
+                            for (Object p : pl) cb.add(encodeCanonical((Map<String, Object>) p));
+                            tr.put("content", cb);
+                        }
+                        enc.add(tr);
+                    } else {
+                        enc.add(b instanceof Map<?, ?> bm2 ? encodeCanonical((Map<String, Object>) bm2) : b);
+                    }
+                }
+                copy.put("content", enc);
+                out.add(copy);
+            } else if ("tool".equals(role) && m.get("parts") instanceof List<?> pl && !pl.isEmpty()) {
+                Map<String, Object> copy = new LinkedHashMap<>(m);
+                copy.remove("parts");
+                Object name = copy.remove("name");
+                out.add(copy);
+                sink.add(ContentParts.textBlock("Output of tool " + name + " (" + m.get("tool_call_id") + "):"));
+                for (Object p : pl) sink.add(encodeCanonical((Map<String, Object>) p));
+            } else if ("tool".equals(role) && m.containsKey("parts")) {
+                Map<String, Object> copy = new LinkedHashMap<>(m);
+                copy.remove("parts");
+                copy.remove("name");
+                out.add(copy);
+            } else {
+                out.add(o);
+            }
+            boolean nextIsTool = i + 1 < send.size() && send.get(i + 1) instanceof Map<?, ?> nm && "tool".equals(nm.get("role"));
+            if (!sink.isEmpty() && !nextIsTool) {
+                out.add(syntheticUserMessage(sink));
+                sink = new ArrayList<>();
+            }
+        }
+        return out;
+    }
+
+    /** One §1B part map to this style's block; anything else (text, a wire block) passes through. */
+    @SuppressWarnings("unchecked")
+    private Object encodeCanonical(Map<String, Object> b) {
+        Object type = b.get("type");
+        boolean part = ("image".equals(type) || "file".equals(type) || "audio".equals(type))
+                && !b.containsKey("source") && !b.containsKey("file") && !b.containsKey("image_url") && !b.containsKey("input_audio");
+        if (!part) return b;
+        ContentPart cp;
+        try {
+            String mime = b.get("mimeType") instanceof String s ? s : "";
+            if (mime.isEmpty()) mime = "image".equals(type) ? "image/png" : "audio".equals(type) ? "audio/wav" : "application/octet-stream";
+            String name = b.get("name") instanceof String s ? s : "";
+            if (b.get("data") instanceof String d && !d.isEmpty()) {
+                cp = ContentPart.ofBase64(String.valueOf(type), mime, d);
+            } else {
+                cp = ContentPart.ofUrl(String.valueOf(type), mime, String.valueOf(b.get("url")));
+            }
+            if (!name.isEmpty()) cp = cp.withName(name);
+        } catch (RuntimeException e) {
+            return ContentParts.textBlock("[" + type + " could not be sent: " + e.getMessage() + "]");
+        }
+        return encodeParts(List.of(cp), false).get(0);
     }
 
     /** Text on the seed, for {@code RunResult}/pending prompts. */
@@ -2102,6 +2286,9 @@ public final class LlmClient {
     }
 
     /** The one run seam both prompt shapes go through ({@code prompt} = String | List&lt;ContentPart&gt;). */
+    /** The ask id handed from {@link #statefulRun} to the run it starts, for {@link RunInfo#conversationId()}. */
+    private static final ThreadLocal<String> PENDING_CONVERSATION = new ThreadLocal<>();
+
     private RunResult runAny(Object prompt, Toolkit toolkit, List<Object> history, CancelToken cancel) {
         return runAny(prompt, toolkit, history, cancel, null);
     }
@@ -2111,9 +2298,12 @@ public final class LlmClient {
         // §8C: an in-process model's own media (an ACP agent's) reaches RunResult.files.
         List<RunFile> prevFiles = InProcess.AGENT_FILES.get();
         InProcess.AGENT_FILES.set(new ArrayList<>());
+        RunInfo[] run = startRun(PENDING_CONVERSATION.get(), prompt);
+        PENDING_CONVERSATION.remove();
         try {
-            return runAnyInner(prompt, withHarnessTools(toolkit), history, cancel, onAbort);
+            return runAnyInner(prompt, withHarnessTools(run[0], toolkit), history, cancel, onAbort);
         } finally {
+            endRun(run);
             InProcess.AGENT_FILES.set(prevFiles);
         }
     }
@@ -2151,6 +2341,7 @@ public final class LlmClient {
         List<Object>[] partial = new List[1];
         RunResult result;
         try {
+            PENDING_CONVERSATION.set(id);
             result = runAny(prompt, toolkit, history, cancel, m -> partial[0] = m);
         } catch (RuntimeException e) {
             saveInterrupted(id, prompt, toolkit, history, partial[0]);
@@ -2298,9 +2489,11 @@ public final class LlmClient {
     private RunResult streamAny(Object prompt, Toolkit toolkit, Consumer<StreamEvent> onEvent, String id) {
         List<RunFile> prevFiles = InProcess.AGENT_FILES.get();
         InProcess.AGENT_FILES.set(new ArrayList<>());
+        RunInfo[] run = startRun(id, prompt);
         try {
-            return streamAnyInner(prompt, withHarnessTools(toolkit), onEvent, id);
+            return streamAnyInner(prompt, withHarnessTools(run[0], toolkit), onEvent, id);
         } finally {
+            endRun(run);
             InProcess.AGENT_FILES.set(prevFiles);
         }
     }
@@ -2521,6 +2714,9 @@ public final class LlmClient {
      * {@code Toolkit.empty()} — {@code builtins(false)} already spells "no tools").
      */
     private String system(Toolkit toolkit) {
+        if (toolkit != null && toolkit.systemPromptFn() != null) {
+            return toolkit.systemPromptFn().apply(opts.systemPrompt == null ? "" : opts.systemPrompt);
+        }
         List<String> parts = new ArrayList<>();
         if (opts.systemPrompt != null && !opts.systemPrompt.isEmpty()) parts.add(opts.systemPrompt);
         String sp = toolkit == null ? null : toolkit.skillsPrompt();
@@ -2732,23 +2928,30 @@ public final class LlmClient {
         ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
         try {
             Overflow overflow = new Overflow();
+            List<Object> send = null;            // LLMOverride.send: this call's messages, never kept
+            boolean[] rejectAsked = {false};     // ClientOverrides.onRejected: once per turn
             for (int turn = 0; turn < maxTurns(); turn++) {
                 turns++;
                 String turnModel = opts.model;
                 if (overflow.retrying) {
                     overflow.retrying = false;
                     turnModel = overflow.model;
-                } else if (opts.hooks != null && opts.hooks.beforeLLM != null) {
+                } else {
+                    send = null;
+                    rejectAsked[0] = false;
+                    if (opts.hooks != null && opts.hooks.beforeLLM != null) {
                     LLMOverride ov = opts.hooks.beforeLLM.apply(
                             new BeforeLLMEvent(messages, tools, opts.model, turn));
                     if (ov != null && ov.messages() != null) messages = ov.messages();
                     if (ov != null && ov.tools() != null) tools = ov.tools();
                     if (ov != null && ov.model() != null && !ov.model().isEmpty()) turnModel = ov.model();
+                    if (ov != null && ov.send() != null) send = ov.send();
+                }
                 }
                 lastModel[0] = turnModel;
                 Map<String, Object> body = new LinkedHashMap<>();
                 body.put("model", turnModel);
-                body.put("messages", wireMessages(messages, relocated));
+                body.put("messages", send != null ? emitSend(send) : wireMessages(messages, relocated));
                 // §8 Gap 5: omit tools/tool_choice when the effective tool list is empty.
                 if (tools != null && !tools.isEmpty()) {
                     body.put("tools", tools);
@@ -2769,7 +2972,18 @@ public final class LlmClient {
                 } catch (RuntimeException e) {
                     turnModel = served[0];
                     lastModel[0] = turnModel;
+                    LLMOverride rej = harnessRejected(e, rejectAsked, send != null ? send : messages, turn);
+                    if (rej != null) {
+                        if (rej.messages() != null) messages = rej.messages();
+                        if (rej.send() != null) send = rej.send();
+                        overflow.retrying = true;
+                        overflow.model = turnModel;
+                        turn--;
+                        turns--;
+                        continue;
+                    }
                     messages = overflow.react(e, messages, tools, turnModel, turn);
+                    send = null;
                     turn--;
                     turns--;
                     continue;
@@ -2779,7 +2993,7 @@ public final class LlmClient {
                 overflow.okSince++;
                 addUsage(usage, (Map<String, Object>) data.get("usage"), "openai");
                 if (opts.hooks != null && opts.hooks.afterLLM != null) {
-                    opts.hooks.afterLLM.accept(new AfterLLMEvent(data, turnModel, turn));
+                    opts.hooks.afterLLM.accept(new AfterLLMEvent(data, turnModel, turn, callUsage(data, "openai")));
                 }
                 List<Object> choices = (List<Object>) data.get("choices");
                 Map<String, Object> message =
@@ -2908,25 +3122,32 @@ public final class LlmClient {
         ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
         try {
             Overflow overflow = new Overflow();
+            List<Object> send = null;            // LLMOverride.send: this call's messages, never kept
+            boolean[] rejectAsked = {false};     // ClientOverrides.onRejected: once per turn
             for (int turn = 0; turn < maxTurns(); turn++) {
                 turns++;
                 String turnModel = opts.model;
                 if (overflow.retrying) {
                     overflow.retrying = false;
                     turnModel = overflow.model;
-                } else if (opts.hooks != null && opts.hooks.beforeLLM != null) {
+                } else {
+                    send = null;
+                    rejectAsked[0] = false;
+                    if (opts.hooks != null && opts.hooks.beforeLLM != null) {
                     LLMOverride ov = opts.hooks.beforeLLM.apply(
                             new BeforeLLMEvent(messages, tools, opts.model, turn));
                     if (ov != null && ov.messages() != null) messages = ov.messages();
                     if (ov != null && ov.tools() != null) tools = ov.tools();
                     if (ov != null && ov.model() != null && !ov.model().isEmpty()) turnModel = ov.model();
+                    if (ov != null && ov.send() != null) send = ov.send();
+                }
                 }
                 lastModel[0] = turnModel;
                 Map<String, Object> body = new LinkedHashMap<>();
                 body.put("model", turnModel);
                 body.put("max_tokens", 4096);
                 if (!system.isEmpty()) body.put("system", system);
-                body.put("messages", messages);
+                body.put("messages", send != null ? emitSend(send) : messages);
                 // §8 Gap 5: omit tools when the effective tool list is empty.
                 if (tools != null && !tools.isEmpty()) body.put("tools", tools);
                 body = finalizeBody(body);
@@ -2944,7 +3165,18 @@ public final class LlmClient {
                 } catch (RuntimeException e) {
                     turnModel = served[0];
                     lastModel[0] = turnModel;
+                    LLMOverride rej = harnessRejected(e, rejectAsked, send != null ? send : messages, turn);
+                    if (rej != null) {
+                        if (rej.messages() != null) messages = rej.messages();
+                        if (rej.send() != null) send = rej.send();
+                        overflow.retrying = true;
+                        overflow.model = turnModel;
+                        turn--;
+                        turns--;
+                        continue;
+                    }
                     messages = overflow.react(e, messages, tools, turnModel, turn);
+                    send = null;
                     turn--;
                     turns--;
                     continue;
@@ -2954,7 +3186,7 @@ public final class LlmClient {
                 overflow.okSince++;
                 addUsage(usage, (Map<String, Object>) data.get("usage"), "anthropic");
                 if (opts.hooks != null && opts.hooks.afterLLM != null) {
-                    opts.hooks.afterLLM.accept(new AfterLLMEvent(data, turnModel, turn));
+                    opts.hooks.afterLLM.accept(new AfterLLMEvent(data, turnModel, turn, callUsage(data, "anthropic")));
                 }
                 List<Object> content = (List<Object>) data.get("content");
                 if (content == null) content = new ArrayList<>();
@@ -3107,22 +3339,29 @@ public final class LlmClient {
         ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
         try {
             Overflow overflow = new Overflow();
+            List<Object> send = null;            // LLMOverride.send: this call's messages, never kept
+            boolean[] rejectAsked = {false};     // ClientOverrides.onRejected: once per turn
             for (int turn = 0; turn < maxTurns(); turn++) {
                 turns++;
                 String turnModel = opts.model;
                 if (overflow.retrying) {
                     overflow.retrying = false;
                     turnModel = overflow.model;
-                } else if (opts.hooks != null && opts.hooks.beforeLLM != null) {
+                } else {
+                    send = null;
+                    rejectAsked[0] = false;
+                    if (opts.hooks != null && opts.hooks.beforeLLM != null) {
                     LLMOverride ov = opts.hooks.beforeLLM.apply(new BeforeLLMEvent(messages, tools, opts.model, turn));
                     if (ov != null && ov.messages() != null) messages = ov.messages();
                     if (ov != null && ov.tools() != null) tools = ov.tools();
                     if (ov != null && ov.model() != null && !ov.model().isEmpty()) turnModel = ov.model();
+                    if (ov != null && ov.send() != null) send = ov.send();
+                }
                 }
                 lastModel[0] = turnModel;
                 Map<String, Object> body = new LinkedHashMap<>();
                 body.put("model", turnModel);
-                body.put("messages", wireMessages(messages, relocated));
+                body.put("messages", send != null ? emitSend(send) : wireMessages(messages, relocated));
                 // §8 Gap 5: omit tools/tool_choice when the effective tool list is empty.
                 if (tools != null && !tools.isEmpty()) {
                     body.put("tools", tools);
@@ -3201,7 +3440,18 @@ public final class LlmClient {
                     }
                 } catch (RuntimeException e) {
                     emit(new MetricEvent.Llm(turnModel, "error", System.currentTimeMillis() - t0, 0, 0));
+                    LLMOverride rej = harnessRejected(e, rejectAsked, send != null ? send : messages, turn);
+                    if (rej != null) {
+                        if (rej.messages() != null) messages = rej.messages();
+                        if (rej.send() != null) send = rej.send();
+                        overflow.retrying = true;
+                        overflow.model = turnModel;
+                        turn--;
+                        turns--;
+                        continue;
+                    }
                     messages = overflow.react(e, messages, tools, turnModel, turn);
+                    send = null;
                     turn--;
                     turns--;
                     continue;
@@ -3216,7 +3466,7 @@ public final class LlmClient {
                     Map<String, Object> resp = new LinkedHashMap<>();
                     resp.put("streamed", true);
                     resp.put("usage", null);
-                    opts.hooks.afterLLM.accept(new AfterLLMEvent(resp, turnModel, turn));
+                    opts.hooks.afterLLM.accept(new AfterLLMEvent(resp, turnModel, turn, streamUsage(usage, beforeP, beforeC, beforeCR, beforeCW)));
                 }
 
                 boolean malformed = false;
@@ -3358,24 +3608,31 @@ public final class LlmClient {
         ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
         try {
             Overflow overflow = new Overflow();
+            List<Object> send = null;            // LLMOverride.send: this call's messages, never kept
+            boolean[] rejectAsked = {false};     // ClientOverrides.onRejected: once per turn
             for (int turn = 0; turn < maxTurns(); turn++) {
                 turns++;
                 String turnModel = opts.model;
                 if (overflow.retrying) {
                     overflow.retrying = false;
                     turnModel = overflow.model;
-                } else if (opts.hooks != null && opts.hooks.beforeLLM != null) {
+                } else {
+                    send = null;
+                    rejectAsked[0] = false;
+                    if (opts.hooks != null && opts.hooks.beforeLLM != null) {
                     LLMOverride ov = opts.hooks.beforeLLM.apply(new BeforeLLMEvent(messages, tools, opts.model, turn));
                     if (ov != null && ov.messages() != null) messages = ov.messages();
                     if (ov != null && ov.tools() != null) tools = ov.tools();
                     if (ov != null && ov.model() != null && !ov.model().isEmpty()) turnModel = ov.model();
+                    if (ov != null && ov.send() != null) send = ov.send();
+                }
                 }
                 lastModel[0] = turnModel;
                 Map<String, Object> body = new LinkedHashMap<>();
                 body.put("model", turnModel);
                 body.put("max_tokens", 4096);
                 if (!system.isEmpty()) body.put("system", system);
-                body.put("messages", messages);
+                body.put("messages", send != null ? emitSend(send) : messages);
                 // §8 Gap 5: omit tools when the effective tool list is empty.
                 if (tools != null && !tools.isEmpty()) body.put("tools", tools);
                 body.put("stream", true);
@@ -3453,7 +3710,18 @@ public final class LlmClient {
                     }
                 } catch (RuntimeException e) {
                     emit(new MetricEvent.Llm(turnModel, "error", System.currentTimeMillis() - t0, 0, 0));
+                    LLMOverride rej = harnessRejected(e, rejectAsked, send != null ? send : messages, turn);
+                    if (rej != null) {
+                        if (rej.messages() != null) messages = rej.messages();
+                        if (rej.send() != null) send = rej.send();
+                        overflow.retrying = true;
+                        overflow.model = turnModel;
+                        turn--;
+                        turns--;
+                        continue;
+                    }
                     messages = overflow.react(e, messages, tools, turnModel, turn);
+                    send = null;
                     turn--;
                     turns--;
                     continue;
@@ -3467,7 +3735,7 @@ public final class LlmClient {
                 if (opts.hooks != null && opts.hooks.afterLLM != null) {
                     Map<String, Object> resp = new LinkedHashMap<>();
                     resp.put("streamed", true);
-                    opts.hooks.afterLLM.accept(new AfterLLMEvent(resp, turnModel, turn));
+                    opts.hooks.afterLLM.accept(new AfterLLMEvent(resp, turnModel, turn, streamUsage(usage, beforeP, beforeC, beforeCR, beforeCW)));
                 }
 
                 // Build the assistant content blocks from what we assembled.

@@ -47,6 +47,11 @@ public final class ContentParts {
         return allowed.contains(String.valueOf(block.get("type"))) ? block : null;
     }
 
+    /** SPEC 8D.1: whether a §1B part has a wire form in {@code style} (so a harness can replace an unsupported kind with text). */
+    public static boolean partSupported(String style, ContentPart p) {
+        return toBlock(style, p) != null;
+    }
+
     private static Map<String, Object> openAIBlock(ContentPart p) {
         switch (p.type()) {
             case ContentPart.TEXT -> {

@@ -18,8 +18,9 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class FreehandHarnessTest {
+    /** The 0.32 surface: these tests pin it, and KeepTools keeps it byte for byte (SPEC 8D). */
     private static FreehandHarness.Options opts() {
-        return new FreehandHarness.Options().acknowledgeTrusted(true);
+        return new FreehandHarness.Options().acknowledgeTrusted(true).keepTools(true);
     }
 
     private static LlmClient client(Script model, FreehandHarness h) {
@@ -33,6 +34,11 @@ class FreehandHarnessTest {
     @Test
     void kit() throws Exception {
         HarnessKit.run(() -> new FreehandHarness(opts()), "bash", Map.of("command", "sleep 30"));
+    }
+
+    @Test
+    void kitDefaultSurface() throws Exception {
+        HarnessKit.run(() -> new FreehandHarness(new FreehandHarness.Options().acknowledgeTrusted(true)), "bash", Map.of("command", "sleep 30"));
     }
 
     @Test

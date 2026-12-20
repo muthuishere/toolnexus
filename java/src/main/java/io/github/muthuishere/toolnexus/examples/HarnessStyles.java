@@ -19,8 +19,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 /**
  * The two opt-in harness styles (SPEC.md 8D), hermetic: a local mock OpenAI-compatible server
  * plays the model. A harness is layered onto YOUR client with {@code client.withHarness(h)}:
- * (1) FreehandHarness adds bash + history to the host's toolkit, keeps the host's system prompt
- * and chains after the host's hooks. (2) CodemodeHarness shows the model only REPL + Poll; the
+ * (1) FreehandHarness gives the model ONE tool, bash; the host's other tools (here "add") stay
+ * reachable from bash through tn-tool, gated by the host's own hooks. It keeps the host's system
+ * prompt and chains after the host's hooks. (2) CodemodeHarness shows the model only REPL + Poll; the
  * toolkit's "add" tool is reachable inside scripts as ops.add(args). Needs node or bun on PATH.
  *
  *   gradle runHarnessStyles   (no API key, no network)
@@ -109,8 +110,8 @@ public final class HarnessStyles {
         List<Map<String, Object>> seen = new ArrayList<>();
         List<String> hostSaw = new ArrayList<>();
         HttpServer server = serve(List.of(
-                () -> call("bash", Map.of("command", "echo hi")),
-                () -> say("The shell said hi.")), seen);
+                () -> call("bash", Map.of("command", "echo hi; tn-tool call add '{\"a\":2,\"b\":3}'")),
+                () -> say("The shell said hi and 2 + 3 = 5.")), seen);
         try {
             LlmClient.Options o = options(server).maxTurns(6).systemPrompt("HOST PROMPT: be brief.");
             o.hooks = new LlmClient.Hooks();
@@ -122,10 +123,11 @@ public final class HarnessStyles {
                     .withHarness(new FreehandHarness(new FreehandHarness.Options().acknowledgeTrusted(true)));
             LlmClient.RunResult r = client.run("say hi from the shell", tk);
             System.out.println("freehand: " + r.text + " (host hook saw " + hostSaw + ")");
-            check("done".equals(r.status) && "The shell said hi.".equals(r.text), "freehand answer");
-            check(hostSaw.equals(List.of("bash")), "host beforeTool hook observed bash");
+            check("done".equals(r.status) && "The shell said hi and 2 + 3 = 5.".equals(r.text), "freehand answer");
+            check(hostSaw.equals(List.of("bash", "add")), "host beforeTool hook observed bash and the bridged add");
+            check(toolNames(seen).equals(List.of("bash")), "the model sees exactly one tool");
             check(systemPrompt(seen).startsWith("HOST PROMPT: be brief."), "host system prompt kept");
-            check(toolResults(seen).contains("hi"), "bash result reached the model");
+            check(toolResults(seen).contains("hi") && toolResults(seen).contains("5"), "bash result reached the model");
             client.close();
         } finally {
             server.stop(0);
@@ -148,6 +150,16 @@ public final class HarnessStyles {
             server.stop(0);
         }
         System.out.println("ok");
+    }
+
+    /** The tool names of the first request the model saw. */
+    @SuppressWarnings("unchecked")
+    static List<String> toolNames(List<Map<String, Object>> seen) {
+        List<String> out = new ArrayList<>();
+        for (Object t : (List<Object>) seen.get(0).get("tools")) {
+            out.add(String.valueOf(((Map<String, Object>) ((Map<String, Object>) t).get("function")).get("name")));
+        }
+        return out;
     }
 
     /** The system message of the first request the model saw. */
