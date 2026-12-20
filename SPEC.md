@@ -4476,7 +4476,7 @@ The "llm" MetricEvent gains `cacheHitShare` (float 0..1, 0 when no cache data) =
 ### Minimal preset
 There is no separate preset: the `freehand` harness (§8D) is the documented minimal harness (short fixed prompt, `bash` only, model-edited context, no forced compaction). Weaker/local models keep the default client.
 
-### 8D.1 Harness adapters (Go reference; other ports pending)
+### 8D.1 Harness adapters (all eight ports; Go is the reference)
 
 A harness is an object with `Tools(base)`, `Prompt(base)`, `Hooks()`, `ClientOverrides()` and `Close()` (idempotent). `ChainHooks` composes BeforeLLM, AfterLLM, BeforeTool, AfterTool and AfterRound in argument order, host first; a harness never overwrites the host's hooks or system prompt, and host budgets (MaxTurns) win over `ClientOverrides`. Harnesses register by name with an integer `HarnessAPI` (1); an unknown name or API mismatch fails at client creation. With no harness set behaviour is byte-identical to a plain client. Built-ins: `freehand` (one `bash` tool, editable `transcript.json`, meter, `tn-tool` bridge and attachments as in §8D freehand; configurable shell) and `codemode` (REPL + Poll over a code runtime, `InnerHooks` opt-in). Status: golang only; tracked in `openspec/changes/harness-adapter-seam`.
 
@@ -4489,6 +4489,8 @@ Seam additions the freehand transcript needs (golang; OpenSpec `freehand-minimal
 - `PartSupported(style, part) bool`: whether a §1B part has a wire form in a style, so a harness can replace an unsupported kind with text instead of failing the call.
 
 Golang notes against §8D freehand: the Go client has no threshold compaction (only the reactive `CompactOnOverflow`), so `KeepHostCompaction` only keeps stop recovery on; Go has no gemini client loop (§8 styles openai and anthropic only), so the gemini item conversion has nothing to run against in Go; a final answer given on exactly the last allowed turn gets no AfterRound and reaches `transcript.json` at the next run of the same conversation (resume rule); Windows is unrun (the bridge falls back to `KeepTools` there).
+
+Port notes against §8D freehand (all ports pass `conformance/freehand/`): no port has a gemini freehand loop (JS and Rust have no gemini style); Java cannot start bash in its own process group and kills the descendants it can see; a signal-killed command's RC is not pinned (Go -1, C# 137, Java and Elixir 128+N); C# decodes bash output as UTF-8; Elixir kills a cancelled bridged call instead of answering `[cancelled]`; ports without a relay tool source (JS, Java, Elixir) keep the rule with nothing to exercise it.
 
 ### 8D.2 Process ledger
 
