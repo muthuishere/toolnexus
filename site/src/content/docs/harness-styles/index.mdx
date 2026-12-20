@@ -11,34 +11,35 @@ Three words are used the same way on every page here:
 - **Harness** is the seam: a small interface (`Tools`, `Prompt`, `Hooks`, `ClientOverrides`, `Close`)
   that lets a style layer onto YOUR client, toolkit, hooks and system prompt instead of replacing
   them. See [The harness seam](/toolnexus/harness-styles/seam/).
-- **Freehand** is the style built on bash plus history: the model gets a shell and a `history`
-  tool to prune its own old tool output.
+- **Freehand** is the style built on one `bash` tool: the model gets a shell, its context as a file
+  it can edit (`transcript.json`), and a meter line on every turn. Your other tools are reached
+  from the shell with `tn-tool`. (Go only so far; see [Freehand](/toolnexus/harness-styles/freehand/).)
 - **CodeMode** is the style built on REPL plus Poll: the model writes JavaScript, and every tool of
   your toolkit is an async `ops.name(args)` function inside it, with `print(...)` for output. The
   scripts run in a **code runtime**, a long-lived `node` or `bun` child process per session.
 
-A client with no harness is byte-identical to one built before the seam existed. All three exist in
-all eight languages (js, python, golang, java, csharp, elixir, clojure, rust). Contract: SPEC section 8D.
+A client with no harness is byte-identical to one built before the seam existed. The default client and CodeMode exist in
+all eight languages (js, python, golang, java, csharp, elixir, clojure, rust). The reworked Freehand is in Go only so far; the other seven ports still ship the 0.32 freehand (bash plus `history`). Contract: SPEC section 8D.
 
 ## Choose
 
 | | Default client | Freehand | CodeMode |
 |---|---|---|---|
-| What the model sees | every tool, full schema (or tiers) | `bash` and `history`, plus your other tools unless you hide the builtins | `REPL` and `Poll` only |
-| Your MCP / skills / native tools | direct tool calls | still callable as normal tools (the shell replaces the builtin `bash`) | `ops.name(args)` inside scripts |
-| Context management | automatic compaction, stop-recovery | host compaction and stop-recovery are **off** by default; the model prunes via `history` | the default loop's |
+| What the model sees | every tool, full schema (or tiers) | `bash` only (plus relay tools); other tools through `tn-tool` in the shell | `REPL` and `Poll` only |
+| Your MCP / skills / native tools | direct tool calls | `tn-tool list`, `help NAME`, `call NAME '<json>'` from bash; your hooks gate each call | `ops.name(args)` inside scripts |
+| Context management | automatic compaction, stop-recovery | host compaction and stop-recovery are **off** by default; the model edits `transcript.json` (or uses `history` with `KeepHistoryTool`) | the default loop's |
 | Guards (`beforeTool`, permissions, completion gate) | on | **on**: `bash` is a normal tool, so your rules and hooks see it | the outer `REPL` call is gated; inner `ops` calls are not, unless you turn on `InnerHooks` |
 | Parallel fan-out in one turn | tool scheduling | the shell's own | `Promise.all` in one script |
 | State between calls | the transcript | files and environment (each `bash` call is its own process) | top-level `const`, `let`, `function` persist between `REPL` calls |
-| Prompt size | grows with tool count | a few lines added to yours | a few lines, plus the operation names |
+| Prompt size | grows with tool count | fixed, about 1.3 KB; does not grow with tool count | a few lines, plus the operation names |
 | Runs code on your machine | only if you enable builtins | always | always (`node` or `bun`) |
 | Best with | any model | strong frontier models | models that write reliable JavaScript |
 
 <Aside type="caution" title="Freehand wins on frontier models and loses on weaker ones">
-Freehand removes the scaffolding: no compaction, no stop-recovery, no schema guidance. A frontier
-model that plans well and prunes its own history gets a smaller prompt, a stable cache prefix and
-fewer wasted turns. A weaker model drifts, forgets to prune, loops on a failing command or stops
-early, and nothing catches it. If you have not measured your model on your task, start with the
+Freehand removes the scaffolding: no compaction, no stop-recovery, no schema guidance, and the
+model edits its own context file. A frontier model that plans well and prunes its own context gets
+a smaller request and fewer wasted turns. A weaker model may break the file, forget to prune, loop
+on a failing command or stop early. `KeepHistoryTool` gives it a safer way to prune. If you have not measured your model on your task, start with the
 default client.
 </Aside>
 
@@ -68,7 +69,7 @@ page.
 ## Pages
 
 - [The harness seam](/toolnexus/harness-styles/seam/): the interface, how hooks and prompts compose, the registry, writing your own harness.
-- [Freehand](/toolnexus/harness-styles/freehand/): bash plus history, with the id-based, batched prune.
+- [Freehand](/toolnexus/harness-styles/freehand/): one bash tool, an editable `transcript.json`, the meter, `tn-tool`, and how to migrate from 0.32.
 - [CodeMode](/toolnexus/harness-styles/codemode/): REPL plus Poll, `ops.x` and `print`, the code runtime and the process ledger.
 - [Migrate CodeMode scripts to ops and print](/toolnexus/harness-styles/migrate-codemode/): what breaks in 0.32.0 and the one-line fix.
 - [Long runs](/toolnexus/harness-styles/long-runs/): cache tokens, verify-and-retry, resume by id, cache-hit share. These work with every style.
@@ -79,5 +80,5 @@ The seam, both adapters, the code-runtime host and the process ledger ship in al
 (CHANGELOG 0.32.0). The same entry lists what is still uneven, all tracked as GitHub issues:
 
 - Only the Go port has a `toolnexus procs` command; the other ports expose `list_procs` / `reap_stale` (or a module entry point).
-- The older stand-alone `FreehandClient` / `CodeModeClient` are rebased onto the adapters in Go only. In the other seven ports they are the pre-0.32 implementations, and the legacy codemode client there still uses `tools.x` and `log`.
+- The freehand rework (one tool, editable transcript, meter) is in Go only so far; it is tracked in `openspec/changes/freehand-minimal-default`. The older stand-alone `FreehandClient` / `CodeModeClient` are rebased onto the adapters in Go only. In the other seven ports they are the pre-0.32 implementations, and the legacy codemode client there still uses `tools.x` and `log`.
 - Windows, node 18 and 20, and bun 1.3.14 are unrun in the ports.

@@ -53,36 +53,26 @@
           "requests": [
             {
               "n": 1,
-              "bodyBytes": 5918,
-              "systemBytes": 397,
-              "toolsBytes": 5395,
-              "messagesBytes": 465,
-              "numTools": 11,
+              "bodyBytes": 2221,
+              "systemBytes": 1286,
+              "toolsBytes": 545,
+              "messagesBytes": 1618,
+              "numTools": 1,
               "toolNames": [
-                "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
-                "history"
+                "bash"
               ],
-              "tokens": 1275
+              "tokens": 575
             }
           ],
           "numRequests": 1,
-          "totalBytes": 5918,
-          "maxBytes": 5918,
-          "lastBytes": 5918,
+          "totalBytes": 2221,
+          "maxBytes": 2221,
+          "lastBytes": 2221,
           "finalText": "ok",
           "verified": true,
           "status": "done",
-          "totalTokens": 1275,
-          "maxTokens": 1275
+          "totalTokens": 575,
+          "maxTokens": 575
         },
         {
           "id": "builtins-only/freehand-hide",
@@ -91,27 +81,26 @@
           "requests": [
             {
               "n": 1,
-              "bodyBytes": 1266,
-              "systemBytes": 416,
-              "toolsBytes": 724,
-              "messagesBytes": 484,
-              "numTools": 2,
+              "bodyBytes": 2221,
+              "systemBytes": 1286,
+              "toolsBytes": 545,
+              "messagesBytes": 1618,
+              "numTools": 1,
               "toolNames": [
-                "bash",
-                "history"
+                "bash"
               ],
-              "tokens": 274
+              "tokens": 575
             }
           ],
           "numRequests": 1,
-          "totalBytes": 1266,
-          "maxBytes": 1266,
-          "lastBytes": 1266,
+          "totalBytes": 2221,
+          "maxBytes": 2221,
+          "lastBytes": 2221,
           "finalText": "ok",
           "verified": true,
           "status": "done",
-          "totalTokens": 274,
-          "maxTokens": 274
+          "totalTokens": 575,
+          "maxTokens": 575
         },
         {
           "id": "builtins-only/codemode",
@@ -186,37 +175,26 @@
           "requests": [
             {
               "n": 1,
-              "bodyBytes": 5597,
-              "systemBytes": 397,
-              "toolsBytes": 5074,
-              "messagesBytes": 465,
-              "numTools": 12,
+              "bodyBytes": 2380,
+              "systemBytes": 1285,
+              "toolsBytes": 545,
+              "messagesBytes": 1777,
+              "numTools": 1,
               "toolNames": [
-                "svc_00_lookup",
-                "svc_01_lookup",
-                "svc_02_lookup",
-                "svc_03_lookup",
-                "svc_04_lookup",
-                "svc_05_lookup",
-                "svc_06_lookup",
-                "svc_07_lookup",
-                "svc_08_lookup",
-                "svc_09_lookup",
-                "bash",
-                "history"
+                "bash"
               ],
-              "tokens": 1247
+              "tokens": 617
             }
           ],
           "numRequests": 1,
-          "totalBytes": 5597,
-          "maxBytes": 5597,
-          "lastBytes": 5597,
+          "totalBytes": 2380,
+          "maxBytes": 2380,
+          "lastBytes": 2380,
           "finalText": "ok",
           "verified": true,
           "status": "done",
-          "totalTokens": 1247,
-          "maxTokens": 1247
+          "totalTokens": 617,
+          "maxTokens": 617
         },
         {
           "id": "10-custom/freehand-hide",
@@ -225,37 +203,26 @@
           "requests": [
             {
               "n": 1,
-              "bodyBytes": 5616,
-              "systemBytes": 416,
-              "toolsBytes": 5074,
-              "messagesBytes": 484,
-              "numTools": 12,
+              "bodyBytes": 2381,
+              "systemBytes": 1286,
+              "toolsBytes": 545,
+              "messagesBytes": 1778,
+              "numTools": 1,
               "toolNames": [
-                "svc_00_lookup",
-                "svc_01_lookup",
-                "svc_02_lookup",
-                "svc_03_lookup",
-                "svc_04_lookup",
-                "svc_05_lookup",
-                "svc_06_lookup",
-                "svc_07_lookup",
-                "svc_08_lookup",
-                "svc_09_lookup",
-                "bash",
-                "history"
+                "bash"
               ],
-              "tokens": 1254
+              "tokens": 618
             }
           ],
           "numRequests": 1,
-          "totalBytes": 5616,
-          "maxBytes": 5616,
-          "lastBytes": 5616,
+          "totalBytes": 2381,
+          "maxBytes": 2381,
+          "lastBytes": 2381,
           "finalText": "ok",
           "verified": true,
           "status": "done",
-          "totalTokens": 1254,
-          "maxTokens": 1254
+          "totalTokens": 618,
+          "maxTokens": 618
         },
         {
           "id": "10-custom/codemode",
@@ -350,57 +317,26 @@
           "requests": [
             {
               "n": 1,
-              "bodyBytes": 14297,
-              "systemBytes": 397,
-              "toolsBytes": 13774,
-              "messagesBytes": 465,
-              "numTools": 32,
+              "bodyBytes": 2382,
+              "systemBytes": 1287,
+              "toolsBytes": 545,
+              "messagesBytes": 1779,
+              "numTools": 1,
               "toolNames": [
-                "svc_00_lookup",
-                "svc_01_lookup",
-                "svc_02_lookup",
-                "svc_03_lookup",
-                "svc_04_lookup",
-                "svc_05_lookup",
-                "svc_06_lookup",
-                "svc_07_lookup",
-                "svc_08_lookup",
-                "svc_09_lookup",
-                "svc_10_lookup",
-                "svc_11_lookup",
-                "svc_12_lookup",
-                "svc_13_lookup",
-                "svc_14_lookup",
-                "svc_15_lookup",
-                "svc_16_lookup",
-                "svc_17_lookup",
-                "svc_18_lookup",
-                "svc_19_lookup",
-                "svc_20_lookup",
-                "svc_21_lookup",
-                "svc_22_lookup",
-                "svc_23_lookup",
-                "svc_24_lookup",
-                "svc_25_lookup",
-                "svc_26_lookup",
-                "svc_27_lookup",
-                "svc_28_lookup",
-                "svc_29_lookup",
-                "bash",
-                "history"
+                "bash"
               ],
-              "tokens": 3207
+              "tokens": 618
             }
           ],
           "numRequests": 1,
-          "totalBytes": 14297,
-          "maxBytes": 14297,
-          "lastBytes": 14297,
+          "totalBytes": 2382,
+          "maxBytes": 2382,
+          "lastBytes": 2382,
           "finalText": "ok",
           "verified": true,
           "status": "done",
-          "totalTokens": 3207,
-          "maxTokens": 3207
+          "totalTokens": 618,
+          "maxTokens": 618
         },
         {
           "id": "30-custom/freehand-hide",
@@ -409,57 +345,26 @@
           "requests": [
             {
               "n": 1,
-              "bodyBytes": 14316,
-              "systemBytes": 416,
-              "toolsBytes": 13774,
-              "messagesBytes": 484,
-              "numTools": 32,
+              "bodyBytes": 2382,
+              "systemBytes": 1287,
+              "toolsBytes": 545,
+              "messagesBytes": 1779,
+              "numTools": 1,
               "toolNames": [
-                "svc_00_lookup",
-                "svc_01_lookup",
-                "svc_02_lookup",
-                "svc_03_lookup",
-                "svc_04_lookup",
-                "svc_05_lookup",
-                "svc_06_lookup",
-                "svc_07_lookup",
-                "svc_08_lookup",
-                "svc_09_lookup",
-                "svc_10_lookup",
-                "svc_11_lookup",
-                "svc_12_lookup",
-                "svc_13_lookup",
-                "svc_14_lookup",
-                "svc_15_lookup",
-                "svc_16_lookup",
-                "svc_17_lookup",
-                "svc_18_lookup",
-                "svc_19_lookup",
-                "svc_20_lookup",
-                "svc_21_lookup",
-                "svc_22_lookup",
-                "svc_23_lookup",
-                "svc_24_lookup",
-                "svc_25_lookup",
-                "svc_26_lookup",
-                "svc_27_lookup",
-                "svc_28_lookup",
-                "svc_29_lookup",
-                "bash",
-                "history"
+                "bash"
               ],
-              "tokens": 3214
+              "tokens": 618
             }
           ],
           "numRequests": 1,
-          "totalBytes": 14316,
-          "maxBytes": 14316,
-          "lastBytes": 14316,
+          "totalBytes": 2382,
+          "maxBytes": 2382,
+          "lastBytes": 2382,
           "finalText": "ok",
           "verified": true,
           "status": "done",
-          "totalTokens": 3214,
-          "maxTokens": 3214
+          "totalTokens": 618,
+          "maxTokens": 618
         },
         {
           "id": "30-custom/codemode",
@@ -544,46 +449,26 @@
           "requests": [
             {
               "n": 1,
-              "bodyBytes": 10268,
-              "systemBytes": 397,
-              "toolsBytes": 9745,
-              "messagesBytes": 465,
-              "numTools": 21,
+              "bodyBytes": 2382,
+              "systemBytes": 1287,
+              "toolsBytes": 545,
+              "messagesBytes": 1779,
+              "numTools": 1,
               "toolNames": [
-                "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
-                "svc_00_lookup",
-                "svc_01_lookup",
-                "svc_02_lookup",
-                "svc_03_lookup",
-                "svc_04_lookup",
-                "svc_05_lookup",
-                "svc_06_lookup",
-                "svc_07_lookup",
-                "svc_08_lookup",
-                "svc_09_lookup",
-                "history"
+                "bash"
               ],
-              "tokens": 2255
+              "tokens": 618
             }
           ],
           "numRequests": 1,
-          "totalBytes": 10268,
-          "maxBytes": 10268,
-          "lastBytes": 10268,
+          "totalBytes": 2382,
+          "maxBytes": 2382,
+          "lastBytes": 2382,
           "finalText": "ok",
           "verified": true,
           "status": "done",
-          "totalTokens": 2255,
-          "maxTokens": 2255
+          "totalTokens": 618,
+          "maxTokens": 618
         },
         {
           "id": "10-custom+builtins/freehand-hide",
@@ -592,37 +477,26 @@
           "requests": [
             {
               "n": 1,
-              "bodyBytes": 5616,
-              "systemBytes": 416,
-              "toolsBytes": 5074,
-              "messagesBytes": 484,
-              "numTools": 12,
+              "bodyBytes": 2382,
+              "systemBytes": 1287,
+              "toolsBytes": 545,
+              "messagesBytes": 1779,
+              "numTools": 1,
               "toolNames": [
-                "bash",
-                "svc_00_lookup",
-                "svc_01_lookup",
-                "svc_02_lookup",
-                "svc_03_lookup",
-                "svc_04_lookup",
-                "svc_05_lookup",
-                "svc_06_lookup",
-                "svc_07_lookup",
-                "svc_08_lookup",
-                "svc_09_lookup",
-                "history"
+                "bash"
               ],
-              "tokens": 1254
+              "tokens": 618
             }
           ],
           "numRequests": 1,
-          "totalBytes": 5616,
-          "maxBytes": 5616,
-          "lastBytes": 5616,
+          "totalBytes": 2382,
+          "maxBytes": 2382,
+          "lastBytes": 2382,
           "finalText": "ok",
           "verified": true,
           "status": "done",
-          "totalTokens": 1254,
-          "maxTokens": 1254
+          "totalTokens": 618,
+          "maxTokens": 618
         },
         {
           "id": "10-custom+builtins/codemode",
@@ -727,66 +601,26 @@
           "requests": [
             {
               "n": 1,
-              "bodyBytes": 18968,
-              "systemBytes": 397,
-              "toolsBytes": 18445,
-              "messagesBytes": 465,
-              "numTools": 41,
+              "bodyBytes": 2382,
+              "systemBytes": 1287,
+              "toolsBytes": 545,
+              "messagesBytes": 1779,
+              "numTools": 1,
               "toolNames": [
-                "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
-                "svc_00_lookup",
-                "svc_01_lookup",
-                "svc_02_lookup",
-                "svc_03_lookup",
-                "svc_04_lookup",
-                "svc_05_lookup",
-                "svc_06_lookup",
-                "svc_07_lookup",
-                "svc_08_lookup",
-                "svc_09_lookup",
-                "svc_10_lookup",
-                "svc_11_lookup",
-                "svc_12_lookup",
-                "svc_13_lookup",
-                "svc_14_lookup",
-                "svc_15_lookup",
-                "svc_16_lookup",
-                "svc_17_lookup",
-                "svc_18_lookup",
-                "svc_19_lookup",
-                "svc_20_lookup",
-                "svc_21_lookup",
-                "svc_22_lookup",
-                "svc_23_lookup",
-                "svc_24_lookup",
-                "svc_25_lookup",
-                "svc_26_lookup",
-                "svc_27_lookup",
-                "svc_28_lookup",
-                "svc_29_lookup",
-                "history"
+                "bash"
               ],
-              "tokens": 4215
+              "tokens": 618
             }
           ],
           "numRequests": 1,
-          "totalBytes": 18968,
-          "maxBytes": 18968,
-          "lastBytes": 18968,
+          "totalBytes": 2382,
+          "maxBytes": 2382,
+          "lastBytes": 2382,
           "finalText": "ok",
           "verified": true,
           "status": "done",
-          "totalTokens": 4215,
-          "maxTokens": 4215
+          "totalTokens": 618,
+          "maxTokens": 618
         },
         {
           "id": "30-custom+builtins/freehand-hide",
@@ -795,57 +629,26 @@
           "requests": [
             {
               "n": 1,
-              "bodyBytes": 14316,
-              "systemBytes": 416,
-              "toolsBytes": 13774,
-              "messagesBytes": 484,
-              "numTools": 32,
+              "bodyBytes": 2382,
+              "systemBytes": 1287,
+              "toolsBytes": 545,
+              "messagesBytes": 1779,
+              "numTools": 1,
               "toolNames": [
-                "bash",
-                "svc_00_lookup",
-                "svc_01_lookup",
-                "svc_02_lookup",
-                "svc_03_lookup",
-                "svc_04_lookup",
-                "svc_05_lookup",
-                "svc_06_lookup",
-                "svc_07_lookup",
-                "svc_08_lookup",
-                "svc_09_lookup",
-                "svc_10_lookup",
-                "svc_11_lookup",
-                "svc_12_lookup",
-                "svc_13_lookup",
-                "svc_14_lookup",
-                "svc_15_lookup",
-                "svc_16_lookup",
-                "svc_17_lookup",
-                "svc_18_lookup",
-                "svc_19_lookup",
-                "svc_20_lookup",
-                "svc_21_lookup",
-                "svc_22_lookup",
-                "svc_23_lookup",
-                "svc_24_lookup",
-                "svc_25_lookup",
-                "svc_26_lookup",
-                "svc_27_lookup",
-                "svc_28_lookup",
-                "svc_29_lookup",
-                "history"
+                "bash"
               ],
-              "tokens": 3214
+              "tokens": 618
             }
           ],
           "numRequests": 1,
-          "totalBytes": 14316,
-          "maxBytes": 14316,
-          "lastBytes": 14316,
+          "totalBytes": 2382,
+          "maxBytes": 2382,
+          "lastBytes": 2382,
           "finalText": "ok",
           "verified": true,
           "status": "done",
-          "totalTokens": 3214,
-          "maxTokens": 3214
+          "totalTokens": 618,
+          "maxTokens": 618
         },
         {
           "id": "30-custom+builtins/codemode",
@@ -1012,10 +815,10 @@
           "maxTokens": 887
         },
         {
-          "id": "freehand-parallel",
-          "label": "freehand (default), same plan as standard-parallel",
+          "id": "freehand-keeptools-parallel",
+          "label": "freehand KeepTools (0.32 surface), same plan as standard-parallel",
           "style": "freehand",
-          "note": "freehand adds bash and history to the toolkit; get_ticket is still a normal tool",
+          "note": "KeepTools keeps every tool beside bash and history, so get_ticket is still a normal tool",
           "requests": [
             {
               "n": 1,
@@ -1055,6 +858,47 @@
           "status": "done",
           "totalTokens": 1404,
           "maxTokens": 1061
+        },
+        {
+          "id": "freehand-bash-loop",
+          "label": "freehand (default), one bash loop over tn-tool call",
+          "style": "freehand",
+          "note": "the default sends only bash; get_ticket is reached through tn-tool",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 2447,
+              "systemBytes": 1287,
+              "toolsBytes": 545,
+              "messagesBytes": 1844,
+              "numTools": 1,
+              "toolNames": [
+                "bash"
+              ],
+              "tokens": 637
+            },
+            {
+              "n": 2,
+              "bodyBytes": 4742,
+              "systemBytes": 1287,
+              "toolsBytes": 545,
+              "messagesBytes": 4139,
+              "numTools": 1,
+              "toolNames": [
+                "bash"
+              ],
+              "tokens": 1219
+            }
+          ],
+          "numRequests": 2,
+          "totalBytes": 7189,
+          "maxBytes": 4742,
+          "lastBytes": 4742,
+          "finalText": "counts: {\"blocked\":1,\"closed\":1,\"in_review\":1,\"open\":2}",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 1856,
+          "maxTokens": 1219
         },
         {
           "id": "codemode",
@@ -1414,10 +1258,10 @@
           "maxTokens": 3185
         },
         {
-          "id": "freehand-parallel",
-          "label": "freehand (default), same plan as standard-parallel",
+          "id": "freehand-keeptools-parallel",
+          "label": "freehand KeepTools (0.32 surface), same plan as standard-parallel",
           "style": "freehand",
-          "note": "freehand adds bash and history to the toolkit; get_ticket is still a normal tool",
+          "note": "KeepTools keeps every tool beside bash and history, so get_ticket is still a normal tool",
           "requests": [
             {
               "n": 1,
@@ -1457,6 +1301,47 @@
           "status": "done",
           "totalTokens": 3522,
           "maxTokens": 3179
+        },
+        {
+          "id": "freehand-bash-loop",
+          "label": "freehand (default), one bash loop over tn-tool call",
+          "style": "freehand",
+          "note": "the default sends only bash; get_ticket is reached through tn-tool",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 2447,
+              "systemBytes": 1287,
+              "toolsBytes": 545,
+              "messagesBytes": 1844,
+              "numTools": 1,
+              "toolNames": [
+                "bash"
+              ],
+              "tokens": 637
+            },
+            {
+              "n": 2,
+              "bodyBytes": 10618,
+              "systemBytes": 1287,
+              "toolsBytes": 545,
+              "messagesBytes": 10015,
+              "numTools": 1,
+              "toolNames": [
+                "bash"
+              ],
+              "tokens": 2617
+            }
+          ],
+          "numRequests": 2,
+          "totalBytes": 13065,
+          "maxBytes": 10618,
+          "lastBytes": 10618,
+          "finalText": "counts: {\"blocked\":4,\"closed\":4,\"in_review\":4,\"open\":8}",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 3254,
+          "maxTokens": 2617
         },
         {
           "id": "codemode",
@@ -2176,10 +2061,10 @@
           "maxTokens": 7781
         },
         {
-          "id": "freehand-parallel",
-          "label": "freehand (default), same plan as standard-parallel",
+          "id": "freehand-keeptools-parallel",
+          "label": "freehand KeepTools (0.32 surface), same plan as standard-parallel",
           "style": "freehand",
-          "note": "freehand adds bash and history to the toolkit; get_ticket is still a normal tool",
+          "note": "KeepTools keeps every tool beside bash and history, so get_ticket is still a normal tool",
           "requests": [
             {
               "n": 1,
@@ -2219,6 +2104,47 @@
           "status": "done",
           "totalTokens": 7758,
           "maxTokens": 7415
+        },
+        {
+          "id": "freehand-bash-loop",
+          "label": "freehand (default), one bash loop over tn-tool call",
+          "style": "freehand",
+          "note": "the default sends only bash; get_ticket is reached through tn-tool",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 2446,
+              "systemBytes": 1286,
+              "toolsBytes": 545,
+              "messagesBytes": 1843,
+              "numTools": 1,
+              "toolNames": [
+                "bash"
+              ],
+              "tokens": 636
+            },
+            {
+              "n": 2,
+              "bodyBytes": 22377,
+              "systemBytes": 1286,
+              "toolsBytes": 545,
+              "messagesBytes": 21774,
+              "numTools": 1,
+              "toolNames": [
+                "bash"
+              ],
+              "tokens": 5412
+            }
+          ],
+          "numRequests": 2,
+          "totalBytes": 24823,
+          "maxBytes": 22377,
+          "lastBytes": 22377,
+          "finalText": "counts: {\"blocked\":10,\"closed\":10,\"in_review\":10,\"open\":20}",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 6048,
+          "maxTokens": 5412
         },
         {
           "id": "codemode",
@@ -2480,855 +2406,770 @@
           "requests": [
             {
               "n": 1,
-              "bodyBytes": 6043,
-              "systemBytes": 397,
-              "toolsBytes": 5395,
-              "messagesBytes": 590,
-              "numTools": 11,
+              "bodyBytes": 2277,
+              "systemBytes": 1287,
+              "toolsBytes": 545,
+              "messagesBytes": 1674,
+              "numTools": 1,
               "toolNames": [
-                "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
-                "history"
+                "bash"
               ],
-              "tokens": 1306
+              "tokens": 599
             },
             {
               "n": 2,
-              "bodyBytes": 12662,
-              "systemBytes": 397,
-              "toolsBytes": 5395,
-              "messagesBytes": 7209,
-              "numTools": 11,
+              "bodyBytes": 8912,
+              "systemBytes": 1287,
+              "toolsBytes": 545,
+              "messagesBytes": 8309,
+              "numTools": 1,
               "toolNames": [
-                "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
-                "history"
+                "bash"
               ],
-              "tokens": 4078
+              "tokens": 3383
             },
             {
               "n": 3,
-              "bodyBytes": 19280,
-              "systemBytes": 397,
-              "toolsBytes": 5395,
-              "messagesBytes": 13827,
-              "numTools": 11,
+              "bodyBytes": 15546,
+              "systemBytes": 1287,
+              "toolsBytes": 545,
+              "messagesBytes": 14943,
+              "numTools": 1,
               "toolNames": [
-                "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
-                "history"
+                "bash"
               ],
-              "tokens": 6850
+              "tokens": 6167
             },
             {
               "n": 4,
-              "bodyBytes": 25891,
-              "systemBytes": 397,
-              "toolsBytes": 5395,
-              "messagesBytes": 20438,
-              "numTools": 11,
+              "bodyBytes": 22173,
+              "systemBytes": 1287,
+              "toolsBytes": 545,
+              "messagesBytes": 21570,
+              "numTools": 1,
               "toolNames": [
-                "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
-                "history"
+                "bash"
               ],
-              "tokens": 9622
+              "tokens": 8951
             },
             {
               "n": 5,
-              "bodyBytes": 32504,
-              "systemBytes": 397,
-              "toolsBytes": 5395,
-              "messagesBytes": 27051,
-              "numTools": 11,
+              "bodyBytes": 28802,
+              "systemBytes": 1287,
+              "toolsBytes": 545,
+              "messagesBytes": 28199,
+              "numTools": 1,
               "toolNames": [
-                "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
-                "history"
+                "bash"
               ],
-              "tokens": 12394
+              "tokens": 11735
             },
             {
               "n": 6,
-              "bodyBytes": 39122,
-              "systemBytes": 397,
-              "toolsBytes": 5395,
-              "messagesBytes": 33669,
-              "numTools": 11,
+              "bodyBytes": 35436,
+              "systemBytes": 1287,
+              "toolsBytes": 545,
+              "messagesBytes": 34833,
+              "numTools": 1,
               "toolNames": [
-                "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
-                "history"
+                "bash"
               ],
-              "tokens": 15166
+              "tokens": 14519
             },
             {
               "n": 7,
-              "bodyBytes": 45740,
-              "systemBytes": 397,
-              "toolsBytes": 5395,
-              "messagesBytes": 40287,
-              "numTools": 11,
+              "bodyBytes": 42070,
+              "systemBytes": 1287,
+              "toolsBytes": 545,
+              "messagesBytes": 41467,
+              "numTools": 1,
               "toolNames": [
-                "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
-                "history"
+                "bash"
               ],
-              "tokens": 17938
+              "tokens": 17303
             },
             {
               "n": 8,
-              "bodyBytes": 52358,
-              "systemBytes": 397,
-              "toolsBytes": 5395,
-              "messagesBytes": 46905,
-              "numTools": 11,
+              "bodyBytes": 48704,
+              "systemBytes": 1287,
+              "toolsBytes": 545,
+              "messagesBytes": 48101,
+              "numTools": 1,
               "toolNames": [
-                "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
-                "history"
+                "bash"
               ],
-              "tokens": 20710
+              "tokens": 20087
             },
             {
               "n": 9,
-              "bodyBytes": 58984,
-              "systemBytes": 397,
-              "toolsBytes": 5395,
-              "messagesBytes": 53531,
-              "numTools": 11,
+              "bodyBytes": 55346,
+              "systemBytes": 1287,
+              "toolsBytes": 545,
+              "messagesBytes": 54743,
+              "numTools": 1,
               "toolNames": [
-                "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
-                "history"
+                "bash"
               ],
-              "tokens": 23485
+              "tokens": 22874
             }
           ],
           "numRequests": 9,
-          "totalBytes": 292584,
-          "maxBytes": 58984,
-          "lastBytes": 58984,
+          "totalBytes": 259266,
+          "maxBytes": 55346,
+          "lastBytes": 55346,
           "finalText": "final-code is ZX-4471",
           "verified": true,
           "status": "done",
-          "totalTokens": 111549,
-          "maxTokens": 23485
+          "totalTokens": 105618,
+          "maxTokens": 22874
+        },
+        {
+          "id": "freehand-edit-once",
+          "label": "freehand (default), edit transcript.json on turn 5 to drop the 4 chunks read",
+          "style": "freehand",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 2276,
+              "systemBytes": 1286,
+              "toolsBytes": 545,
+              "messagesBytes": 1673,
+              "numTools": 1,
+              "toolNames": [
+                "bash"
+              ],
+              "tokens": 598
+            },
+            {
+              "n": 2,
+              "bodyBytes": 8911,
+              "systemBytes": 1286,
+              "toolsBytes": 545,
+              "messagesBytes": 8308,
+              "numTools": 1,
+              "toolNames": [
+                "bash"
+              ],
+              "tokens": 3382
+            },
+            {
+              "n": 3,
+              "bodyBytes": 15545,
+              "systemBytes": 1286,
+              "toolsBytes": 545,
+              "messagesBytes": 14942,
+              "numTools": 1,
+              "toolNames": [
+                "bash"
+              ],
+              "tokens": 6166
+            },
+            {
+              "n": 4,
+              "bodyBytes": 22172,
+              "systemBytes": 1286,
+              "toolsBytes": 545,
+              "messagesBytes": 21569,
+              "numTools": 1,
+              "toolNames": [
+                "bash"
+              ],
+              "tokens": 8950
+            },
+            {
+              "n": 5,
+              "bodyBytes": 28801,
+              "systemBytes": 1286,
+              "toolsBytes": 545,
+              "messagesBytes": 28198,
+              "numTools": 1,
+              "toolNames": [
+                "bash"
+              ],
+              "tokens": 11734
+            },
+            {
+              "n": 6,
+              "bodyBytes": 10564,
+              "systemBytes": 1286,
+              "toolsBytes": 545,
+              "messagesBytes": 9961,
+              "numTools": 1,
+              "toolNames": [
+                "bash"
+              ],
+              "tokens": 3896
+            },
+            {
+              "n": 7,
+              "bodyBytes": 17198,
+              "systemBytes": 1286,
+              "toolsBytes": 545,
+              "messagesBytes": 16595,
+              "numTools": 1,
+              "toolNames": [
+                "bash"
+              ],
+              "tokens": 6680
+            },
+            {
+              "n": 8,
+              "bodyBytes": 23832,
+              "systemBytes": 1286,
+              "toolsBytes": 545,
+              "messagesBytes": 23229,
+              "numTools": 1,
+              "toolNames": [
+                "bash"
+              ],
+              "tokens": 9464
+            },
+            {
+              "n": 9,
+              "bodyBytes": 30474,
+              "systemBytes": 1286,
+              "toolsBytes": 545,
+              "messagesBytes": 29871,
+              "numTools": 1,
+              "toolNames": [
+                "bash"
+              ],
+              "tokens": 12251
+            }
+          ],
+          "numRequests": 9,
+          "totalBytes": 159773,
+          "maxBytes": 30474,
+          "lastBytes": 30474,
+          "finalText": "final-code is ZX-4471",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 63121,
+          "maxTokens": 12251
+        },
+        {
+          "id": "freehand-edit-rolling",
+          "label": "freehand (default), edit transcript.json every turn to drop chunks already read",
+          "style": "freehand",
+          "requests": [
+            {
+              "n": 1,
+              "bodyBytes": 2277,
+              "systemBytes": 1287,
+              "toolsBytes": 545,
+              "messagesBytes": 1674,
+              "numTools": 1,
+              "toolNames": [
+                "bash"
+              ],
+              "tokens": 599
+            },
+            {
+              "n": 2,
+              "bodyBytes": 8912,
+              "systemBytes": 1287,
+              "toolsBytes": 545,
+              "messagesBytes": 8309,
+              "numTools": 1,
+              "toolNames": [
+                "bash"
+              ],
+              "tokens": 3383
+            },
+            {
+              "n": 3,
+              "bodyBytes": 9817,
+              "systemBytes": 1287,
+              "toolsBytes": 545,
+              "messagesBytes": 9214,
+              "numTools": 1,
+              "toolNames": [
+                "bash"
+              ],
+              "tokens": 3685
+            },
+            {
+              "n": 4,
+              "bodyBytes": 10716,
+              "systemBytes": 1287,
+              "toolsBytes": 545,
+              "messagesBytes": 10113,
+              "numTools": 1,
+              "toolNames": [
+                "bash"
+              ],
+              "tokens": 3987
+            },
+            {
+              "n": 5,
+              "bodyBytes": 11626,
+              "systemBytes": 1287,
+              "toolsBytes": 545,
+              "messagesBytes": 11023,
+              "numTools": 1,
+              "toolNames": [
+                "bash"
+              ],
+              "tokens": 4289
+            },
+            {
+              "n": 6,
+              "bodyBytes": 12539,
+              "systemBytes": 1287,
+              "toolsBytes": 545,
+              "messagesBytes": 11936,
+              "numTools": 1,
+              "toolNames": [
+                "bash"
+              ],
+              "tokens": 4591
+            },
+            {
+              "n": 7,
+              "bodyBytes": 13447,
+              "systemBytes": 1287,
+              "toolsBytes": 545,
+              "messagesBytes": 12844,
+              "numTools": 1,
+              "toolNames": [
+                "bash"
+              ],
+              "tokens": 4893
+            },
+            {
+              "n": 8,
+              "bodyBytes": 14355,
+              "systemBytes": 1287,
+              "toolsBytes": 545,
+              "messagesBytes": 13752,
+              "numTools": 1,
+              "toolNames": [
+                "bash"
+              ],
+              "tokens": 5195
+            },
+            {
+              "n": 9,
+              "bodyBytes": 15271,
+              "systemBytes": 1287,
+              "toolsBytes": 545,
+              "messagesBytes": 14668,
+              "numTools": 1,
+              "toolNames": [
+                "bash"
+              ],
+              "tokens": 5500
+            }
+          ],
+          "numRequests": 9,
+          "totalBytes": 98960,
+          "maxBytes": 15271,
+          "lastBytes": 15271,
+          "finalText": "final-code is ZX-4471",
+          "verified": true,
+          "status": "done",
+          "totalTokens": 36122,
+          "maxTokens": 5500
         },
         {
           "id": "freehand-prune-once-every1",
-          "label": "freehand, drop 4 results on turn 5, PruneEveryTurns=1",
+          "label": "freehand KeepHistoryTool, drop 4 results on turn 5, PruneEveryTurns=1",
           "style": "freehand",
           "note": "the history call rides in the same assistant turn as the next bash call, so it costs no extra request here",
           "requests": [
             {
               "n": 1,
-              "bodyBytes": 6043,
-              "systemBytes": 397,
-              "toolsBytes": 5395,
-              "messagesBytes": 590,
-              "numTools": 11,
+              "bodyBytes": 2863,
+              "systemBytes": 1397,
+              "toolsBytes": 1019,
+              "messagesBytes": 1786,
+              "numTools": 2,
               "toolNames": [
                 "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
                 "history"
               ],
-              "tokens": 1306
+              "tokens": 726
             },
             {
               "n": 2,
-              "bodyBytes": 12662,
-              "systemBytes": 397,
-              "toolsBytes": 5395,
-              "messagesBytes": 7209,
-              "numTools": 11,
+              "bodyBytes": 9498,
+              "systemBytes": 1397,
+              "toolsBytes": 1019,
+              "messagesBytes": 8421,
+              "numTools": 2,
               "toolNames": [
                 "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
                 "history"
               ],
-              "tokens": 4078
+              "tokens": 3510
             },
             {
               "n": 3,
-              "bodyBytes": 19280,
-              "systemBytes": 397,
-              "toolsBytes": 5395,
-              "messagesBytes": 13827,
-              "numTools": 11,
+              "bodyBytes": 16132,
+              "systemBytes": 1397,
+              "toolsBytes": 1019,
+              "messagesBytes": 15055,
+              "numTools": 2,
               "toolNames": [
                 "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
                 "history"
               ],
-              "tokens": 6850
+              "tokens": 6294
             },
             {
               "n": 4,
-              "bodyBytes": 25891,
-              "systemBytes": 397,
-              "toolsBytes": 5395,
-              "messagesBytes": 20438,
-              "numTools": 11,
+              "bodyBytes": 22759,
+              "systemBytes": 1397,
+              "toolsBytes": 1019,
+              "messagesBytes": 21682,
+              "numTools": 2,
               "toolNames": [
                 "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
                 "history"
               ],
-              "tokens": 9622
+              "tokens": 9078
             },
             {
               "n": 5,
-              "bodyBytes": 32504,
-              "systemBytes": 397,
-              "toolsBytes": 5395,
-              "messagesBytes": 27051,
-              "numTools": 11,
+              "bodyBytes": 29388,
+              "systemBytes": 1397,
+              "toolsBytes": 1019,
+              "messagesBytes": 28311,
+              "numTools": 2,
               "toolNames": [
                 "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
                 "history"
               ],
-              "tokens": 12394
+              "tokens": 11862
             },
             {
               "n": 6,
-              "bodyBytes": 13910,
-              "systemBytes": 397,
-              "toolsBytes": 5395,
-              "messagesBytes": 8457,
-              "numTools": 11,
+              "bodyBytes": 10746,
+              "systemBytes": 1397,
+              "toolsBytes": 1019,
+              "messagesBytes": 9669,
+              "numTools": 2,
               "toolNames": [
                 "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
                 "history"
               ],
-              "tokens": 4464
+              "tokens": 3896
             },
             {
               "n": 7,
-              "bodyBytes": 20528,
-              "systemBytes": 397,
-              "toolsBytes": 5395,
-              "messagesBytes": 15075,
-              "numTools": 11,
+              "bodyBytes": 17380,
+              "systemBytes": 1397,
+              "toolsBytes": 1019,
+              "messagesBytes": 16303,
+              "numTools": 2,
               "toolNames": [
                 "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
                 "history"
               ],
-              "tokens": 7236
+              "tokens": 6680
             },
             {
               "n": 8,
-              "bodyBytes": 27146,
-              "systemBytes": 397,
-              "toolsBytes": 5395,
-              "messagesBytes": 21693,
-              "numTools": 11,
+              "bodyBytes": 24014,
+              "systemBytes": 1397,
+              "toolsBytes": 1019,
+              "messagesBytes": 22937,
+              "numTools": 2,
               "toolNames": [
                 "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
                 "history"
               ],
-              "tokens": 10008
+              "tokens": 9464
             },
             {
               "n": 9,
-              "bodyBytes": 33772,
-              "systemBytes": 397,
-              "toolsBytes": 5395,
-              "messagesBytes": 28319,
-              "numTools": 11,
+              "bodyBytes": 30656,
+              "systemBytes": 1397,
+              "toolsBytes": 1019,
+              "messagesBytes": 29579,
+              "numTools": 2,
               "toolNames": [
                 "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
                 "history"
               ],
-              "tokens": 12783
+              "tokens": 12251
             }
           ],
           "numRequests": 9,
-          "totalBytes": 191736,
-          "maxBytes": 33772,
-          "lastBytes": 33772,
+          "totalBytes": 163436,
+          "maxBytes": 30656,
+          "lastBytes": 30656,
           "finalText": "final-code is ZX-4471",
           "verified": true,
           "status": "done",
-          "totalTokens": 68741,
-          "maxTokens": 12783
+          "totalTokens": 63761,
+          "maxTokens": 12251
         },
         {
           "id": "freehand-prune-once-default",
-          "label": "freehand, drop 4 results on turn 5, default PruneEveryTurns (4)",
+          "label": "freehand KeepHistoryTool, drop 4 results on turn 5, default PruneEveryTurns (4)",
           "style": "freehand",
           "requests": [
             {
               "n": 1,
-              "bodyBytes": 6043,
-              "systemBytes": 397,
-              "toolsBytes": 5395,
-              "messagesBytes": 590,
-              "numTools": 11,
+              "bodyBytes": 2863,
+              "systemBytes": 1397,
+              "toolsBytes": 1019,
+              "messagesBytes": 1786,
+              "numTools": 2,
               "toolNames": [
                 "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
                 "history"
               ],
-              "tokens": 1306
+              "tokens": 726
             },
             {
               "n": 2,
-              "bodyBytes": 12662,
-              "systemBytes": 397,
-              "toolsBytes": 5395,
-              "messagesBytes": 7209,
-              "numTools": 11,
+              "bodyBytes": 9498,
+              "systemBytes": 1397,
+              "toolsBytes": 1019,
+              "messagesBytes": 8421,
+              "numTools": 2,
               "toolNames": [
                 "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
                 "history"
               ],
-              "tokens": 4078
+              "tokens": 3510
             },
             {
               "n": 3,
-              "bodyBytes": 19280,
-              "systemBytes": 397,
-              "toolsBytes": 5395,
-              "messagesBytes": 13827,
-              "numTools": 11,
+              "bodyBytes": 16132,
+              "systemBytes": 1397,
+              "toolsBytes": 1019,
+              "messagesBytes": 15055,
+              "numTools": 2,
               "toolNames": [
                 "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
                 "history"
               ],
-              "tokens": 6850
+              "tokens": 6294
             },
             {
               "n": 4,
-              "bodyBytes": 25891,
-              "systemBytes": 397,
-              "toolsBytes": 5395,
-              "messagesBytes": 20438,
-              "numTools": 11,
+              "bodyBytes": 22759,
+              "systemBytes": 1397,
+              "toolsBytes": 1019,
+              "messagesBytes": 21682,
+              "numTools": 2,
               "toolNames": [
                 "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
                 "history"
               ],
-              "tokens": 9622
+              "tokens": 9078
             },
             {
               "n": 5,
-              "bodyBytes": 32504,
-              "systemBytes": 397,
-              "toolsBytes": 5395,
-              "messagesBytes": 27051,
-              "numTools": 11,
+              "bodyBytes": 29388,
+              "systemBytes": 1397,
+              "toolsBytes": 1019,
+              "messagesBytes": 28311,
+              "numTools": 2,
               "toolNames": [
                 "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
                 "history"
               ],
-              "tokens": 12394
+              "tokens": 11862
             },
             {
               "n": 6,
-              "bodyBytes": 13910,
-              "systemBytes": 397,
-              "toolsBytes": 5395,
-              "messagesBytes": 8457,
-              "numTools": 11,
+              "bodyBytes": 10746,
+              "systemBytes": 1397,
+              "toolsBytes": 1019,
+              "messagesBytes": 9669,
+              "numTools": 2,
               "toolNames": [
                 "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
                 "history"
               ],
-              "tokens": 4464
+              "tokens": 3896
             },
             {
               "n": 7,
-              "bodyBytes": 20528,
-              "systemBytes": 397,
-              "toolsBytes": 5395,
-              "messagesBytes": 15075,
-              "numTools": 11,
+              "bodyBytes": 17380,
+              "systemBytes": 1397,
+              "toolsBytes": 1019,
+              "messagesBytes": 16303,
+              "numTools": 2,
               "toolNames": [
                 "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
                 "history"
               ],
-              "tokens": 7236
+              "tokens": 6680
             },
             {
               "n": 8,
-              "bodyBytes": 27146,
-              "systemBytes": 397,
-              "toolsBytes": 5395,
-              "messagesBytes": 21693,
-              "numTools": 11,
+              "bodyBytes": 24014,
+              "systemBytes": 1397,
+              "toolsBytes": 1019,
+              "messagesBytes": 22937,
+              "numTools": 2,
               "toolNames": [
                 "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
                 "history"
               ],
-              "tokens": 10008
+              "tokens": 9464
             },
             {
               "n": 9,
-              "bodyBytes": 33772,
-              "systemBytes": 397,
-              "toolsBytes": 5395,
-              "messagesBytes": 28319,
-              "numTools": 11,
+              "bodyBytes": 30656,
+              "systemBytes": 1397,
+              "toolsBytes": 1019,
+              "messagesBytes": 29579,
+              "numTools": 2,
               "toolNames": [
                 "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
                 "history"
               ],
-              "tokens": 12783
+              "tokens": 12251
             }
           ],
           "numRequests": 9,
-          "totalBytes": 191736,
-          "maxBytes": 33772,
-          "lastBytes": 33772,
+          "totalBytes": 163436,
+          "maxBytes": 30656,
+          "lastBytes": 30656,
           "finalText": "final-code is ZX-4471",
           "verified": true,
           "status": "done",
-          "totalTokens": 68741,
-          "maxTokens": 12783
+          "totalTokens": 63761,
+          "maxTokens": 12251
         },
         {
           "id": "freehand-prune-rolling",
-          "label": "freehand, drop every older result each turn, PruneEveryTurns=1",
+          "label": "freehand KeepHistoryTool, drop every older result each turn, PruneEveryTurns=1",
           "style": "freehand",
           "requests": [
             {
               "n": 1,
-              "bodyBytes": 6043,
-              "systemBytes": 397,
-              "toolsBytes": 5395,
-              "messagesBytes": 590,
-              "numTools": 11,
+              "bodyBytes": 2863,
+              "systemBytes": 1397,
+              "toolsBytes": 1019,
+              "messagesBytes": 1786,
+              "numTools": 2,
               "toolNames": [
                 "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
                 "history"
               ],
-              "tokens": 1306
+              "tokens": 726
             },
             {
               "n": 2,
-              "bodyBytes": 12662,
-              "systemBytes": 397,
-              "toolsBytes": 5395,
-              "messagesBytes": 7209,
-              "numTools": 11,
+              "bodyBytes": 9498,
+              "systemBytes": 1397,
+              "toolsBytes": 1019,
+              "messagesBytes": 8421,
+              "numTools": 2,
               "toolNames": [
                 "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
                 "history"
               ],
-              "tokens": 4078
+              "tokens": 3510
             },
             {
               "n": 3,
-              "bodyBytes": 19280,
-              "systemBytes": 397,
-              "toolsBytes": 5395,
-              "messagesBytes": 13827,
-              "numTools": 11,
+              "bodyBytes": 16132,
+              "systemBytes": 1397,
+              "toolsBytes": 1019,
+              "messagesBytes": 15055,
+              "numTools": 2,
               "toolNames": [
                 "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
                 "history"
               ],
-              "tokens": 6850
+              "tokens": 6294
             },
             {
               "n": 4,
-              "bodyBytes": 19726,
-              "systemBytes": 397,
-              "toolsBytes": 5395,
-              "messagesBytes": 14273,
-              "numTools": 11,
+              "bodyBytes": 16578,
+              "systemBytes": 1397,
+              "toolsBytes": 1019,
+              "messagesBytes": 15501,
+              "numTools": 2,
               "toolNames": [
                 "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
                 "history"
               ],
-              "tokens": 6990
+              "tokens": 6434
             },
             {
               "n": 5,
-              "bodyBytes": 20188,
-              "systemBytes": 397,
-              "toolsBytes": 5395,
-              "messagesBytes": 14735,
-              "numTools": 11,
+              "bodyBytes": 17040,
+              "systemBytes": 1397,
+              "toolsBytes": 1019,
+              "messagesBytes": 15963,
+              "numTools": 2,
               "toolNames": [
                 "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
                 "history"
               ],
-              "tokens": 7136
+              "tokens": 6580
             },
             {
               "n": 6,
-              "bodyBytes": 20675,
-              "systemBytes": 397,
-              "toolsBytes": 5395,
-              "messagesBytes": 15222,
-              "numTools": 11,
+              "bodyBytes": 17527,
+              "systemBytes": 1397,
+              "toolsBytes": 1019,
+              "messagesBytes": 16450,
+              "numTools": 2,
               "toolNames": [
                 "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
                 "history"
               ],
-              "tokens": 7288
+              "tokens": 6732
             },
             {
               "n": 7,
-              "bodyBytes": 21173,
-              "systemBytes": 397,
-              "toolsBytes": 5395,
-              "messagesBytes": 15720,
-              "numTools": 11,
+              "bodyBytes": 18025,
+              "systemBytes": 1397,
+              "toolsBytes": 1019,
+              "messagesBytes": 16948,
+              "numTools": 2,
               "toolNames": [
                 "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
                 "history"
               ],
-              "tokens": 7446
+              "tokens": 6890
             },
             {
               "n": 8,
-              "bodyBytes": 21679,
-              "systemBytes": 397,
-              "toolsBytes": 5395,
-              "messagesBytes": 16226,
-              "numTools": 11,
+              "bodyBytes": 18531,
+              "systemBytes": 1397,
+              "toolsBytes": 1019,
+              "messagesBytes": 17454,
+              "numTools": 2,
               "toolNames": [
                 "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
                 "history"
               ],
-              "tokens": 7610
+              "tokens": 7054
             },
             {
               "n": 9,
-              "bodyBytes": 22206,
-              "systemBytes": 397,
-              "toolsBytes": 5395,
-              "messagesBytes": 16753,
-              "numTools": 11,
+              "bodyBytes": 19058,
+              "systemBytes": 1397,
+              "toolsBytes": 1019,
+              "messagesBytes": 17981,
+              "numTools": 2,
               "toolNames": [
                 "bash",
-                "read",
-                "write",
-                "edit",
-                "grep",
-                "glob",
-                "webfetch",
-                "question",
-                "apply_patch",
-                "todowrite",
                 "history"
               ],
-              "tokens": 7783
+              "tokens": 7227
             }
           ],
           "numRequests": 9,
-          "totalBytes": 163632,
-          "maxBytes": 22206,
-          "lastBytes": 22206,
+          "totalBytes": 135252,
+          "maxBytes": 19058,
+          "lastBytes": 19058,
           "finalText": "final-code is ZX-4471",
           "verified": true,
           "status": "done",
-          "totalTokens": 56487,
-          "maxTokens": 7783
+          "totalTokens": 51447,
+          "maxTokens": 7227
         },
         {
           "id": "codemode-loop",

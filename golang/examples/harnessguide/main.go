@@ -170,7 +170,7 @@ func refundDesk(ctx context.Context) {
 // region:triage
 // ---- 2. Freehand: triage a log with the shell, then prune what is stale -----
 //
-// Freehand layers bash and history onto YOUR client. Bash is a normal tool, so the host's
+// Freehand layers bash (and, with KeepHistoryTool, history) onto YOUR client. Bash is a normal tool, so the host's
 // hook still sees every command; here it refuses anything that deletes.
 
 func logTriage(ctx context.Context) {
@@ -220,7 +220,7 @@ func logTriage(ctx context.Context) {
 		return reply{text: "Top failing endpoint: /api/checkout. Report written to report.md."}
 	}, "You are an on-call engineer's assistant.", hooks)
 	defer stop()
-	fh, err := freehand.Attach(client, freehand.Options{Dir: dir, PruneEveryTurns: 1, AcknowledgeTrusted: true})
+	fh, err := freehand.Attach(client, freehand.Options{Dir: dir, KeepHistoryTool: true, PruneEveryTurns: 1, AcknowledgeTrusted: true})
 	if err != nil {
 		log.Fatal(err)
 	}

@@ -12,7 +12,7 @@
   gate: DENY bash "rm app.log"
   gate: allow bash "printf 'checkout and login are failing; see app.log\\n' > report.md && ..."
   answer: Top failing endpoint: /api/checkout. Report written to report.md.
-  request bytes per turn: [1279 1537 1839 25705 25956 2912]
+  request bytes per turn: [2762 3036 3354 27236 27487 4414]
 
 == 3. codemode: support digest ==
   gate: outer call REPL

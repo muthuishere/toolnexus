@@ -1,13 +1,21 @@
 ---
 title: "Freehand"
-description: "A short prompt, a bash tool and a history tool the model uses to prune its own context, layered on your own client as a harness. Opt-in, trusted mode, all eight languages."
+description: "One bash tool, a context the model can edit as a file, and a meter on every turn. Layered on your own client as a harness. Opt-in, trusted mode. Reworked in Go; the other ports still ship the 0.32 form."
 ---
 
 import { Tabs, TabItem, Aside } from '@astrojs/starlight/components';
 
-Freehand gives the model a shell and a way to throw away its own stale tool output. It is a
-[harness](/toolnexus/harness-styles/seam/): it runs on top of your client, your toolkit, your hooks and
-your system prompt. It is **trusted mode**: read the [chooser](/toolnexus/harness-styles/) first.
+Freehand gives the model a shell and nothing else to decide for it. It sees one tool, `bash`. Its context is a file it can edit. After every turn it gets one line with the context size, the tokens used and the cost so far. When the task is done it replies without a tool call.
+
+The goal is a small context. The system prompt is fixed at about 170 words. There is no plan mode, todo tool, sub-agent tool or forced compaction. It is modelled on Microsoft's [FreeHand](https://github.com/microsoft/FreeHand) (MIT).
+
+<Aside type="caution" title="Go only, and BREAKING from 0.32.0">
+This page describes the reworked freehand in the Go port (unreleased, after 0.32.0). The other seven ports still ship the 0.32 freehand (bash plus a `history` tool, your tools stay model tools). The rework is tracked in `openspec/changes/freehand-minimal-default`. If you built on 0.32, see [Migrating from 0.32](#migrating-from-032).
+</Aside>
+
+<Aside type="danger" title="Trusted mode, and a model that edits its own context">
+Freehand runs model-written shell commands on your machine, and lets the model rewrite what it will see next. Your `BeforeTool` hooks see every `bash` call and every `tn-tool` call, but a string match on a command is a speed bump, not a sandbox. Use a disposable container when you cannot accept that. The first construction in a process prints one warning to stderr; `AcknowledgeTrusted` silences it and opens no gate.
+</Aside>
 
 ## Enable
 
@@ -20,116 +28,171 @@ import (
 host := toolnexus.CreateClient(toolnexus.ClientOptions{ /* base URL, style, model, key, prompt, hooks */ })
 c, err := freehand.Attach(host, freehand.Options{
 	AcknowledgeTrusted: true,
-	PruneEveryTurns:    4,   // default: apply history drops at most once per 4 model calls
+	StateDir:           "./state", // optional: keep transcript.json, blobs and outputs, and resume from them
 })
 if err != nil {
 	log.Fatal(err) // *freehand.ShellMissingError when the shell is not installed
 }
-defer c.Close()
+defer c.Close() // removes the tn-tool bridge and any temporary state
 res, err := c.Run(ctx, "make the failing test pass", tk) // tk: your toolkit, MCP and skills included
 ```
 
-`Attach` is `freehand.New(opts)` followed by `host.WithHarness(h)`. `WithHarness` returns a new
-client; the receiver is not modified. Prefer this over the stand-alone client below. Other ports use
-the same shape under their own casing; the names are in the table on
-[The harness seam](/toolnexus/harness-styles/seam/#the-same-seam-in-every-port).
+`Attach` is `freehand.New(opts)` followed by `host.WithHarness(h)`. `WithHarness` returns a new client; the receiver is not modified. You can also pass the adapter at creation:
 
-Runnable and hermetic (a mock model, bash on PATH, no network, no key):
-`golang/examples/freehandhistory`, run with `go run ./examples/freehandhistory` from `golang/`.
-The output below was recorded from that program on 2026-12-19 (Go spike of OpenSpec
-`freehand-minimal-default`).
-
-```text
-answer: "all done"  turns: 6  bash and history offered: true
-tools offered: bash, history
-prune events: [turn 4 stubbed [call_1]]
-meter lines stored in RunResult.Messages: 5
-what the model saw on its last turn:
-  user  run three commands, then drop the first result
-  tool  [pruned by model: call call_1]
-  user  [meter] context 1.2k tokens | cache hit n/a | cost n/a
-  tool  second-output
-  user  [meter] context 1.2k tokens | cache hit n/a | cost n/a
-  tool  ok: 1 tool result(s) queued to be stubbed
-  user  [meter] context 1.2k tokens | cache hit n/a | cost n/a
-  tool  third-output
-  user  [meter] context 1.2k tokens | cache hit n/a | cost n/a
-  tool  skill - Load a specialized skill when the task at hand matches one of the skills listed in the system prompt.
-  user  [meter] context 1.2k tokens | cache hit n/a | cost n/a
+```go
+h, err := freehand.New(freehand.Options{AcknowledgeTrusted: true})
+host := toolnexus.CreateClient(toolnexus.ClientOptions{ /* ... */ Harness: h})
+defer host.Close()
 ```
 
-Read it as: the toolkit had the default builtins and the hello-world skill, and the model was offered
-only `bash` and `history` (Go; the other ports still offer every host tool until they catch up). The
-builtins other than `bash` were dropped; the `skill` tool stayed reachable from bash, and the last
-command, `tn-tool list`, listed it. The model asked to drop `call_1`; the drop applied on the next
-model call (the example sets `PruneEveryTurns: 1`) and the first tool result became a stub that names
-its call id.
+However you layer it, the run uses your client, your toolkit, your system prompt, your hooks, your budgets (`MaxTurns` and cost limits of the host always win) and your conversation store. Freehand replaces none of them. Your conversation store keeps the messages as the model first produced them, not the edited ones.
 
-## What the model gets
+## What the model sees
 
-- Your tools, plus `bash` and `history`. `bash` is a normal toolkit tool. It replaces the builtin
-  `bash` in place and keeps that tool's hints, so permission rules keyed on the name still apply, and
-  your `BeforeTool` / `AfterTool` hooks and turn cancellation work on it. Cancelling a turn kills a
-  running command and its process group.
-- `bash` takes `command` and `timeout_seconds` (default 120), returns combined stdout and stderr, and
-  appends `[exit: ...]` on a non-zero exit.
-- `history` takes `drop`, an array of tool call ids: `{"drop": ["call_1"]}`. Drops are queued and
-  applied in batches, at most once per `PruneEveryTurns` model calls (default 4; 1 means the next
-  call), so the start of the prompt changes rarely and the provider cache survives. A dropped result is
-  replaced by the stub `[pruned by model: call call_1]`. No message is removed, so no tool result is ever
-  orphaned from its call. `{"prune": true}` (stub every tool result except the last two messages) is
-  still accepted but deprecated.
-- Your `AfterTool` hook sees the `history` call's id and the ids it dropped (in
-  `Metadata["history"]`); `OnPrune` receives a `PruneEvent` with the turn and the ids that were
-  actually stubbed when a batch applies.
-- A short prompt, **appended** to yours. `PromptMode` can be `prepend`, or `replace` (discards your
-  prompt; opt-in only). With `HideOtherBuiltins` the prompt describes a one-tool environment.
+**One tool.** `bash` takes `command` and `timeout_s` (default 120 s, `DefaultTimeoutS`). Relay tools (host-executed declarations that cannot run in a shell) stay as model tools. Every other host tool is not in the tool list. MCP, custom, native, HTTP, A2A, media and skill tools are reached from the shell:
+
+```bash
+tn-tool list [PREFIX]        # one "NAME - description" line per tool, sorted
+tn-tool help NAME            # the full description and the input schema
+tn-tool call NAME '<json>'   # prints the tool's text; exit 1 on an error or a denial
+```
+
+A bridged call passes the same `BeforeTool` and `AfterTool` hooks as a model call, with the `bash` call id as `ParentID`. A denial prints the gate's output and exits 1. A tool that needs host input (a suspension) cannot run from bash and says so. By default the hooks are those of the client running the run, however you layered the adapter. `Options.Hooks` overrides them. With neither, bridged calls run ungated, and a bare `freehand.New` prints a one-time notice saying so.
+
+**Bash output.** The output ends with `[exit N, S.Ss]`, or `[killed after Ts timeout]` when the timeout hit. Output longer than 40,000 characters is cut in the middle (`ToolOutputMaxChars`; a negative value means no cap), and the full output is always kept under `outputs/` in the state directory.
+
+**A first message with context.** When a conversation starts, a block is put before the first user message: environment (cwd, OS, shell, date, git root), your skills with the path of each `SKILL.md`, a line saying how many other tools are reachable through `tn-tool`, and any attachments. The system prompt itself is pinned and does not change with your toolkit.
+
+## The context is a file
+
+After every turn freehand writes the conversation to `<StateDir>/transcript.json`. The prompt tells the model where it is. The model can edit it with bash to remove, shorten or reorganize anything. If the file changed, the next request is built from the edited version.
+
+```json
+{"items": [
+  {"id": "i1", "role": "user", "parts": [{"type": "text", "text": "..."}]},
+  {"id": "i2", "role": "assistant", "parts": [], "calls": [{"id": "call_1", "name": "bash", "args": {"command": "ls"}}]},
+  {"id": "i3", "role": "tool", "call": "call_1", "parts": [{"type": "text", "text": "..."}]},
+  {"id": "i4", "role": "note", "text": "[harness] turn 1 | context 1,204 tokens | ..."}
+]}
+```
+
+The file does not depend on the provider style (openai or anthropic); the harness converts. An edit has one of three outcomes, and the model is told which with a `[harness]` note:
+
+| Outcome | When | What happens |
+|---|---|---|
+| Adopted | the file parses and is valid (first item is a user item, and every call has exactly one tool result after it) | the edited items are used; items added in the current turn are appended after them |
+| Refused | the file does not parse or is not valid | the previous transcript is used and the note gives the reason |
+| Rolled back | the provider answers 400, or 422 naming messages, while the request carries an edit | the last accepted transcript is restored and the call is retried once |
+
+`OnTranscriptEdit` reports each outcome to your code. This is how the model prunes: it drops old tool results by deleting items, or shortens one in place. Nothing else decides for it.
+
+<Aside type="caution" title="This design suits frontier models">
+A model has to edit a JSON file correctly, keep call and result pairs together, and decide what it no longer needs. Frontier models do this. A weaker model may delete the wrong items, break the file, or never prune. For those, turn on `KeepHistoryTool`: the model drops tool results by call id and the harness keeps the file valid. If you have not measured your model on your task, start with the default client.
+</Aside>
+
+## The meter
+
+After every model call that reported usage, a note is appended to the transcript:
+
+```text
+[harness] turn 3 | context 12,480 / 200,000 tokens | total in 31,902 (cached 20,100) out 1,455 | $0.08 | 1.4 min elapsed
+```
+
+The context figure is the last request's input tokens, cache reads and writes included. The `/ window` part is left out when `ContextWindow` is 0. The cost part is left out when you gave no `Cost` function or it returned not-ok: an unknown cost is never shown as zero. Set `NoMeter` to turn the note off. `OnMeter` receives each turn's usage and line.
+
+```go
+freehand.Options{
+	ContextWindow: 200000,
+	Cost: func(u freehand.MeterUsage) (float64, bool) {
+		return float64(u.PromptTokens)*3e-6 + float64(u.CompletionTokens)*15e-6, true
+	},
+}
+```
+
+The meter line carries the elapsed time, so two otherwise identical runs can differ by a byte or two.
+
+## Images and other attachments
+
+The transcript never holds attachment bytes. An image, file or audio part is stored as a blob under `<StateDir>/blobs/` and the item holds a reference (`blob`, `mimeType`, `name`, `bytes`). Attachments you pass to `Run` are listed in the first-message block with their paths, so the model can open them from bash.
+
+To look at an image on disk, the model adds a part to an item in the transcript file:
+
+```json
+{"type": "image", "url": "file:///path/to/image.png"}
+```
+
+It sees the image on the next turn. The file must be a regular file under the working directory, the state directory or the OS temp directory, be png, jpeg, gif or webp, and be no larger than `ImageMaxBytes` (20 MiB by default). The harness copies it into `blobs/` and rewrites the part to the stored form. If it cannot, the part becomes `[image not attached: REASON]`. A kind the model's API style does not support becomes a text note for that request. Non-text results of a `tn-tool call` are saved under `blobs/` and announced after the tool's text, and the model adds them to the file to view them.
+
+## How a host adopts it
+
+- **Layer it.** `freehand.Attach(host, opts)`, `host.WithHarness(h)` or `ClientOptions.Harness`. See [the harness seam](/toolnexus/harness-styles/seam/).
+- **Hooks.** Leave `Options.Hooks` empty and bridged `tn-tool` calls pass your client's hooks, per run. One adapter on several clients gates each client's runs with that client's own hooks.
+- **State.** With no `StateDir`, each run gets a private temporary directory that is removed on `Close`. With `StateDir` set, files are kept (one subdirectory per conversation id when there is one) and a later run of the same conversation continues from them.
+- **Environment.** `ExcludeEnv` takes glob patterns (for example `*KEY*`) and removes matching variables from the shell's environment. `Dir` sets bash's working directory. `Shell` can run commands elsewhere (for example `docker exec`); then set `TranscriptPathInShell` to the path the container sees.
+- **Prompt.** The pinned prompt is appended to yours. `PromptMode` can be `prepend`, or `replace` (discards yours); `Options.Prompt` replaces the pinned text and may use `{transcript_path}`.
+- **Compaction.** Threshold compaction and stop-recovery are off. Your reactive `CompactOnOverflow` stays as the last resort. `KeepHostCompaction` leaves stop-recovery on.
 
 ## Options worth knowing
 
 | Option | Effect |
 |---|---|
-| `Shell` | command prefix for `bash`, default `bash -lc` (set it yourself on Windows, which is unrun) |
-| `Dir` | working directory of the shell |
-| `HideOtherBuiltins` | drop the toolkit's other builtin tools for true one-tool freehand; MCP tools, skills and your own tools stay |
-| `PruneEveryTurns`, `OnPrune` | batch size for drops, and a callback with what was stubbed |
-| `Meter` | one line per turn: context used, cache-hit share, cost from your `Cost` function; prints `n/a`, never 0, when cache or price data is missing |
-| `KeepHostCompaction` | leave your `CompactOnOverflow` and stop-recovery on (freehand turns them off by default) |
-| `MaxTurns` | a suggestion, used only when your client left `MaxTurns` at 0; yours always wins |
-| `AcknowledgeTrusted` | silences the one-time stderr warning; opens no gate |
+| `StateDir` | where `transcript.json`, `blobs/` and `outputs/` live; set it to keep and resume |
+| `KeepHistoryTool` | add the `history` tool (drop tool results by call id) and its prompt sentence; for weaker models |
+| `ModelTools` | names of host tools that stay model tools beside `bash` (not bridged, not counted in the tools line) |
+| `KeepTools` | the exact 0.32 surface; see below |
+| `ExcludeEnv` | variables to hide from bash |
+| `Cost`, `ContextWindow`, `NoMeter`, `OnMeter` | the meter |
+| `OnTranscriptEdit` | told of every adopted, refused or rolled-back edit |
+| `Hooks` | gate for `tn-tool` calls; default is the host client's hooks |
+| `Shell`, `Dir`, `TranscriptPathInShell` | where bash runs |
+| `DefaultTimeoutS`, `ToolOutputMaxChars`, `ImageMaxBytes` | limits |
+| `PruneEveryTurns`, `OnPrune` | only with `KeepHistoryTool` or `KeepTools`: drops apply at most once per N model calls (default 4) |
+| `MaxTurns` | a suggestion, used only when your client left it at 0 |
+| `AcknowledgeTrusted` | silences the one-time warning; opens no gate |
 
-A missing shell fails at construction with `*ShellMissingError`. Building blocks for your own harness:
-`freehand.Tools`, `freehand.NewHistory`, `freehand.HistoryHook`.
+A missing shell fails at construction with `*ShellMissingError`.
 
-## What is switched off
+## Migrating from 0.32
 
-Automatic compaction and stop-recovery, unless you set `KeepHostCompaction`. Nothing else: your system
-prompt, hooks, permission rules and toolkit all still apply.
+The 0.32 freehand kept every host tool as a model tool, added `history`, and appended a longer prompt. The rework drops all of that by default. This is a breaking change for any host that relied on those tools being in the model's tool list.
+
+| If you relied on | Do this |
+|---|---|
+| the exact 0.32 surface (all tools as model tools, `history`, the old prompt) | set `KeepTools: true` |
+| the `history` tool, but not the old tool list | set `KeepHistoryTool: true` |
+| one or two specific tools being direct model tools | list them in `ModelTools` |
+| `HideOtherBuiltins` | it is deprecated; the default surface already hides the builtins, only `KeepTools` reads it |
+| the `Meter` option | it is deprecated; the default surface always meters. Use `Cost`, `ContextWindow`, `NoMeter` |
+| prompts or hooks that name a tool such as `read` or an MCP tool | the model now calls it as `tn-tool call NAME '<json>'` from bash; your `BeforeTool` hook sees it with the tool's own name |
+
+Your hooks keep working: bridged calls pass them. If your hook only looked at `bash` commands before, it now also sees every other tool the model calls, with ids `<bash call id>.<n>`.
+
+## Measured, and where it loses
+
+The [benchmark](/toolnexus/harness-styles/benchmark/) uses a scripted mock model, so it shows request size and turns, not model behaviour. On the Go port:
+
+- The first request is about 2.2 to 2.4 KB (575 to 618 tokens) whatever the toolkit. With 30 custom tools and the builtins on, the plain client sends 18.5 KB and codemode 6.3 KB.
+- For a small fan-out freehand is worse than the plain client. Five independent lookups cost 7,189 B against 3,804 B, because the fixed prompt is sent in both requests. It is 8% worse at 20 and 13% smaller at 50.
+- Codemode wins fan-out: about 3.7 KB at any size, where freehand grows with the output.
+- On a dependent chain, a model that edits the transcript every turn sent 98,960 B against 288,021 B for the plain client. One that never edits it sent 259,266 B. The edits in the benchmark are scripted: it does not show that a model makes them correctly.
+- The model must run `tn-tool list` and `tn-tool help` to find a tool it has not seen. Those turns are not in the numbers.
 
 ## Limits
 
-- Unix-style shell by default. Set `Shell` for anything else.
-- Each `bash` call is its own process, so the model carries state through files and environment it
-  re-exports.
-- A command that outlives its timeout is killed and the model sees `[exit: signal: killed]` appended.
-- Cleaning up context is the model's job. A model that never calls `history` pays for every byte of
-  old output on every turn.
-- The meter line is not hidden from the transcript. In the recorded run above, five meter lines are
-  stored in `RunResult.Messages`, one after each turn that reported usage. CHANGELOG 0.32.0 describes
-  the meter line as persisting once in js, python and clojure; the Go run stores one per turn. Treat
-  this as current behaviour, not a contract: SPEC does not pin it.
-- `Tools(base)` is rebuilt per run, so a frozen tool-tier plan is per run when a harness is set, and
-  history ids are remembered per harness instance, not per conversation (both from the CHANGELOG
-  "Not done" list).
+- Unix-style shell by default. On Windows (unrun) the bridge cannot start, and that run falls back to the `KeepTools` surface with one warning.
+- Each `bash` call is its own process, so the model carries state through files and environment it re-exports.
+- The harness does not undo an edit beyond the one rollback on a provider rejection. A model that deletes something it needed has lost it from its context, though your conversation store still has it.
+- A final answer given on exactly the last allowed turn reaches `transcript.json` at the next run of the same conversation.
+- The Go client has no threshold compaction, so `KeepHostCompaction` only keeps stop-recovery on. Go has no gemini client loop, so the gemini conversion has nothing to run against in Go.
+- Building blocks for your own harness: `freehand.Tools`, `freehand.NewHistory`, `freehand.HistoryHook` (the history tool).
+
+Runnable examples: `golang/examples/freehandspike` (request size and tool count per turn for the plain client, `KeepTools` and the new default, hermetic) and `golang/examples/harnessbench` (the benchmark).
 
 ## The stand-alone client (older form)
 
-Before 0.32.0 freehand was its own client that replaced yours. It still exists. In Go it is
-`freehand.NewClient`, a deprecated wrapper over the adapter on an empty toolkit: it no longer overwrites
-your `Client.SystemPrompt` or `Hooks`, and the model's `history` tool takes ids. In the other seven
-ports the stand-alone client is the pre-0.32 implementation (CHANGELOG 0.32.0: not yet rebased onto the
-adapters). In js, for example, its `history` tool still takes `prune: true` and stubs results as
-`[pruned by model]`.
+Before 0.32.0 freehand was its own client that replaced yours. It still exists. In Go it is `freehand.NewClient`, a deprecated wrapper over the adapter on an empty toolkit. It keeps the old shape on purpose: it sets `KeepHistoryTool` and `PruneEveryTurns: 1`, so the model has a `history` tool, and it has no other tools to reach through `tn-tool`. Use `Attach` for new code.
+
+In the other seven ports the freehand rework (one tool, `transcript.json`, the meter) is not built yet. Their stand-alone client is the pre-0.32 implementation, and so is their adapter. In js, for example, the `history` tool still takes `prune: true` and stubs results as `[pruned by model]`. The tabs below show the stand-alone form in each port; only the Go tab matches the page above.
 
 <Tabs syncKey="lang">
 <TabItem label="JavaScript">

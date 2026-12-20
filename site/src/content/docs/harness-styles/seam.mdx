@@ -31,7 +31,7 @@ run when a harness is set.
 
 | Concern | Rule |
 |---|---|
-| System prompt | the harness receives yours and returns the one to use; the shipped styles append (freehand can also prepend or, on opt-in, replace) |
+| System prompt | the harness receives yours and returns the one to use; the shipped styles append (freehand can also prepend or, on opt-in, replace); freehand's own prompt is a pinned text that does not change with the toolkit |
 | Hooks | `ChainHooks(host, harness, ...)` composes `BeforeLLM`, `AfterLLM`, `BeforeTool`, `AfterTool` and `AfterRound` in argument order, host first. A `BeforeTool` that returns a result short-circuits the rest of the chain, so a host deny stops the harness's hooks. `AfterLLM` hooks all run; `AfterRound` injections are concatenated. An error aborts, as for a single hook |
 | Budgets | `ClientOverrides` can ask for compaction off, stop-recovery off, a suggested `MaxTurns` and a chained `OnMetric`. A host's explicit `MaxTurns`, timeout and retries always win |
 | Layering | `client.WithHarness(h)` returns a new client over the same transport, store and metrics; the receiver is not modified. Several harnesses apply in call order |
@@ -122,5 +122,6 @@ Status and gaps for 0.32.0 are on the [chooser page](/toolnexus/harness-styles/#
 ## Not done
 
 From the CHANGELOG 0.32.0 "Not done" notes: Windows is unrun (the freehand default shell is
-`bash -lc`; set `Shell` yourself); history ids are remembered per harness instance, not per conversation;
-the freehand meter's cache field reads `n/a` when the provider reports no cache tokens at all.
+`bash -lc`; set `Shell` yourself). The reworked freehand (Go only so far) falls back to the `KeepTools` surface when the bridge
+cannot start, and reads its meter's cache segment from the provider's usage. The freehand rework is tracked in
+`openspec/changes/freehand-minimal-default`; the other seven ports have not received it.
