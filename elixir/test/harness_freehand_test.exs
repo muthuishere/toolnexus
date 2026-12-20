@@ -10,7 +10,9 @@ defmodule Toolnexus.HarnessFreehandTest do
 
   defp safe_tmp(name), do: tmp_state(name)
 
-  defp new!(opts \\ []), do: Freehand.new!([acknowledge_trusted: true] ++ opts)
+  # these tests pin the 0.32 surface, which the KeepTools option keeps; the default surface is in
+  # harness_freehand_default_test.exs
+  defp new!(opts \\ []), do: Freehand.new!([acknowledge_trusted: true, keep_tools: true] ++ opts)
 
   defp bash(id, cmd, extra \\ %{}), do: call(id, "bash", Map.merge(%{"command" => cmd}, extra))
 
@@ -57,7 +59,7 @@ defmodule Toolnexus.HarnessFreehandTest do
 
   test "an in-process client with no toolkit still gets bash and history" do
     {gen, reqs} = scripted([fn _ -> bash("c1", "printf x") end])
-    {:ok, c} = Freehand.attach(client(gen), acknowledge_trusted: true)
+    {:ok, c} = Freehand.attach(client(gen), acknowledge_trusted: true, keep_tools: true)
     assert Client.run(c, "go").status == "done"
     assert tool_outputs(Enum.at(reqs.(), 1)) == ["x"]
   end
@@ -274,7 +276,15 @@ defmodule Toolnexus.HarnessFreehandTest do
     err = capture_io(:stderr, fn -> {:ok, _} = Freehand.new(); {:ok, _} = Freehand.new() end)
     assert err =~ "trusted mode" and length(String.split(err, "trusted mode")) == 2
     Freehand.reset_warning()
+    # acknowledging trusted mode does not silence the separate hooks notice (once per process, only when
+    # no :hooks is set and the 0.32 surface is not kept); attach never prints it
+    notice = capture_io(:stderr, fn -> {:ok, _} = Freehand.new(acknowledge_trusted: true) end)
+    assert notice == Freehand.hooks_notice() <> "\n"
     assert capture_io(:stderr, fn -> {:ok, _} = Freehand.new(acknowledge_trusted: true) end) == ""
+    Freehand.reset_warning()
+    assert capture_io(:stderr, fn -> {:ok, _} = Freehand.new(acknowledge_trusted: true, hooks: %{}) end) == ""
+    assert capture_io(:stderr, fn -> {:ok, _} = Freehand.new(acknowledge_trusted: true, keep_tools: true) end) == ""
+    assert capture_io(:stderr, fn -> {:ok, _} = Freehand.attach(client(fn _ -> text("x") end), acknowledge_trusted: true) end) == ""
   end
 
   test "the registry builds it by name" do

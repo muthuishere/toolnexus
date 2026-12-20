@@ -277,7 +277,7 @@ defmodule Toolnexus.Context do
   (aborted when it returns true — the caller owns the backing state) or a pid
   (aborted when the process is no longer alive). `nil` means never cancelled.
   """
-  defstruct [:session_id, :message_id, :agent, :call_id, :extra, :answer, :timeout, :signal]
+  defstruct [:session_id, :message_id, :agent, :call_id, :extra, :answer, :timeout, :signal, :run]
 
   @type t :: %__MODULE__{
           session_id: String.t() | nil,
@@ -287,6 +287,31 @@ defmodule Toolnexus.Context do
           extra: map() | nil,
           answer: Toolnexus.Answer.t() | nil,
           timeout: non_neg_integer() | nil,
-          signal: (-> boolean()) | pid() | nil
+          signal: (-> boolean()) | pid() | nil,
+          run: Toolnexus.RunInfo.t() | nil
+        }
+end
+
+defmodule Toolnexus.RunInfo do
+  @moduledoc """
+  Identifies the run a hook, tool or harness call belongs to (SPEC 8D.1). The loop puts it on every
+  hook event (`:run`) and on the tool's `Toolnexus.Context` (`ctx.run`).
+
+    * `id` - unique per run in this VM
+    * `conversation_id` - the `ask`/`stream` id, `nil` for `run`
+    * `style` - the client's provider style, `"openai"` or `"anthropic"`
+    * `host_hooks` - the host's own hooks on the client running this run, before any harness's were
+      chained on (`nil` when none); a harness that runs tool calls on the model's behalf gates them
+      with these
+    * `pid` - the process running the run
+  """
+  defstruct [:id, :conversation_id, :style, :host_hooks, :pid]
+
+  @type t :: %__MODULE__{
+          id: String.t(),
+          conversation_id: String.t() | nil,
+          style: String.t(),
+          host_hooks: map() | nil,
+          pid: pid() | nil
         }
 end

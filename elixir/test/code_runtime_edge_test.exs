@@ -356,10 +356,15 @@ defmodule Toolnexus.CodeRuntimeEdgeTest do
     assert %{"tools" => ["plain"]} = Toolnexus.PromptCache.apply(%{"tools" => ["plain"]}, "anthropic", %{})
   end
 
-  test "Freehand.create! builds a client; a missing shell is reported by its bash tool" do
-    c = Toolnexus.Freehand.create!(model: "m", generate: fn _ -> %{content: "x"} end, acknowledge_trusted: true, shell: ["no-such-shell-zz", "-c"])
-    res = Toolkit.execute(c.toolkit, "bash", %{"command" => "echo hi"})
-    assert res.output =~ "executable file not found"
+  test "Freehand.create! builds a client; a missing shell is refused up front (SPEC 8D)" do
+    client = [client: [model: "m", base_url: "http://127.0.0.1:1", api_key: "k"]]
+    c = Toolnexus.Freehand.create!([acknowledge_trusted: true] ++ client)
+    assert %Toolnexus.Freehand{} = c
+    Toolnexus.Freehand.close(c)
+
+    assert_raise Toolnexus.Harness.Freehand.ShellMissingError, ~r/no-such-shell-zz/, fn ->
+      Toolnexus.Freehand.create!([acknowledge_trusted: true, shell: ["no-such-shell-zz", "-c"]] ++ client)
+    end
   end
 
   test "stopping helpers whose process dies mid-stop never raise" do

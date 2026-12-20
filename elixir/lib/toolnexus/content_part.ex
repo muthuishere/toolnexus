@@ -537,6 +537,13 @@ defmodule Toolnexus.ContentPart do
   defp block(%__MODULE__{type: type}, style),
     do: {:unsupported, "no #{style} block shape for a #{type} part"}
 
+  @doc """
+  Whether `style` can carry `part` natively, with no placeholder (SPEC 8D.1 `PartSupported`), so a
+  harness can choose its own text for a part the style has no shape for instead of failing the call.
+  """
+  @spec supported?(t() | map(), String.t()) :: boolean()
+  def supported?(part, style), do: match?({:ok, _}, to_block(part, style))
+
   defp data_url(mime, b64),
     do: "data:" <> to_string(mime || "application/octet-stream") <> ";base64," <> b64
 

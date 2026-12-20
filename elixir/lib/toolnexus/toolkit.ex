@@ -25,7 +25,8 @@ defmodule Toolnexus.Toolkit do
             mcp: nil,
             skill: nil,
             a2a_config: nil,
-            mcp_server_config: nil
+            mcp_server_config: nil,
+            system_fn: nil
 
   @type t :: %__MODULE__{
           id: reference() | nil,
@@ -35,7 +36,8 @@ defmodule Toolnexus.Toolkit do
           mcp: Mcp.Source.t() | nil,
           skill: Skill.Source.t() | nil,
           a2a_config: map() | nil,
-          mcp_server_config: map() | nil
+          mcp_server_config: map() | nil,
+          system_fn: (String.t() -> String.t()) | nil
         }
 
   @doc """
