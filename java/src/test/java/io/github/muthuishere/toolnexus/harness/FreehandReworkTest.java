@@ -452,4 +452,89 @@ class FreehandReworkTest {
         assertTrue(again.contains("again") && again.contains("Environment: cwd"), "the second run continued the stored file");
         assertTrue(before > 1);
     }
+
+    private static FnTool guarded(AtomicInteger ran, String desc) {
+        return new FnTool("guarded", desc, Map.of("type", "object"), null, (a, c) -> { ran.incrementAndGet(); return ToolResult.ok("ran"); });
+    }
+
+    private static LlmClient.Hooks denyGuarded(String why) {
+        return new LlmClient.Hooks().beforeTool(ev -> ev.name().equals("guarded") ? LlmClient.ToolOverride.withResult(ToolResult.error(why)) : null);
+    }
+
+    @Test
+    void hostHooksGateTnToolWithClientOptionsHarnessAndWithHarness() throws Exception {
+        assumeTrue(Which.find("sh") != null && Which.find("mkfifo") != null);
+        for (String how : List.of("InProcess.Options.harness", "withHarness")) {
+            AtomicInteger ran = new AtomicInteger();
+            Toolkit tk = HarnessKit.emptyToolkit();
+            tk.register(guarded(ran, "denied by the host"));
+            Script model = new Script(Script.bash("c1", "tn-tool call guarded 2>&1; echo \"rc=$?\""), Script.say("done"));
+            FreehandHarness h = new FreehandHarness(new FreehandHarness.Options().acknowledgeTrusted(true));
+            try {
+                InProcess.Options o = new InProcess.Options().model("m").generate(model).hooks(denyGuarded("denied by host policy"));
+                LlmClient c = how.equals("withHarness") ? InProcess.createClient(o).withHarness(h) : InProcess.createClient(o.harness(h));
+                assertEquals("done", c.run("go", tk).status, how);
+                String out = Script.toolMsg(model.reqs.get(model.reqs.size() - 1), "c1");
+                assertTrue(out.contains("denied by host policy") && out.contains("rc=1"), how + ": the host beforeTool must gate the bridged call: " + out);
+                assertEquals(0, ran.get(), how + ": a denied tool ran");
+            } finally {
+                h.close();
+            }
+        }
+    }
+
+    @Test
+    void hostHooksArePerClientForOneAdapterAndADenyStaysWithItsClient() throws Exception {
+        assumeTrue(Which.find("sh") != null && Which.find("mkfifo") != null);
+        AtomicInteger ran = new AtomicInteger();
+        Toolkit tk = HarnessKit.emptyToolkit();
+        tk.register(guarded(ran, "denied by client A only"));
+        FreehandHarness h = new FreehandHarness(new FreehandHarness.Options().acknowledgeTrusted(true));
+        try {
+            String cmd = "tn-tool call guarded 2>&1; echo \"rc=$?\"";
+            Script mA = new Script(Script.bash("c1", cmd), Script.say("done"));
+            Script mB = new Script(Script.bash("c1", cmd), Script.say("done"));
+            LlmClient cA = InProcess.createClient(new InProcess.Options().model("m").generate(mA).hooks(denyGuarded("client A denies")).harness(h));
+            LlmClient cB = InProcess.createClient(new InProcess.Options().model("m").generate(mB)).withHarness(h); // layered last, no hooks
+            assertEquals("done", cA.run("go", tk).status);
+            assertEquals("done", cB.run("go", tk).status);
+            String outA = Script.toolMsg(mA.reqs.get(mA.reqs.size() - 1), "c1");
+            String outB = Script.toolMsg(mB.reqs.get(mB.reqs.size() - 1), "c1");
+            assertTrue(outA.contains("client A denies") && outA.contains("rc=1"), "client A's run must pass client A's hooks: " + outA);
+            assertTrue(outB.startsWith("ranrc=0\n"), "client B's run must not pass client A's hooks: " + outB);
+            assertEquals(1, ran.get(), "guarded ran once (client B only)");
+        } finally {
+            h.close();
+        }
+    }
+
+    @Test
+    void modelToolsStayModelToolsBesideBashAndBashHistoryAreIgnored() throws Exception {
+        assumeTrue(Which.find("sh") != null && Which.find("mkfifo") != null);
+        Toolkit tk = HarnessKit.emptyToolkit();
+        for (String n : List.of("write_plan", "other_a", "other_b")) {
+            tk.register(new FnTool(n, n, Map.of("type", "object"), null, (a, c) -> ToolResult.ok(n + " ran")));
+        }
+        Script model = new Script(Script.call("c1", "write_plan", Map.of()), Script.bash("c2", "tn-tool list"), Script.say("done"));
+        FreehandHarness h = new FreehandHarness(new FreehandHarness.Options().acknowledgeTrusted(true)
+                .modelTools(List.of("write_plan", "bash", "history", "missing")));
+        List<String> names = new ArrayList<>();
+        InProcess.Options o = new InProcess.Options().model("m").harness(h).generate(req -> {
+            if (names.isEmpty()) {
+                for (Object t : req.tools) names.add(String.valueOf(((Map<?, ?>) ((Map<?, ?>) t).get("function")).get("name")));
+            }
+            return model.apply(req);
+        });
+        try {
+            assertEquals("done", InProcess.createClient(o).run("go", tk).status);
+        } finally {
+            h.close();
+        }
+        assertEquals(List.of("bash", "write_plan"), names.stream().sorted().toList());
+        assertTrue(String.valueOf(model.reqs.get(0)).contains("2 more tools are reachable from bash"), "the tools line counts only the bridged tools");
+        List<Object> last = model.reqs.get(model.reqs.size() - 1);
+        assertEquals("write_plan ran", Script.toolMsg(last, "c1"));
+        String listed = Script.toolMsg(last, "c2");
+        assertTrue(!listed.contains("write_plan") && listed.contains("other_a"), "tn-tool list must not list a model tool: " + listed);
+    }
 }
