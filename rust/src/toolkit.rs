@@ -98,12 +98,18 @@ impl Registry {
     }
 }
 
+/// Builds a run's system prompt from the client's `system_prompt`.
+pub type SystemPromptFn = Arc<dyn Fn(&str) -> String + Send + Sync>;
+
 /// The aggregated toolkit. Cheap to clone (shared state).
 #[derive(Clone)]
 pub struct Toolkit {
     reg: Arc<RwLock<Registry>>,
     mcp: Option<Arc<McpSource>>,
     skill: Option<Arc<SkillSource>>,
+    /// Set by a harness (see [`Toolkit::with_system_prompt`]): builds a run's system
+    /// prompt in place of the client's prompt + [`Toolkit::skills_prompt`] join.
+    system_prompt: Option<SystemPromptFn>,
     /// The parsed MCP config, for the `a2a` / `mcpServer` serve blocks.
     #[cfg_attr(not(feature = "serve"), allow(dead_code))]
     raw_config: Option<Arc<Value>>,
@@ -231,6 +237,7 @@ pub async fn create_toolkit(opts: ToolkitOptions) -> Result<Toolkit, ToolkitErro
         reg: Arc::new(RwLock::new(reg)),
         mcp,
         skill,
+        system_prompt: None,
         raw_config: raw_cfg.map(Arc::new),
     })
 }
@@ -273,8 +280,34 @@ impl Toolkit {
             reg: Arc::new(RwLock::new(reg)),
             mcp: self.mcp.clone(),
             skill: self.skill.clone(),
+            system_prompt: self.system_prompt.clone(),
             raw_config: self.raw_config.clone(),
         }
+    }
+
+    /// This toolkit whose runs build their system prompt as `f(system)`, where `system`
+    /// is the client's `system_prompt` (after any harness's prompt), instead of joining
+    /// it with [`Toolkit::skills_prompt`]. Meant for a harness's per-run toolkit (a fresh
+    /// one from [`Toolkit::map_tools`]), so the prompt can depend on the run.
+    pub fn with_system_prompt(
+        mut self,
+        f: impl Fn(&str) -> String + Send + Sync + 'static,
+    ) -> Toolkit {
+        self.system_prompt = Some(Arc::new(f));
+        self
+    }
+
+    pub(crate) fn system_prompt_fn(&self) -> Option<SystemPromptFn> {
+        self.system_prompt.clone()
+    }
+
+    /// The skills the toolkit's skill source loaded, sorted by name (byte-wise, which is
+    /// code-point order); empty when it has no skill source.
+    pub fn skills(&self) -> Vec<crate::skills::SkillInfo> {
+        self.skill
+            .as_ref()
+            .map(|s| s.skills.values().cloned().collect())
+            .unwrap_or_default()
     }
 
     /// Every tool, in assembly order.

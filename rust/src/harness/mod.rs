@@ -25,13 +25,14 @@ pub use codemode::{CodeModeClient, CodeModeOptions};
 pub use codemode_harness::{CodemodeHarness, CodemodeOptions};
 pub use freehand::{FreehandClient, FreehandOptions};
 pub use freehand_harness::{
-    FreehandHarness, FreehandHarnessOptions, MeterOptions, MeterUsage, PromptMode,
+    CostFn, FreehandHarness, FreehandHarnessOptions, MeterOptions, MeterUsage, PromptMode,
+    TranscriptEdit,
 };
 pub use history::{History, PruneEvent, history_hook};
 pub(crate) use seam::apply_harness;
 pub use seam::{
-    ClientOverrides, HARNESS_API, Harness, HarnessConfig, HarnessFactory, HarnessInfo, chain_hooks,
-    harnesses, lookup_harness, register_harness,
+    ClientOverrides, HARNESS_API, Harness, HarnessConfig, HarnessFactory, HarnessInfo, RunInfo,
+    chain_hooks, current_run, harnesses, in_run, lookup_harness, register_harness,
 };
 
 use std::sync::Once;

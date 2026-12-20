@@ -10,7 +10,7 @@ use std::time::Duration;
 use common::{Resp, oa_calls, oa_text, serve};
 use serde_json::{Value, json};
 use toolnexus::client::{ClientOptions, Style, create_client};
-use toolnexus::harness::freehand::PROMPT as FREEHAND_PROMPT;
+use toolnexus::harness::freehand_harness::SYSTEM_PROMPT_WITH_HISTORY;
 use toolnexus::harness::{
     CodeModeClient, CodeModeOptions, FreehandClient, FreehandOptions, HarnessError,
 };
@@ -156,7 +156,17 @@ async fn freehand_exposes_exactly_bash_and_history() {
     let bash = &b["tools"][0]["function"];
     assert_eq!(bash["parameters"]["required"], json!(["command"]));
     assert_eq!(b["messages"][0]["role"], "system");
-    assert_eq!(b["messages"][0]["content"], FREEHAND_PROMPT);
+    // the pinned 0.33 prompt with the history sentence; the transcript path is filled in
+    let sys = b["messages"][0]["content"].as_str().unwrap();
+    assert!(!sys.contains("{transcript_path}"), "{sys}");
+    let (head, tail) = SYSTEM_PROMPT_WITH_HISTORY
+        .split_once("{transcript_path}")
+        .unwrap();
+    assert!(sys.starts_with(head) && sys.ends_with(tail), "{sys}");
+    assert!(
+        sys[head.len()..sys.len() - tail.len()].ends_with("transcript.json"),
+        "{sys}"
+    );
 }
 
 #[tokio::test]
@@ -198,19 +208,32 @@ async fn freehand_prune_shrinks_keeps_prefix_and_never_orphans() {
     let msgs = after["messages"].as_array().unwrap();
     let tools: Vec<&Value> = msgs.iter().filter(|m| m["role"] == "tool").collect();
     assert_eq!(tools.len(), 3);
-    assert_eq!(tools[0]["content"], "[pruned by model]");
-    assert_eq!(tools[1]["content"], "[pruned by model]");
-    assert_eq!(tools[2]["content"], "ok: older tool output will be stubbed");
+    // 0.33: the stub names the call it replaced, and history answers with the count
+    assert_eq!(tools[0]["content"], "[pruned by model: call c1]");
+    assert_eq!(tools[1]["content"], "[pruned by model: call c2]");
+    assert!(
+        tools[2]["content"].as_str().unwrap().starts_with("ok: "),
+        "{}",
+        tools[2]["content"]
+    );
     assert!(
         after.to_string().len() < bs[2].to_string().len(),
         "pruned request is smaller"
     );
     // The next request (after c4) keeps stubbing and keeps its own last result.
     assert_eq!(
-        bs[4]["messages"].as_array().unwrap().last().unwrap()["content"]
+        // (the meter note, a user message, follows the last tool result)
+        bs[4]["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .rfind(|m| m["role"] == "tool")
+            .unwrap()["content"]
             .as_str()
             .unwrap()
-            .trim(),
+            .lines()
+            .next()
+            .unwrap(),
         "ok"
     );
     // Prefix byte-identical: system message and the tools array never change.
@@ -237,12 +260,18 @@ async fn freehand_bash_runs_and_reports_exit() {
     .await;
     freehand(&url).await.run("go").await.unwrap();
     let b = bodies.lock().unwrap()[1].clone();
-    let out = b["messages"].as_array().unwrap().last().unwrap()["content"]
+    let out = b["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rfind(|m| m["role"] == "tool")
+        .unwrap()["content"]
         .as_str()
         .unwrap()
         .to_string();
+    // 0.33: one newline, then the tail line [exit RC, S.Ss]
     assert!(
-        out.contains("hi") && out.contains("err") && out.contains("[exit: "),
+        out.contains("hi") && out.contains("err") && out.contains("\n[exit 3, "),
         "{out}"
     );
 }

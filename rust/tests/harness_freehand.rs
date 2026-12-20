@@ -253,7 +253,13 @@ async fn bash_replaces_builtin_and_hide_other_builtins() {
         .count();
     assert!(n_builtin >= 2);
     let count = |k: &Toolkit, n: &str| k.tools().iter().filter(|t| t.name == n).count();
-    let keep = harness(Default::default()).tools(&tk);
+    // keep_tools: the 0.32 surface (the default surface is covered by the freehand
+    // default-surface tests)
+    let keep = harness(FreehandHarnessOptions {
+        keep_tools: true,
+        ..Default::default()
+    })
+    .tools(&tk);
     assert_eq!(
         (
             count(&keep, "bash"),
@@ -270,6 +276,7 @@ async fn bash_replaces_builtin_and_hide_other_builtins() {
     let got = keep.get("bash").unwrap();
     assert!(got.source != ToolSource::Builtin && got.hints == builtin_bash.hints);
     let hide = harness(FreehandHarnessOptions {
+        keep_tools: true,
         hide_other_builtins: true,
         ..Default::default()
     })
@@ -298,6 +305,7 @@ async fn history_drop_by_id_stubs_only_chosen_and_batches() {
             Hooks::default(),
             0,
             FreehandHarnessOptions {
+                keep_tools: true,
                 prune_every_turns: every,
                 on_prune: Some(Arc::new(move |e| e2.lock().unwrap().push(e))),
                 ..Default::default()
@@ -351,10 +359,18 @@ async fn after_tool_sees_history_call_id_and_dropped_ids() {
         call_history("h9", &["c1", "c0"]),
         say("ok"),
     ]);
-    attach(&s, hooks, 0, Default::default())
-        .run("go", &empty_toolkit().await)
-        .await
-        .unwrap();
+    attach(
+        &s,
+        hooks,
+        0,
+        FreehandHarnessOptions {
+            keep_tools: true,
+            ..Default::default()
+        },
+    )
+    .run("go", &empty_toolkit().await)
+    .await
+    .unwrap();
     let ev = got.lock().unwrap().clone().expect("history after_tool");
     assert_eq!(ev.id, "h9");
     assert_eq!(
@@ -396,6 +412,7 @@ async fn meter_line_n_a_when_fields_missing_and_cost_when_known() {
             Hooks::default(),
             0,
             FreehandHarnessOptions {
+                keep_tools: true,
                 meter: m,
                 ..Default::default()
             },
@@ -541,12 +558,22 @@ async fn registered_for_doctor_and_lookup() {
 #[tokio::test]
 async fn host_budgets_win_and_compaction_off() {
     let ov = harness(FreehandHarnessOptions {
+        keep_tools: true,
         max_turns: 50,
         ..Default::default()
     })
     .client_overrides()
     .unwrap();
     assert!(ov.disable_compaction && ov.disable_stop_recovery && ov.max_turns == 50);
+    // the default surface turns stop recovery off but leaves reactive compaction on
+    let dflt = harness(FreehandHarnessOptions {
+        max_turns: 50,
+        ..Default::default()
+    })
+    .client_overrides()
+    .unwrap();
+    assert!(!dflt.disable_compaction && dflt.disable_stop_recovery && dflt.max_turns == 50);
+    assert!(dflt.on_rejected.is_some());
     let keep = harness(FreehandHarnessOptions {
         keep_host_compaction: true,
         ..Default::default()
