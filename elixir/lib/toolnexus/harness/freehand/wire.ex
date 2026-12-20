@@ -42,7 +42,8 @@ defmodule Toolnexus.Harness.Freehand.Wire do
     end
   end
 
-  def has_tool_result?(m), do: Enum.any?(maps(m["content"]), &(&1["type"] == "tool_result"))
+  def has_tool_result?(m),
+    do: Enum.any?(maps(m["content"]), &(not is_struct(&1) and &1["type"] == "tool_result"))
 
   @doc "Items for the loop messages `msgs`, and the user attachments stored on the way."
   def from_wire(st, msgs) do
