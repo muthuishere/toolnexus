@@ -3,7 +3,8 @@
  * host's toolkit, appends to the host's system prompt and chains after the host's hooks. It never
  * replaces any of them, and a client with no harness is byte-identical to one built before the seam.
  */
-import type { ClientOptions, Hooks, MetricEvent } from "./client.js"
+import type { ClientOptions, Hooks, LLMOverride, MetricEvent } from "./client.js"
+import type { RunInfo } from "./runinfo.js"
 import type { Toolkit } from "./toolkit.js"
 
 /** The version of the Harness interface. A harness built for another value is refused at registration. */
@@ -19,6 +20,21 @@ export interface ClientOverrides {
   maxTurns?: number
   /** Chained after the host's `onMetric` (host first). */
   onMetric?: (ev: MetricEvent) => void
+  /** Offered a request the provider refused with a status that is not a context overflow (e.g. 400 or
+   * 422), at most once per turn, before reactive compaction. An override with `messages` and/or `send`
+   * retries the call once with it; undefined lets the error take its usual path. Layered harnesses are
+   * asked in order; the first answer wins. */
+  onRejected?: (ev: RejectedEvent) => LLMOverride | undefined | void | Promise<LLMOverride | undefined | void>
+}
+
+/** Passed to `ClientOverrides.onRejected`. */
+export interface RejectedEvent {
+  turn: number
+  /** The provider's status and (redacted, capped) body. */
+  status: number
+  body: string
+  /** What the refused request carried (`LLMOverride.send` when set). */
+  messages: any[]
 }
 
 /** The seam between the tool-calling loop and a harness style. */
@@ -26,6 +42,10 @@ export interface Harness {
   /** The toolkit the loop runs for this turn: base plus the harness's tools (and any replaced or
    * hidden ones). `base` may be undefined. Called once per run, so it must be cheap and must not mutate base. */
   tools(base: Toolkit | undefined): Toolkit | undefined
+  /** Optional: when present the client calls it, with the run (`RunInfo`), instead of `tools`. */
+  toolsForRun?(run: RunInfo, base: Toolkit | undefined): Toolkit | undefined
+  /** Optional: called synchronously when the run (or stream) returns, before control goes back to the caller. */
+  endRun?(run: RunInfo): void
   /** Receives the host's system prompt and returns the one to use. */
   prompt(base: string): string
   /** Chained after the host's hooks (see `chainHooks`). May be undefined. */
@@ -97,6 +117,16 @@ export function applyHarness(opts: ClientOptions, h: Harness): ClientOptions {
     if (ov.disableCompaction) delete out.compactOnOverflow
     if (ov.disableStopRecovery) out.stopRecovery = false
     if (!opts.maxTurns && ov.maxTurns && ov.maxTurns > 0) out.maxTurns = ov.maxTurns
+    if (ov.onRejected) {
+      const prev = out.onRejected
+      const mine = ov.onRejected
+      out.onRejected = prev
+        ? async (ev) => {
+            const o = await prev(ev)
+            return o ? o : mine(ev)
+          }
+        : mine
+    }
     if (ov.onMetric) {
       const host = opts.onMetric
       const mine = ov.onMetric
@@ -130,7 +160,7 @@ export function chainHooks(...sets: (Hooks | undefined | null)[]): Hooks | undef
   const ar = live.filter((h) => h.afterRound)
   if (bl.length) {
     out.beforeLLM = async (ev) => {
-      let merged: { messages?: any[]; tools?: any[]; model?: string | null } | undefined
+      let merged: { messages?: any[]; tools?: any[]; model?: string | null; send?: any[] } | undefined
       let cur = ev
       for (const h of bl) {
         const ov = await h.beforeLLM!(cur)
@@ -148,6 +178,7 @@ export function chainHooks(...sets: (Hooks | undefined | null)[]): Hooks | undef
           merged.model = ov.model
           cur = { ...cur, model: ov.model }
         }
+        if (ov.send) merged.send = ov.send
       }
       return merged
     }

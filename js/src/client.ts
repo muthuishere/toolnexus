@@ -6,7 +6,8 @@
 import { AsyncLocalStorage } from "node:async_hooks"
 import { mediaPartPath } from "./media.js"
 import type { Toolkit } from "./toolkit.js"
-import { applyHarness, lookupHarness, type Harness } from "./harness.js"
+import { applyHarness, lookupHarness, type Harness, type RejectedEvent } from "./harness.js"
+import { runInfoStore, type RunInfo } from "./runinfo.js"
 import type { Tool, ToolHints, ToolResult, Request, Answer } from "./types.js"
 import { pendingOf } from "./types.js"
 import { toOpenAI, toAnthropic } from "./adapters.js"
@@ -74,6 +75,11 @@ export interface ClientOptions {
    * the transcript and the same turn is re-sent. Breaker: 3 rapid compactions ⇒ `ContextOverflowError`.
    * Absent ⇒ the overflow surfaces as `LlmHttpError`, unchanged. */
   compactOnOverflow?: Hooks["beforeLLM"]
+  /** SPEC §8D.1, set by a harness (`ClientOverrides.onRejected`), chained in layering order: offered a
+   * provider error that is not a context overflow, at most once per turn, before reactive compaction.
+   * An override with `messages` and/or `send` retries the call with it; undefined lets the error take its
+   * usual path. */
+  onRejected?: (ev: RejectedEvent) => LLMOverride | undefined | void | Promise<LLMOverride | undefined | void>
   /** Retries on transient LLM errors (`429`/`500`/`502`/`503`/`504`/`529` + network). Default 2.
    * Widen the status set with `retryableStatuses`. */
   retries?: number
@@ -385,6 +391,11 @@ export interface LLMOverride {
   messages?: any[]
   tools?: any[]
   model?: string | null
+  /** The message list sent for THIS call only (SPEC §8D.1). Unlike `messages`, which replaces the loop's
+   * working messages and so reaches the conversation store, `send` is never kept: the store holds the
+   * unedited conversation. A later hook's `send` replaces an earlier one's; a reactive overflow
+   * compaction drops it. */
+  send?: any[]
 }
 
 export interface Hooks {
@@ -393,7 +404,7 @@ export interface Hooks {
    * configured model verbatim (SPEC §8, e.g. a ModelRouterClassifier). */
   beforeLLM?(ev: BeforeLLMEvent): void | LLMOverride | Promise<void | LLMOverride>
   /** After each model call (observe: logging, cost, tracing). */
-  afterLLM?(ev: { response: any; model: string; turn: number }): void | Promise<void>
+  afterLLM?(ev: { response: any; model: string; turn: number; usage?: Usage }): void | Promise<void>
   /** Before a tool runs. Return { result } to SHORT-CIRCUIT (deny/cache), { args } to rewrite. */
   beforeTool?(ev: { name: string; args: Record<string, unknown>; id?: string; parentId?: string; turn: number; hints?: ToolHints }): void | { args?: Record<string, unknown>; result?: ToolResult } | Promise<void | { args?: Record<string, unknown>; result?: ToolResult }>
   /** After a tool runs. Return { result } to replace the result. */
@@ -574,6 +585,17 @@ export function cacheHitShare(style: ClientStyle, prompt: number, cacheRead: num
   return Math.min(1, cacheRead / total)
 }
 
+/** One call's usage in the `Usage` shape (the afterLLM event's `usage`). */
+function callUsage(t: { prompt: number; completion: number; cacheRead: number; cacheWrite: number }): Usage {
+  return { promptTokens: t.prompt, completionTokens: t.completion, totalTokens: t.prompt + t.completion, cacheReadTokens: t.cacheRead, cacheWriteTokens: t.cacheWrite }
+}
+
+/** A streamed call's usage: the run's sums minus their values before the call. */
+function streamCallUsage(u: Usage, p: number, c: number, cr: number, cw: number): Usage {
+  const prompt = u.promptTokens - p, completion = u.completionTokens - c
+  return { promptTokens: prompt, completionTokens: completion, totalTokens: prompt + completion, cacheReadTokens: (u.cacheReadTokens ?? 0) - cr, cacheWriteTokens: (u.cacheWriteTokens ?? 0) - cw }
+}
+
 function perCall(raw: any, style: ClientStyle): { prompt: number; completion: number; cacheRead: number; cacheWrite: number } {
   if (!raw) return { prompt: 0, completion: 0, cacheRead: 0, cacheWrite: 0 }
   const n = (v: unknown) => (typeof v === "number" && v > 0 ? v : 0)
@@ -734,9 +756,12 @@ export class Client {
   private readonly opts: ClientOptions
   /** Harnesses layered on this client (SPEC §8D.1), in application order. */
   private readonly harnesses: Harness[]
+  /** The host's own hooks, before any harness's were chained on; each run carries them in `RunInfo.hostHooks`. */
+  private hostHooks: Hooks | undefined
   constructor(opts: ClientOptions) {
     const h = opts.harness ?? (opts.harnessName ? lookupHarness(opts.harnessName, opts.harnessConfig) : undefined)
     this.harnesses = []
+    this.hostHooks = opts.hooks
     if (h) {
       opts = applyHarness(opts, h)
       this.harnesses.push(h)
@@ -755,7 +780,44 @@ export class Client {
     const c = new Client({ ...applyHarness(this.opts, h), store: this.store })
     c.registry = this.registry
     c.harnesses.push(...this.harnesses, h)
+    c.hostHooks = this.harnesses.length === 0 ? this.opts.hooks : this.hostHooks
     return c
+  }
+
+  /** The hooks this client runs around every tool and model call (the host's, chained with those of any
+   * harness already layered on it); undefined when none are set. A harness that runs tool calls on the
+   * model's behalf uses them to gate those calls like the loop's own. */
+  hooks(): Hooks | undefined {
+    return this.opts.hooks
+  }
+
+  /** Starts a run (SPEC §8D.1): a fresh RunInfo, and with a harness set an abort signal that ends when the run returns. */
+  private startRun(conversationId?: string): { info: RunInfo; end: () => void } {
+    const ac = this.harnesses.length > 0 ? new AbortController() : undefined
+    const info: RunInfo = {
+      id: `run-${Date.now()}-${++runSeq}`,
+      conversationId: conversationId ?? "",
+      style: this.opts.style,
+      hostHooks: this.hostHooks,
+      signal: ac?.signal ?? NEVER_ABORTED,
+    }
+    let ended = false
+    return {
+      info,
+      end: () => {
+        if (ended) return
+        ended = true
+        // synchronous, before the run returns to its caller (a later run may begin at once)
+        for (const h of this.harnesses) {
+          try {
+            h.endRun?.(info)
+          } catch {
+            /* a harness's cleanup never fails the run */
+          }
+        }
+        ac?.abort()
+      },
+    }
   }
 
   /** Closes every harness layered on this client (harness close is idempotent). It does not close toolkits. */
@@ -772,8 +834,9 @@ export class Client {
   }
 
   private withHarnessTools(toolkit: Toolkit | undefined): Toolkit | undefined {
+    const info = runInfoStore.getStore()
     for (const h of this.harnesses) {
-      const out = h.tools(toolkit)
+      const out = h.toolsForRun && info ? h.toolsForRun(info, toolkit) : h.tools(toolkit)
       if (out) toolkit = out
     }
     return toolkit
@@ -1072,8 +1135,8 @@ export class Client {
     let result: RunResult
     try {
       result = this.opts.style === "anthropic"
-        ? await this.runAnthropic(prompt, ctx.toolkit, ctx.signal, history, onInterrupt)
-        : await this.runOpenAI(prompt, ctx.toolkit, ctx.signal, history, onInterrupt)
+        ? await this.runAnthropic(prompt, ctx.toolkit, ctx.signal, history, onInterrupt, id)
+        : await this.runOpenAI(prompt, ctx.toolkit, ctx.signal, history, onInterrupt, id)
     } catch (e) {
       if (partial) await this.store.save(id, partial)
       throw e
@@ -1100,8 +1163,8 @@ export class Client {
     let partial: any[] | undefined
     const onInterrupt: OnInterrupt | undefined = ctx?.id ? (m) => { partial = m } : undefined
     const gen = this.opts.style === "anthropic"
-      ? this.streamAnthropic(prompt, ctx?.toolkit, ctx?.signal, history, onInterrupt)
-      : this.streamOpenAI(prompt, ctx?.toolkit, ctx?.signal, history, onInterrupt)
+      ? this.streamAnthropic(prompt, ctx?.toolkit, ctx?.signal, history, onInterrupt, ctx?.id)
+      : this.streamOpenAI(prompt, ctx?.toolkit, ctx?.signal, history, onInterrupt, ctx?.id)
     try {
       for await (const ev of gen) {
         if (ev.type === "done" && ctx?.id) { ev.result.conversationId = ctx.id; await this.store.save(ctx.id, ev.result.messages) }
@@ -1116,6 +1179,8 @@ export class Client {
   /** §0.10 system message. The toolkit is OPTIONAL — with none there is no skills prompt and
    *  the system message is the system prompt alone. This deref was issue #86 (ADR 0023). */
   private system(toolkit?: Toolkit): string {
+    const fn = toolkit?.systemPromptFn()
+    if (fn) return fn(this.opts.systemPrompt ?? "")
     return [this.opts.systemPrompt ?? "", toolkit?.skillsPrompt() ?? ""].filter(Boolean).join("\n\n")
   }
 
@@ -1392,7 +1457,7 @@ export class Client {
   }
 
   /** One non-streaming LLM call, with an `llm` metric event (ok/error + per-call tokens + ms). */
-  private async llmCallJson(build: (m: string) => [string, RequestInit], signal: AbortSignal, style: ClientStyle, turnModel: string): Promise<{ data: any; model: string }> {
+  private async llmCallJson(build: (m: string) => [string, RequestInit], signal: AbortSignal, style: ClientStyle, turnModel: string): Promise<{ data: any; model: string; usage: Usage }> {
     const t0 = Date.now()
     let model = turnModel
     try {
@@ -1403,7 +1468,7 @@ export class Client {
       const data: any = await res.json()
       const tok = perCall(data.usage, style)
       this.emit({ event: "llm", model, status: "ok", ms: Date.now() - t0, promptTokens: tok.prompt, completionTokens: tok.completion, cacheReadTokens: tok.cacheRead, cacheWriteTokens: tok.cacheWrite, cacheHitShare: cacheHitShare(this.opts.style, tok.prompt, tok.cacheRead, tok.cacheWrite) })
-      return { data, model }
+      return { data, model, usage: callUsage(tok) }
     } catch (e) {
       this.emit({ event: "llm", model, status: "error", ms: Date.now() - t0, promptTokens: 0, completionTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheHitShare: 0 })
       throw e
@@ -1416,8 +1481,8 @@ export class Client {
    * the hook compacts and the SAME turn is re-sent (no beforeLLM, no turn consumed), guarded by
    * the rapid-refill breaker. Returns the call's value and the (possibly compacted) transcript.
    */
-  private async callWithOverflow<T>(st: OverflowState, ev: BeforeLLMEvent, call: (messages: any[]) => Promise<T>): Promise<{ value: T; messages: any[] }> {
-    const it = this.callWithOverflowEvents(st, ev, async function* (m: any[]) { return await call(m) })
+  private async callWithOverflow<T>(st: OverflowState, ev: BeforeLLMEvent, send: any[] | undefined, call: (messages: any[]) => Promise<T>): Promise<{ value: T; messages: any[] }> {
+    const it = this.callWithOverflowEvents(st, ev, send, async function* (m: any[]) { return await call(m) })
     for (;;) {
       const r = await it.next()
       if (r.done) return r.value
@@ -1426,14 +1491,26 @@ export class Client {
 
   /** `callWithOverflow` for the streaming loops: `call` is a generator so the #189 `retry` events
    * of every attempt (including one after a compaction) still reach the stream before each wait. */
-  private async *callWithOverflowEvents<T>(st: OverflowState, ev: BeforeLLMEvent, call: (messages: any[]) => AsyncGenerator<StreamEvent, T, unknown>): AsyncGenerator<StreamEvent, { value: T; messages: any[] }, unknown> {
+  private async *callWithOverflowEvents<T>(st: OverflowState, ev: BeforeLLMEvent, send: any[] | undefined, call: (messages: any[]) => AsyncGenerator<StreamEvent, T, unknown>): AsyncGenerator<StreamEvent, { value: T; messages: any[] }, unknown> {
     let messages = ev.messages
+    let rejectAsked = false // ClientOptions.onRejected: once per turn
     for (;;) {
       try {
-        const value = yield* call(messages)
+        const value = yield* call(send ?? messages)
         st.okSince++
         return { value, messages }
       } catch (e) {
+        // SPEC §8D.1: a harness may answer a refusal that is not a context overflow, once per turn,
+        // before reactive compaction (freehand rolls back an edited transcript the provider rejected).
+        if (this.opts.onRejected && !rejectAsked && e instanceof LlmHttpError && !isContextOverflow(e.status, e.body)) {
+          rejectAsked = true
+          const ov = await this.opts.onRejected({ turn: ev.turn, status: e.status, body: e.body, messages: send ?? messages })
+          if (ov && (ov.messages || ov.send)) {
+            if (ov.messages) messages = ov.messages
+            if (ov.send) send = ov.send
+            continue
+          }
+        }
         const hook = this.opts.compactOnOverflow
         if (!hook || !(e instanceof LlmHttpError) || !isContextOverflow(e.status, e.body)) throw e
         if (!(st.streak > 0 && st.okSince < 2)) st.streak = 0
@@ -1441,6 +1518,7 @@ export class Client {
         const ov = await hook({ messages, tools: ev.tools, model: ev.model, turn: ev.turn })
         if (!ov?.messages || ov.messages.length >= messages.length) throw new ContextOverflowError(st.streak, e.status, e.body)
         messages = ov.messages
+        send = undefined // a compaction drops this call's send list
         st.streak++
         st.okSince = 0
       }
@@ -1449,43 +1527,89 @@ export class Client {
 
   // The run-scoped timeout timer is owned by these four wrappers, so it is cleared however the
   // run leaves: return, throw, or a consumer abandoning the stream half-way.
-  private async runOpenAI(prompt: PromptInput, toolkit: Toolkit | undefined, external?: AbortSignal, history?: any[], onInterrupt?: OnInterrupt): Promise<RunResult> {
-    toolkit = this.withHarnessTools(toolkit)
-    const signal = this.makeSignal(external)
+  // Every run is scoped to a RunInfo (SPEC §8D.1): hooks and tools reach it with `runInfo()`.
+  private async runOpenAI(prompt: PromptInput, toolkit: Toolkit | undefined, external?: AbortSignal, history?: any[], onInterrupt?: OnInterrupt, conversationId?: string): Promise<RunResult> {
+    const run = this.startRun(conversationId)
     try {
-      return await this.runOpenAIWithSignal(signal, prompt, toolkit, history, onInterrupt)
+      return await runInfoStore.run(run.info, async () => {
+        toolkit = this.withHarnessTools(toolkit)
+        const signal = this.makeSignal(external)
+        try {
+          return await this.runOpenAIWithSignal(signal, prompt, toolkit, history, onInterrupt)
+        } finally {
+          this.releaseSignal(signal)
+        }
+      })
     } finally {
-      this.releaseSignal(signal)
+      run.end()
     }
   }
 
-  private async runAnthropic(prompt: PromptInput, toolkit: Toolkit | undefined, external?: AbortSignal, history?: any[], onInterrupt?: OnInterrupt): Promise<RunResult> {
-    toolkit = this.withHarnessTools(toolkit)
-    const signal = this.makeSignal(external)
+  private async runAnthropic(prompt: PromptInput, toolkit: Toolkit | undefined, external?: AbortSignal, history?: any[], onInterrupt?: OnInterrupt, conversationId?: string): Promise<RunResult> {
+    const run = this.startRun(conversationId)
     try {
-      return await this.runAnthropicWithSignal(signal, prompt, toolkit, history, onInterrupt)
+      return await runInfoStore.run(run.info, async () => {
+        toolkit = this.withHarnessTools(toolkit)
+        const signal = this.makeSignal(external)
+        try {
+          return await this.runAnthropicWithSignal(signal, prompt, toolkit, history, onInterrupt)
+        } finally {
+          this.releaseSignal(signal)
+        }
+      })
     } finally {
-      this.releaseSignal(signal)
+      run.end()
     }
   }
 
-  private async *streamOpenAI(prompt: PromptInput, toolkit: Toolkit | undefined, external?: AbortSignal, history?: any[], onInterrupt?: OnInterrupt): AsyncGenerator<StreamEvent, void, unknown> {
-    toolkit = this.withHarnessTools(toolkit)
-    const signal = this.makeSignal(external)
-    try {
-      yield* this.streamOpenAIWithSignal(signal, prompt, toolkit, history, onInterrupt)
-    } finally {
-      this.releaseSignal(signal)
-    }
+  private streamOpenAI(prompt: PromptInput, toolkit: Toolkit | undefined, external?: AbortSignal, history?: any[], onInterrupt?: OnInterrupt, conversationId?: string): AsyncGenerator<StreamEvent, void, unknown> {
+    const run = this.startRun(conversationId)
+    return this.scopedStream(run, (async function* (self: Client) {
+      toolkit = self.withHarnessTools(toolkit)
+      const signal = self.makeSignal(external)
+      try {
+        yield* self.streamOpenAIWithSignal(signal, prompt, toolkit, history, onInterrupt)
+      } finally {
+        self.releaseSignal(signal)
+      }
+    })(this))
   }
 
-  private async *streamAnthropic(prompt: PromptInput, toolkit: Toolkit | undefined, external?: AbortSignal, history?: any[], onInterrupt?: OnInterrupt): AsyncGenerator<StreamEvent, void, unknown> {
-    toolkit = this.withHarnessTools(toolkit)
-    const signal = this.makeSignal(external)
+  private streamAnthropic(prompt: PromptInput, toolkit: Toolkit | undefined, external?: AbortSignal, history?: any[], onInterrupt?: OnInterrupt, conversationId?: string): AsyncGenerator<StreamEvent, void, unknown> {
+    const run = this.startRun(conversationId)
+    return this.scopedStream(run, (async function* (self: Client) {
+      toolkit = self.withHarnessTools(toolkit)
+      const signal = self.makeSignal(external)
+      try {
+        yield* self.streamAnthropicWithSignal(signal, prompt, toolkit, history, onInterrupt)
+      } finally {
+        self.releaseSignal(signal)
+      }
+    })(this))
+  }
+
+  /** Runs every step of `inner` inside the run's RunInfo (an async generator's body runs in its consumer's
+   * context, not where it was created), and ends the run when the stream finishes, fails or is abandoned. */
+  private async *scopedStream(run: { info: RunInfo; end: () => void }, inner: AsyncGenerator<StreamEvent, void, unknown>): AsyncGenerator<StreamEvent, void, unknown> {
+    const step = (f: () => Promise<IteratorResult<StreamEvent, void>>) => runInfoStore.run(run.info, f)
     try {
-      yield* this.streamAnthropicWithSignal(signal, prompt, toolkit, history, onInterrupt)
+      let r = await step(() => inner.next())
+      while (!r.done) {
+        let sent: unknown
+        try {
+          sent = yield r.value
+        } catch (e) {
+          r = await step(() => inner.throw(e))
+          continue
+        }
+        r = await step(() => inner.next(sent))
+      }
     } finally {
-      this.releaseSignal(signal)
+      try {
+        await step(() => inner.return(undefined))
+      } finally {
+        run.end()
+      }
     }
   }
 
@@ -1547,14 +1671,16 @@ export class Client {
       for (let turn = 0; turn < (this.opts.maxTurns ?? 10); turn++) {
         turns++
         let turnModel = this.opts.model
+        let send: any[] | undefined // LLMOverride.send: this call's messages, never kept
         if (this.opts.hooks?.beforeLLM) {
           const ov = await this.opts.hooks.beforeLLM({ messages, tools, model: this.opts.model, turn })
           if (ov?.messages) messages = ov.messages
           if (ov?.tools) tools = ov.tools
           if (ov?.model) turnModel = ov.model
+          if (ov?.send) send = ov.send
         }
         lastModel = turnModel
-        const sent = await this.callWithOverflow(overflow, { messages, tools, model: turnModel, turn }, (msgs) => this.llmCallJson((m) => [`${this.opts.baseUrl.replace(/\/$/, "")}/chat/completions`, {
+        const sent = await this.callWithOverflow(overflow, { messages, tools, model: turnModel, turn }, send, (msgs) => this.llmCallJson((m) => [`${this.opts.baseUrl.replace(/\/$/, "")}/chat/completions`, {
           method: "POST",
           headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", ...this.opts.headers },
           body: JSON.stringify(this.openaiBody(msgs, tools, false, m)),
@@ -1563,7 +1689,7 @@ export class Client {
         const data: any = sent.value.data
         turnModel = lastModel = sent.value.model
         addUsage(usage, data.usage, "openai")
-        if (this.opts.hooks?.afterLLM) await this.opts.hooks.afterLLM({ response: data, model: turnModel, turn })
+        if (this.opts.hooks?.afterLLM) await this.opts.hooks.afterLLM({ response: data, model: turnModel, turn, usage: sent.value.usage })
         const msg = data.choices[0].message
         messages.push(msg)
         const calls = msg.tool_calls ?? []
@@ -1720,14 +1846,16 @@ export class Client {
       for (let turn = 0; turn < (this.opts.maxTurns ?? 10); turn++) {
         turns++
         let turnModel = this.opts.model
+        let send: any[] | undefined // LLMOverride.send: this call's messages, never kept
         if (this.opts.hooks?.beforeLLM) {
           const ov = await this.opts.hooks.beforeLLM({ messages, tools, model: this.opts.model, turn })
           if (ov?.messages) messages = ov.messages
           if (ov?.tools) tools = ov.tools
           if (ov?.model) turnModel = ov.model
+          if (ov?.send) send = ov.send
         }
         lastModel = turnModel
-        const sent = await this.callWithOverflow(overflow, { messages, tools, model: turnModel, turn }, (msgs) => this.llmCallJson((m) => [endpoint, {
+        const sent = await this.callWithOverflow(overflow, { messages, tools, model: turnModel, turn }, send, (msgs) => this.llmCallJson((m) => [endpoint, {
           method: "POST",
           headers: {
             "x-api-key": key,
@@ -1741,7 +1869,7 @@ export class Client {
         const data: any = sent.value.data
         turnModel = lastModel = sent.value.model
         addUsage(usage, data.usage, "anthropic")
-        if (this.opts.hooks?.afterLLM) await this.opts.hooks.afterLLM({ response: data, model: turnModel, turn })
+        if (this.opts.hooks?.afterLLM) await this.opts.hooks.afterLLM({ response: data, model: turnModel, turn, usage: sent.value.usage })
         // §8.x: Anthropic rejects empty text blocks in history; an all-empty reply is not stored
         const kept = (data.content ?? []).filter((b: any) => !(b.type === "text" && b.text === ""))
         const appended = kept.length > 0
@@ -1823,11 +1951,13 @@ export class Client {
       for (let turn = 0; turn < (this.opts.maxTurns ?? 10); turn++) {
         turns++
         let turnModel = this.opts.model
+        let send: any[] | undefined // LLMOverride.send: this call's messages, never kept
         if (this.opts.hooks?.beforeLLM) {
           const ov = await this.opts.hooks.beforeLLM({ messages, tools, model: this.opts.model, turn })
           if (ov?.messages) messages = ov.messages
           if (ov?.tools) tools = ov.tools
           if (ov?.model) turnModel = ov.model
+          if (ov?.send) send = ov.send
         }
         lastModel = turnModel
         const t0 = Date.now()
@@ -1837,7 +1967,7 @@ export class Client {
         let finish = ""
         const acc = new Map<number, { id: string; name: string; args: string }>()
         try {
-          const sent = yield* this.callWithOverflowEvents(overflow, { messages, tools, model: turnModel, turn }, (msgs) => (async function* (self: Client) {
+          const sent = yield* this.callWithOverflowEvents(overflow, { messages, tools, model: turnModel, turn }, send, (msgs) => (async function* (self: Client) {
             const r = yield* self.llmFetchChainEvents(turnModel, (m) => [`${self.opts.baseUrl.replace(/\/$/, "")}/chat/completions`, {
               method: "POST",
               headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", ...self.opts.headers },
@@ -1884,7 +2014,7 @@ export class Client {
           throw e
         }
         this.emit({ event: "llm", model: turnModel, status: "ok", ms: Date.now() - t0, promptTokens: usage.promptTokens - beforeP, completionTokens: usage.completionTokens - beforeC, cacheReadTokens: (usage.cacheReadTokens ?? 0) - beforeCR, cacheWriteTokens: (usage.cacheWriteTokens ?? 0) - beforeCW, cacheHitShare: cacheHitShare(this.opts.style, usage.promptTokens - beforeP, (usage.cacheReadTokens ?? 0) - beforeCR, (usage.cacheWriteTokens ?? 0) - beforeCW) })
-        if (this.opts.hooks?.afterLLM) await this.opts.hooks.afterLLM({ response: { streamed: true, usage }, model: turnModel, turn })
+        if (this.opts.hooks?.afterLLM) await this.opts.hooks.afterLLM({ response: { streamed: true, usage }, model: turnModel, turn, usage: streamCallUsage(usage, beforeP, beforeC, beforeCR, beforeCW) })
 
         const calls = [...acc.values()]
         messages.push(calls.length === 0
@@ -1958,11 +2088,13 @@ export class Client {
       for (let turn = 0; turn < (this.opts.maxTurns ?? 10); turn++) {
         turns++
         let turnModel = this.opts.model
+        let send: any[] | undefined // LLMOverride.send: this call's messages, never kept
         if (this.opts.hooks?.beforeLLM) {
           const ov = await this.opts.hooks.beforeLLM({ messages, tools, model: this.opts.model, turn })
           if (ov?.messages) messages = ov.messages
           if (ov?.tools) tools = ov.tools
           if (ov?.model) turnModel = ov.model
+          if (ov?.send) send = ov.send
         }
         lastModel = turnModel
         const t0 = Date.now()
@@ -1971,7 +2103,7 @@ export class Client {
         const blocks = new Map<number, { type: string; text?: string; id?: string; name?: string; json?: string }>()
         let stopReason = ""
         try {
-          const sent = yield* this.callWithOverflowEvents(overflow, { messages, tools, model: turnModel, turn }, (msgs) => (async function* (self: Client) {
+          const sent = yield* this.callWithOverflowEvents(overflow, { messages, tools, model: turnModel, turn }, send, (msgs) => (async function* (self: Client) {
             const r = yield* self.llmFetchChainEvents(turnModel, (m) => [endpoint, {
               method: "POST",
               headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "Content-Type": "application/json", ...self.opts.headers },
@@ -2001,7 +2133,7 @@ export class Client {
           throw e
         }
         this.emit({ event: "llm", model: turnModel, status: "ok", ms: Date.now() - t0, promptTokens: usage.promptTokens - beforeP, completionTokens: usage.completionTokens - beforeC, cacheReadTokens: (usage.cacheReadTokens ?? 0) - beforeCR, cacheWriteTokens: (usage.cacheWriteTokens ?? 0) - beforeCW, cacheHitShare: cacheHitShare(this.opts.style, usage.promptTokens - beforeP, (usage.cacheReadTokens ?? 0) - beforeCR, (usage.cacheWriteTokens ?? 0) - beforeCW) })
-        if (this.opts.hooks?.afterLLM) await this.opts.hooks.afterLLM({ response: { streamed: true, usage }, model: turnModel, turn })
+        if (this.opts.hooks?.afterLLM) await this.opts.hooks.afterLLM({ response: { streamed: true, usage }, model: turnModel, turn, usage: streamCallUsage(usage, beforeP, beforeC, beforeCR, beforeCW) })
 
         const content = [...blocks.values()]
           .filter((b) => b.type === "tool_use" || b.text !== "") // §8.x: Anthropic rejects empty text blocks in history
@@ -2137,6 +2269,11 @@ const IN_PROCESS_FILES_KEY = "toolnexus_files"
 
 /** Per-`run()` sink for an in-process answer's `files` — they are agent-side, not loop tool calls. */
 const agentFilesSink = new AsyncLocalStorage<RunFile[]>()
+
+/** Run ids (`RunInfo.id`) are unique in this process. */
+let runSeq = 0
+/** The `RunInfo.signal` of a run with no harness: it never aborts. */
+const NEVER_ABORTED = new AbortController().signal
 
 /**
  * Build a `fetch`-shaped adapter over a semantic `generate` function (ADR 0030):
