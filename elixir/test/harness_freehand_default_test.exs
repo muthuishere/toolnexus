@@ -151,6 +151,54 @@ defmodule Toolnexus.HarnessFreehandDefaultTest do
       Client.close(c)
     end
 
+    test "host hooks are per client for one adapter: each run's tn-tool calls pass the hooks of the client running it" do
+      {:ok, ran} = Agent.start_link(fn -> 0 end)
+      guarded = tool("guarded", fn _, _ -> Agent.update(ran, &(&1 + 1)) && "ran" end)
+
+      deny = %{
+        before_tool: fn ev ->
+          if ev.name == "guarded", do: %{result: %ToolResult{output: "client A denies", is_error: true}}
+        end
+      }
+
+      cmd = "tn-tool call guarded 2>&1; echo rc=$?"
+      {gen_a, reqs_a} = scripted([fn _ -> bash("c1", cmd) end])
+      {gen_b, reqs_b} = scripted([fn _ -> bash("c1", cmd) end])
+      h = Freehand.new!(acknowledge_trusted: true)
+      ca = Client.with_harness(client(gen_a, hooks: deny), h)
+      cb = Client.with_harness(client(gen_b), h)
+      tk = toolkit([guarded])
+
+      assert Client.run(ca, "go", tk).status == "done"
+      assert Client.run(cb, "go", tk).status == "done"
+      out_a = norm(hd(tool_outputs(Enum.at(reqs_a.(), 1))))
+      out_b = norm(hd(tool_outputs(Enum.at(reqs_b.(), 1))))
+      Client.close(ca)
+
+      assert out_a == "client A deniesrc=1\n\n[exit 0, <S>s]", "client A's run must pass client A's hooks: #{inspect(out_a)}"
+      assert out_b =~ ~r/^ranrc=0\n/, "client B's run must not pass client A's hooks: #{inspect(out_b)}"
+      assert Agent.get(ran, & &1) == 1
+    end
+
+    test "ModelTools stay model tools beside bash; bash and history in ModelTools are ignored" do
+      mk = fn n -> tool(n, fn _, _ -> n <> " ran" end) end
+
+      {gen, reqs} =
+        scripted([fn _ -> call("c1", "write_plan", %{}) end, fn _ -> bash("c2", "tn-tool list") end])
+
+      c = attach!(client(gen), model_tools: ["write_plan", "bash", "history", "missing"])
+      assert Client.run(c, "go", toolkit([mk.("write_plan"), mk.("other_a"), mk.("other_b")])).status == "done"
+      [r1 | _] = rs = reqs.()
+      assert Enum.sort(tool_names(r1)) == ["bash", "write_plan"]
+      assert Enum.at(r1.messages, 1)["content"] =~ "2 more tools are reachable from bash"
+      last = List.last(rs)
+      assert [first, listed] = Enum.take(tool_outputs(last), 2)
+      assert first == "write_plan ran"
+      refute listed =~ "write_plan"
+      assert listed =~ "other_a"
+      Client.close(c)
+    end
+
     test "the built-in tools other than bash are dropped; bash keeps its hints" do
       {gen, reqs} = scripted([])
       c = attach!(client(gen))
