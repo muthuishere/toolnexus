@@ -8,7 +8,7 @@ public class FreehandAdapterTests
 {
     private static FreehandHarness.Options O(Action<FreehandHarness.Options>? f = null)
     {
-        var o = new FreehandHarness.Options { AcknowledgeTrusted = true };
+        var o = new FreehandHarness.Options { AcknowledgeTrusted = true, KeepTools = true }; // these tests pin the 0.32 surface
         f?.Invoke(o);
         return o;
     }

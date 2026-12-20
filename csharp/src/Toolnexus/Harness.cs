@@ -41,6 +41,72 @@ public sealed class ClientOverrides
 
     /// <summary>Chained after the host's <c>OnMetric</c> (host first).</summary>
     public Action<MetricEvent>? OnMetric { get; set; }
+
+    /// <summary>
+    /// Offered a provider error (never a context overflow, which stays with <c>CompactOnOverflow</c>) at most
+    /// once per turn, before reactive compaction, in every loop (openai/anthropic, streaming or not). A non-null
+    /// <see cref="LlmClient.LLMOverride"/> (<c>Messages</c> and/or <c>Send</c>) retries the call with it; null lets
+    /// the error take its usual path. Several harnesses chain: the first non-null answer wins (SPEC §8D.1).
+    /// </summary>
+    public Func<RejectedEvent, LlmClient.LLMOverride?>? OnRejected { get; set; }
+}
+
+/// <summary>What <see cref="ClientOverrides.OnRejected"/> receives: the turn, the provider's HTTP status and body, and
+/// the messages that were sent (SPEC §8D.1).</summary>
+public sealed record RejectedEvent(int Turn, int Status, string Body, List<object?> Messages);
+
+/// <summary>
+/// The run a hook or tool is executing in (SPEC §8D.1): set by every run / ask / stream entry point and reachable
+/// through <see cref="Current"/> from the hooks and tools of that run (it flows with the async context, not with
+/// other threads: capture it where a thread hop begins).
+/// </summary>
+public sealed class RunInfo
+{
+    /// <summary>Unique per run.</summary>
+    public string Id { get; }
+
+    /// <summary>The ask / stream conversation id, "" when the run has none.</summary>
+    public string ConversationId { get; }
+
+    /// <summary>"openai" or "anthropic".</summary>
+    public string Style { get; }
+
+    /// <summary>The host's own hooks on the client running this run, before any harness's were chained on; null when none.</summary>
+    public LlmClient.Hooks? HostHooks { get; }
+
+    public RunInfo(string id, string conversationId, string style, LlmClient.Hooks? hostHooks)
+    {
+        Id = id;
+        ConversationId = conversationId;
+        Style = style;
+        HostHooks = hostHooks;
+    }
+
+    private static readonly AsyncLocal<RunInfo?> Ambient = new();
+
+    /// <summary>The run the calling code is part of, or null outside a run.</summary>
+    public static RunInfo? Current => Ambient.Value;
+
+    public static RunInfo? Set(RunInfo? info)
+    {
+        var old = Ambient.Value;
+        Ambient.Value = info;
+        return old;
+    }
+}
+
+/// <summary>Optional harness interface: when implemented, the client calls this, in the run's async context (see
+/// <see cref="RunInfo.Current"/>), instead of <see cref="IHarness.Tools"/> (SPEC §8D.1).</summary>
+public interface IRunTools
+{
+    Toolkit? ToolsForRun(Toolkit? baseToolkit);
+}
+
+/// <summary>Optional harness interface: called synchronously when a run (or stream) returns, before control goes back
+/// to the caller; the run's cancellation token is cancelled right after (SPEC §8D.1).</summary>
+public interface IRunEnder
+{
+    void EndRun(RunInfo run);
 }
 
 /// <summary>One registered harness, for doctor-style listings.</summary>

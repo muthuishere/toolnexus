@@ -65,7 +65,7 @@ public sealed class History
                 if (prune) _pruneAll = true;
             }
             return Task.FromResult(ToolResult.Ok($"ok: {ids.Count} tool result(s) queued to be stubbed",
-                new Dictionary<string, object?> { ["history"] = new Dictionary<string, object?> { ["drop"] = ids, ["pruneAll"] = prune } }));
+                new Dictionary<string, object?> { ["history"] = new Dictionary<string, object?> { ["drop"] = ids.Count == 0 ? null : ids, ["pruneAll"] = prune } }));
         });
 
     /// <summary>The prune hook: it rewrites the outgoing messages so applied ids carry stubs. Queued ids are applied only

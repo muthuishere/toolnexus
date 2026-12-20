@@ -6,9 +6,9 @@ using Toolnexus.Harness;
 namespace Toolnexus.Examples;
 
 /// <summary>
-/// The two opt-in harness styles on the 0.32 seam (SPEC 8D), hermetic: a loopback stub plays an OpenAI-compatible
+/// The two opt-in harness styles (SPEC 8D), hermetic: a loopback stub plays an OpenAI-compatible
 /// model, so no key or network is needed. Codemode needs <c>node</c> or <c>bun</c> on PATH; freehand needs <c>bash</c>.
-/// <para>Freehand is attached to YOUR client (its host BeforeTool hook and system prompt still apply); codemode is
+/// <para>Freehand is attached to YOUR client (its host BeforeTool hook and system prompt still apply; the model gets one tool, bash, and reaches the rest through tn-tool); codemode is
 /// layered over a toolkit, so scripts call <c>ops.add({a:2,b:3})</c> and <c>print(...)</c>.</para>
 /// <para><c>dotnet run --project examples/Toolnexus.Examples -- harness</c> (from the csharp/ directory)</para>
 /// </summary>
@@ -23,30 +23,50 @@ internal static class Harness
 
     public static async Task<int> Run()
     {
-        // 1) Freehand on the host's client: bash + history added, host hook + host prompt kept.
+        // 1) Freehand on the host's client: the model sees ONE tool, bash. The host's other tools (here add) are reachable
+        //    from bash through tn-tool, and every such call passes the host's BeforeTool hook, so rules apply.
         var fReqs = new List<string>();
-        var seenBash = new List<string>();
+        var seen = new List<string>();
         using (var stub = new OpenAiStub(fReqs, n => n == 1
-            ? ToolCall("c1", "bash", """{"command":"echo hi"}""")
-            : Text("The shell said hi.")))
+            ? ToolCall("c1", "bash", """{"command":"echo hi; tn-tool call add '{\"a\":2,\"b\":3}'"}""")
+            : Text("The shell said hi and add returned 5.")))
         {
+            await using var tk = await Toolkit.CreateAsync(new Toolkit.Options
+            {
+                Builtins = false,
+                ExtraTools = new List<ITool>
+                {
+                    NativeTool.Of("add", "Add two numbers", new Dictionary<string, object?>
+                    {
+                        ["type"] = "object",
+                        ["properties"] = new Dictionary<string, object?>
+                        {
+                            ["a"] = new Dictionary<string, object?> { ["type"] = "number" },
+                            ["b"] = new Dictionary<string, object?> { ["type"] = "number" },
+                        },
+                    }, (IDictionary<string, object?> a) => (Convert.ToDouble(a["a"]?.ToString()) + Convert.ToDouble(a["b"]?.ToString())).ToString()),
+                },
+            });
             var host = LlmClient.Create(Opts(stub.BaseUrl)
                 .WithSystemPrompt(HostPrompt)
                 .WithHooks(new LlmClient.Hooks
                 {
-                    BeforeTool = ev => { if (ev.Name == "bash") seenBash.Add(ev.Args["command"]?.ToString() ?? ""); return null; },
+                    BeforeTool = ev => { seen.Add($"{ev.Name}#{ev.Id}<-{ev.ParentId}"); return null; },
                 }));
-            var fh = host.WithHarness(new FreehandHarness(new FreehandHarness.Options { AcknowledgeTrusted = true }));
+            var fh = FreehandHarness.Attach(host, new FreehandHarness.Options { AcknowledgeTrusted = true }); // Attach: the host hooks above gate tn-tool calls
             try
             {
-                var res = await fh.RunAsync("Run echo hi and tell me what it printed.", null);
+                var res = await fh.RunAsync("Run echo hi, then add 2 and 3 with the add tool.", tk);
                 var toolOut = ToolMessage(fReqs[1]);
-                Console.WriteLine($"freehand: answer=\"{res.Text}\" toolOutput={toolOut.Trim()} hostHookSawBash=[{string.Join(",", seenBash)}]");
+                Console.WriteLine($"freehand: answer=\"{res.Text}\" toolOutput={toolOut.Trim().Replace("\n", " | ")} hostHookSaw=[{string.Join(", ", seen)}]");
                 Check(res.Text.Contains("hi"), "freehand answer");
-                Check(toolOut.Contains("hi"), "bash result reached the model");
-                Check(seenBash.SequenceEqual(new[] { "echo hi" }), "host BeforeTool observed bash");
+                Check(toolOut.Contains("hi") && toolOut.Contains('5'), "bash and the bridged add reached the model");
+                Check(seen.SequenceEqual(new[] { "bash#c1<-", "add#c1.1<-c1" }), "host BeforeTool observed bash and the bridged call (id c1.1, parent c1)");
                 Check(fReqs[0].Contains(HostPrompt), "host system prompt kept");
-                Check(fReqs[0].Contains("bash"), "freehand prompt/tools present");
+                using var req0 = JsonDocument.Parse(fReqs[0]);
+                var toolNames = req0.RootElement.GetProperty("tools").EnumerateArray().Select(t => t.GetProperty("function").GetProperty("name").GetString()).ToList();
+                Check(toolNames.SequenceEqual(new[] { "bash" }), "the model sees exactly one tool, bash");
+                Check(fReqs[0].Contains("tn-tool list [PREFIX]"), "the first message tells the model how to reach the other tools");
             }
             finally { fh.Close(); }
         }

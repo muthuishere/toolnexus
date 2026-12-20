@@ -169,6 +169,8 @@ internal static class ContentEmit
     }
 
     /// <summary>True when the list holds nothing but <c>text</c> parts.</summary>
+    internal static bool IsAllowedBlock(string style, string blockType) => Allowed[StyleOf(style)].Contains(blockType);
+
     internal static bool AllText(IEnumerable<ContentPart> parts) => parts.All(p => p.Type == "text");
 
     /// <summary>Concatenate the text of a text-only part list — the byte-identical string path.</summary>

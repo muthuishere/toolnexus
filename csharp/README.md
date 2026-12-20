@@ -168,7 +168,7 @@ never change mid-session. Runnable: `dotnet run --project examples/Toolnexus.Exa
 A **harness** is the seam (SPEC §8D) that plugs a style onto *your* client, toolkit, hooks and system
 prompt instead of replacing them. Two styles ship, both opt-in:
 
-- **Freehand** (`FreehandHarness`): the model gets `bash` plus a `history` tool it uses to prune its own stale tool output. `bash` is a normal toolkit tool, so your `BeforeTool` hook sees every call.
+- **Freehand** (`FreehandHarness`): the model gets ONE tool, `bash` (plus any relay tools). Your other tools stay callable from bash with `tn-tool list [PREFIX] | help NAME | call NAME '<json>'`, through a private named pipe (no network listener), and every such call passes your `BeforeTool`/`AfterTool` hooks. The conversation lives in `transcript.json` in a state directory; the model may edit it and the harness adopts valid edits. Each call is followed by a one-line meter note. `KeepHistoryTool` adds the `history` tool; `KeepTools` restores the 0.32 surface (every tool a model tool, plus `bash` and `history`).
 - **CodeMode** (`CodemodeHarness`): the model sees only `REPL` and `Poll`; every tool in your toolkit becomes `ops.<name>(args)` inside a script, with `print(...)` for output. Scripts run in one long-lived `node` or `bun` child per session; a missing runtime is a construction error.
 
 ```csharp
@@ -176,7 +176,7 @@ using Toolnexus.Harness;
 
 var host = LlmClient.Create(opts.WithSystemPrompt("You are the host's assistant.").WithHooks(myHooks));
 
-var fh = host.WithHarness(new FreehandHarness(new FreehandHarness.Options { AcknowledgeTrusted = true }));
+var fh = FreehandHarness.Attach(host, new FreehandHarness.Options { AcknowledgeTrusted = true });   // tn-tool calls pass the host's hooks
 var cm = host.WithHarness(new CodemodeHarness(new CodemodeHarness.Options { AcknowledgeTrusted = true }));
 
 var res = await cm.RunAsync("What is 2 + 3? Use the add tool.", toolkit);   // script: print(await ops.add({a:2,b:3}))
@@ -188,8 +188,8 @@ trusted modes: each prints one warning to stderr unless `AcknowledgeTrusted` is 
 script skip `BeforeTool`/`AfterTool` unless you set `InnerHooks` (and pass the same hooks as `Hooks`).
 
 Not done / limits: the `Toolnexus.Harness` assembly is not a NuGet package (`IsPackable=false`), so reference its project
-(`src/Toolnexus.Harness`); Windows has never been run (freehand's default shell is `bash -lc`; set `Shell` yourself). The
-older `FreehandClient` and `CodeModeClient` still exist but are obsolete in favour of the harnesses above.
+(`src/Toolnexus.Harness`); Windows has never been run (freehand's default shell is `bash -lc`, and the tn-tool bridge needs a POSIX system, so on Windows a run with host tools to bridge falls back to the `KeepTools` surface with one warning). A command killed by a signal reports `[exit 137, ...]` (128+signal) here where the Go port reports `-1`. Bash output is decoded as UTF-8, so invalid bytes become U+FFFD both in what the model sees and in `outputs/`. The Linux `O_NONBLOCK`/`EAGAIN` constants of the FIFO bridge have only been run on macOS. Tool results with media from a `ModelTools` tool on the openai style are not carried into the transcript. The
+older `FreehandClient` (now built over `FreehandHarness`) and `CodeModeClient` still exist but are obsolete in favour of the harnesses above.
 
 Runnable and hermetic (a loopback stub plays the model; needs `bash` and `node` or `bun`):
 `dotnet run --project examples/Toolnexus.Examples -- harness` from `csharp/`, source in
