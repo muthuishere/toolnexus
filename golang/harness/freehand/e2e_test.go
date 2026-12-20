@@ -1067,10 +1067,10 @@ func TestE2E_C_BareNewWarnsOnceAndRunsWithoutHooks(t *testing.T) {
 	if _, err := freehand.New(freehand.Options{AcknowledgeTrusted: true, Dir: e.work}); err != nil {
 		t.Fatal(err)
 	}
-	if n := strings.Count(buf.String(), "calls made through tn-tool do not pass hooks"); n != 1 {
+	if n := strings.Count(buf.String(), freehand.HooksNotice); n != 1 {
 		t.Errorf("the missing-gate notice must be printed exactly once (even with AcknowledgeTrusted), got %d: %q", n, buf.String())
 	}
-	if !strings.Contains(buf.String(), "use Attach or set Hooks") {
+	if !strings.Contains(buf.String(), "Options.Hooks or the hooks of the client") {
 		t.Errorf("notice must say how to fix it: %q", buf.String())
 	}
 	l := newLLM(t, func(r *wreq) wstep {

@@ -340,8 +340,20 @@ func (c *Client) withHarnessTools(ctx context.Context, tk *Toolkit) *Toolkit {
 	return tk
 }
 
+// HostHooksUser is optional: a harness that implements it is told the hooks the
+// client had before the harness's own were chained on (the host's, plus those of
+// harnesses layered earlier), when it is layered with ClientOptions.Harness or
+// WithHarness. Freehand passes them to calls made through tn-tool, so wrapping an
+// adapter never silently skips the host's permission hooks.
+type HostHooksUser interface {
+	UseHostHooks(h *Hooks)
+}
+
 // applyHarness merges h into opts without overwriting anything the host set.
 func applyHarness(opts ClientOptions, h Harness) ClientOptions {
+	if u, ok := h.(HostHooksUser); ok {
+		u.UseHostHooks(opts.Hooks)
+	}
 	opts.Hooks = ChainHooks(opts.Hooks, h.Hooks())
 	opts.SystemPrompt = h.Prompt(opts.SystemPrompt)
 	if ov := h.ClientOverrides(); ov != nil {

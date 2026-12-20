@@ -69,6 +69,14 @@ Freehand SHALL make non-builtin host tools callable from bash through `tn-tool l
 - **WHEN** the model runs `tn-tool call files_read_file '{"path":"todo.md"}'`
 - **THEN** the output is that tool's output, exit 0, and the host's BeforeTool and AfterTool saw it with the bash call as parent
 
+#### Scenario: host hooks reach bridged calls however the adapter is layered
+- **WHEN** an adapter made with `New` (no `Options.Hooks`) is layered with `ClientOptions.Harness` on a client whose BeforeTool denies tool `guarded`, and the model runs `tn-tool call guarded`
+- **THEN** the call is denied by that hook (exit 1) and the tool does not run
+
+#### Scenario: model tools stay model tools
+- **WHEN** `ModelTools` names `write_plan` and the toolkit has `write_plan` and two other custom tools
+- **THEN** the model is offered `bash` and `write_plan`, `tn-tool list` shows only the other two, and the tools line counts 2
+
 ### Requirement: Harness seam for a per-call transcript
 The client SHALL let a harness send a per-call message list that is never kept (`LLMOverride.Send`), SHALL offer a provider rejection (not a context overflow) to the harness at most once per turn through `ClientOverrides.OnRejected` and retry with its answer, SHALL report each call's usage in `AfterLLMEvent.Usage`, SHALL expose the run's identity (`RunInfoFrom(ctx)`: run id, conversation id, style) to hooks and tools, and SHALL call a harness's `ToolsForRun(ctx, base)` with the run context when the harness implements it. With no harness using them, requests and stored history SHALL be byte-identical to before.
 

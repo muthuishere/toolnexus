@@ -15,7 +15,7 @@
 - [x] 2.10 e2e suite updated to the new contract (one tool, transcript edit, meter, attachments, resume) with mutation check
 - [x] 2.11 Request-size comparison re-recorded; freehandhistory/freehandspike examples and expected outputs updated
 
-- [x] 2.12 Seam additions the transcript needs (SPEC §8D.1): `LLMOverride.Send`, `ClientOverrides.OnRejected`/`RejectedEvent`, `AfterLLMEvent.Usage`, `RunInfoFrom`, optional `RunTools` and `RunEnder` (run context ends when the run returns), `PartSupported`; macOS bridge `Close` hang fixed (request FIFO opened non-blocking)
+- [x] 2.12 Seam additions the transcript needs (SPEC §8D.1): `LLMOverride.Send`, `ClientOverrides.OnRejected`/`RejectedEvent`, `AfterLLMEvent.Usage`, `RunInfoFrom`, optional `RunTools`, `RunEnder` (run context ends when the run returns) and `HostHooksUser` (bridged calls inherit the client's hooks however the adapter is layered), `PartSupported`; `ModelTools` option (Karya plan mode); macOS bridge `Close` hang fixed (request FIFO opened non-blocking)
 
 Go verification (2026-12-20): mutation check = 7 rule breaks (meter off, edit never adopted, history always offered, rollback note dropped, no output cap, tools-line wording, attachments inlined as base64), each caught by at least one test. Request bytes over the 3-turn freehandspike task: plain 26386, KeepTools 27823, freehand default 11431 (1 tool, system 1286 bytes).
 

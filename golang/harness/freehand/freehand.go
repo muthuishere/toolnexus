@@ -153,14 +153,20 @@ type Options struct {
 	// one-tool surface, and its sentence to the prompt. For weaker models and
 	// hosts built on 0.32.
 	KeepHistoryTool bool
+	// ModelTools names host tools (builtin or not) that stay model tools beside
+	// bash on the default surface: offered to the model as they are, not bridged,
+	// not counted in the tools line. A name the toolkit lacks is ignored; "bash"
+	// and "history" are ignored. KeepTools ignores it (every tool stays).
+	ModelTools []string
 	// HideOtherBuiltins drops the toolkit's other built-in tools under KeepTools.
 	//
 	// Deprecated: the default surface already drops them; only KeepTools reads it.
 	HideOtherBuiltins bool
 	// Hooks gate calls made through tn-tool (BeforeTool, then the tool, then
-	// AfterTool; ids <bash call id>.<n>, ParentID the bash call id). Attach uses the
-	// host client's hooks; a non-nil Hooks overrides them. With neither, tn-tool
-	// calls run directly.
+	// AfterTool; ids <bash call id>.<n>, ParentID the bash call id). The client the
+	// adapter is layered on (Attach, ClientOptions.Harness, WithHarness) hands over
+	// its hooks; a non-nil Hooks overrides them. With neither, tn-tool calls run
+	// directly.
 	Hooks *tn.Hooks
 	// PruneEveryTurns batches history drops (KeepTools, KeepHistoryTool): applied at
 	// most once per this many model calls (0 = 4; 1 = next call).
@@ -235,7 +241,7 @@ type Adapter struct {
 	mu        sync.Mutex
 	bridge    *bridge
 	bridgeErr error        // set once the bridge failed to start
-	hostHooks *tn.Hooks    // the host client's, set by Attach
+	hostHooks *tn.Hooks    // the host client's (UseHostHooks)
 	seq       atomic.Int64 // numbers bridged calls (<parent>.<n>), per adapter
 	fallback  sync.Once    // one warning when the bridge cannot start
 	stateWarn sync.Once    // one warning when a state directory cannot be made
@@ -280,9 +286,9 @@ func New(o Options) (*Adapter, error) {
 }
 
 // HooksNotice is printed to stderr once per process by New when Options.Hooks is
-// nil (Attach, which takes the host client's hooks, does not print it), whatever
-// AcknowledgeTrusted says.
-const HooksNotice = "toolnexus/freehand: calls made through tn-tool do not pass hooks: use Attach or set Hooks"
+// nil (Attach does not print it), whatever AcknowledgeTrusted says. The hooks of
+// the client the adapter is later layered on still apply (UseHostHooks).
+const HooksNotice = "toolnexus/freehand: calls made through tn-tool pass Options.Hooks or the hooks of the client the adapter is layered on; with neither they run ungated"
 
 var (
 	warnOut     io.Writer = os.Stderr
@@ -331,9 +337,17 @@ func Attach(c *tn.Client, o Options) (*tn.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	a.hostHooks = c.Hooks()
 	a.warn()
 	return c.WithHarness(a), nil
+}
+
+// UseHostHooks implements tn.HostHooksUser: the client it is layered on (Attach,
+// ClientOptions.Harness or WithHarness) hands over its hooks, which tn-tool calls
+// then pass unless Options.Hooks is set.
+func (a *Adapter) UseHostHooks(h *tn.Hooks) {
+	a.mu.Lock()
+	a.hostHooks = h
+	a.mu.Unlock()
 }
 
 // bridgeHooks are the hooks a tn-tool call passes.
@@ -341,6 +355,8 @@ func (a *Adapter) bridgeHooks() *tn.Hooks {
 	if a.o.Hooks != nil {
 		return a.o.Hooks
 	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	return a.hostHooks
 }
 
@@ -382,9 +398,11 @@ func (a *Adapter) ToolsForRun(ctx context.Context, base *tn.Toolkit) *tn.Toolkit
 		return a.keepTools(base)
 	}
 	var bashHints *tn.ToolHints
-	var relays, bridged []tn.Tool
+	var relays, bridged, kept []tn.Tool
 	for _, t := range base.Tools() {
 		switch {
+		case a.keepModelTool(t.Name):
+			kept = append(kept, t)
 		case t.Name == "bash":
 			bashHints = t.Hints // replaced in place, keeping its hints (rules keyed on the name still apply)
 		case t.Source == tn.SourceRelay:
@@ -419,6 +437,7 @@ func (a *Adapter) ToolsForRun(ctx context.Context, base *tn.Toolkit) *tn.Toolkit
 	if a.o.KeepHistoryTool {
 		out.Register(a.history.Tool())
 	}
+	out.Register(kept...)
 	out.Register(relays...)
 	path := a.o.TranscriptPathInShell
 	if path == "" && st != nil {
@@ -431,6 +450,19 @@ func (a *Adapter) ToolsForRun(ctx context.Context, base *tn.Toolkit) *tn.Toolkit
 		return strings.ReplaceAll(system, TranscriptPlaceholder, path)
 	})
 	return out
+}
+
+// keepModelTool reports whether Options.ModelTools keeps name as a model tool.
+func (a *Adapter) keepModelTool(name string) bool {
+	if name == "bash" || name == "history" {
+		return false
+	}
+	for _, n := range a.o.ModelTools {
+		if n == name {
+			return true
+		}
+	}
+	return false
 }
 
 // fallbackTools is the KeepTools surface for a run whose bridge could not start,
