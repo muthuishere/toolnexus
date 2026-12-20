@@ -724,10 +724,13 @@ func transcriptCases() []confCase {
 		M{"do": "newrun", "elapsedMs": 0},
 		syncStep("before-call", 1, 0, sysMsg("SYS"), userMsg("list the files"), oaCall("call_1", "bash", `{"command":"ls"}`), oaTool("call_1", "a"), M{"role": "assistant", "content": "done"}, userMsg("and now?")),
 	)), "the host's history is already in the file; only the trailing turn after the last assistant or tool message is added")
-	add("resume with a different host history length uses the trailing turn", sess("openai", nil, pre(
+	add("resume after the host rewound its history (no longer than before) rebuilds after the context block", sess("openai", nil, pre(
 		M{"do": "newrun", "elapsedMs": 0},
 		syncStep("before-call", 1, 0, sysMsg("SYS"), userMsg("brand new history"), userMsg("question")),
 	)), "")
+	add("resume: a stored system message naming an old transcript path is re-rendered to this run's", sess("openai", nil, []M{
+		syncStep("before-call", 1, 0, sysMsg("HOST\n\n"+strings.ReplaceAll(freehand.SystemPrompt, freehand.TranscriptPlaceholder, "/gone/run-1/transcript.json")), userMsg("hi")),
+	}), "a system message stored by an earlier run names its private transcript path, removed since; the system message sent names this run's transcript.json ({STATE}/transcript.json)")
 	add("the host shortened its messages: the transcript is rebuilt after its context block", sess("openai", nil, pre(
 		syncStep("before-call", 2, 32000, openAIMsgs2()...),
 		syncStep("before-call", 3, 33000, sysMsg("SYS"), userMsg("summary of everything so far")),

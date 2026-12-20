@@ -126,7 +126,7 @@ block text (a string, lines joined by `\n`, no trailing newline).
   script-level cases: a port that ships the same script gets them for free, one that reimplements the
   script must match them.
 
-### transcript.json (60 cases)
+### transcript.json (61 cases)
 
 One case is a scripted **session** of the transcript hooks over a fresh state directory. Input:
 

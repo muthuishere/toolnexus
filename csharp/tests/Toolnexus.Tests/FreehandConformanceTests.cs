@@ -473,7 +473,7 @@ public class FreehandConformanceTests
     }
 
     [Fact]
-    public void Transcript() => Run("transcript.json", 60, (_, input) => Session(input));
+    public void Transcript() => Run("transcript.json", 61, (_, input) => Session(input));
 
     [Fact]
     public void Meter() => Run("meter.json", 29, (op, input) =>

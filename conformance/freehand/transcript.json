@@ -22581,7 +22581,7 @@
       ]
     },
     {
-      "name": "resume with a different host history length uses the trailing turn",
+      "name": "resume after the host rewound its history (no longer than before) rebuilds after the context block",
       "input": {
         "context": {
           "bridgedTools": 0,
@@ -22904,6 +22904,84 @@
             },
             {
               "content": "question",
+              "role": "user"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "resume: a stored system message naming an old transcript path is re-rendered to this run's",
+      "note": "a system message stored by an earlier run names its private transcript path, removed since; the system message sent names this run's transcript.json ({STATE}/transcript.json)",
+      "input": {
+        "context": {
+          "bridgedTools": 0,
+          "date": "2026-03-04",
+          "gitRoot": "/repo",
+          "os": "linux",
+          "servers": [],
+          "shell": "bash",
+          "skills": []
+        },
+        "options": {
+          "contextWindow": 200000,
+          "cost": true
+        },
+        "steps": [
+          {
+            "do": "sync",
+            "elapsedMs": 0,
+            "messages": [
+              {
+                "content": "HOST\n\nYou are a coding agent running inside a minimal framework: one loop sends this conversation to you, runs the tool you call, and appends its result. Nothing else is decided for you. How you approach the task, how you use your context and when you stop are yours to manage; do the task as efficiently and accurately as you can.\n\nTool: bash. Set timeout_s for a slow command; for a long job, start it detached and log to a file (nohup CMD > LOG 2>&1 &), then read the log later.\n\nYour context is the file /gone/run-1/transcript.json, written by the framework after every turn. You can edit it with bash to remove, shorten or reorganize anything; if the file changed, your version is what is sent next. Keep it small and relevant. To look at an image, add {\"type\":\"image\",\"url\":\"file:///path/to/image.png\"} as a part of an item in that file; you will see it on the next turn.\n\nAfter every turn the framework appends one line with the turn number, the context size, tokens and cost so far, and elapsed time. When the task is done, reply without calling a tool: that reply ends the task, so say what was produced and where.",
+                "role": "system"
+              },
+              {
+                "content": "hi",
+                "role": "user"
+              }
+            ],
+            "turn": 1,
+            "when": "before-call"
+          }
+        ],
+        "style": "openai"
+      },
+      "expected": [
+        {
+          "items": [
+            {
+              "id": "c0",
+              "parts": [
+                {
+                  "text": "Environment: cwd {CWD} | OS linux | shell bash | date 2026-03-04 | git root /repo",
+                  "type": "text"
+                }
+              ],
+              "role": "user"
+            },
+            {
+              "id": "i1",
+              "parts": [
+                {
+                  "text": "hi",
+                  "type": "text"
+                }
+              ],
+              "role": "user"
+            }
+          ],
+          "send": [
+            {
+              "content": "HOST\n\nYou are a coding agent running inside a minimal framework: one loop sends this conversation to you, runs the tool you call, and appends its result. Nothing else is decided for you. How you approach the task, how you use your context and when you stop are yours to manage; do the task as efficiently and accurately as you can.\n\nTool: bash. Set timeout_s for a slow command; for a long job, start it detached and log to a file (nohup CMD > LOG 2>&1 &), then read the log later.\n\nYour context is the file {STATE}/transcript.json, written by the framework after every turn. You can edit it with bash to remove, shorten or reorganize anything; if the file changed, your version is what is sent next. Keep it small and relevant. To look at an image, add {\"type\":\"image\",\"url\":\"file:///path/to/image.png\"} as a part of an item in that file; you will see it on the next turn.\n\nAfter every turn the framework appends one line with the turn number, the context size, tokens and cost so far, and elapsed time. When the task is done, reply without calling a tool: that reply ends the task, so say what was produced and where.",
+              "role": "system"
+            },
+            {
+              "content": "Environment: cwd {CWD} | OS linux | shell bash | date 2026-03-04 | git root /repo",
+              "role": "user"
+            },
+            {
+              "content": "hi",
               "role": "user"
             }
           ]
