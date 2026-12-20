@@ -374,3 +374,173 @@ async fn private_state_is_removed_on_close() {
     assert!(!bridge.exists(), "bridge dir removed");
     h.close().await.unwrap(); // idempotent
 }
+
+fn deny_guarded(why: &'static str) -> Hooks {
+    Hooks {
+        before_tool: Some(Arc::new(move |ev: BeforeToolEvent| {
+            Box::pin(async move {
+                Ok(if ev.name == "guarded" {
+                    Some(toolnexus::client::ToolOverride {
+                        args: None,
+                        result: Some(toolnexus::ToolResult::error(why)),
+                    })
+                } else {
+                    None
+                })
+            })
+        })),
+        ..Default::default()
+    }
+}
+
+async fn guarded_toolkit(ran: Arc<std::sync::atomic::AtomicUsize>) -> Toolkit {
+    let tk = empty_toolkit().await;
+    tk.register([define_tool(
+        "guarded",
+        "denied by the host",
+        Some(json!({"type":"object"})),
+        move |_a: Value, _ctx| {
+            let ran = ran.clone();
+            async move {
+                ran.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Ok::<_, String>("ran".to_string())
+            }
+        },
+    )]);
+    tk
+}
+
+const GUARDED_CMD: &str = r#"{"command":"tn-tool call guarded 2>&1; echo \"rc=$?\""}"#;
+
+#[tokio::test]
+async fn host_hooks_reach_tn_tool_through_client_options_harness_and_with_harness() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    for how in ["ClientOptions.harness", "with_harness"] {
+        let ran = Arc::new(AtomicUsize::new(0));
+        let (url, bodies) = mock(vec![
+            oa_calls(&[("c1", "bash", GUARDED_CMD)]),
+            oa_text("done"),
+        ])
+        .await;
+        let h: Arc<dyn Harness> = Arc::new(
+            FreehandHarness::new(FreehandHarnessOptions {
+                acknowledge_trusted: true,
+                ..Default::default()
+            })
+            .unwrap(),
+        );
+        let mut co = copts(&url);
+        co.hooks = deny_guarded("denied by host policy");
+        let c = if how == "with_harness" {
+            create_client(co).with_harness(h.clone())
+        } else {
+            co.harness = Some(h.clone());
+            create_client(co)
+        };
+        let r = c
+            .run("go", &guarded_toolkit(ran.clone()).await)
+            .await
+            .unwrap();
+        assert_eq!(r.status, "done", "{how}");
+        let b = bodies.lock().unwrap().clone();
+        let out = tool_content(b.last().unwrap(), "c1");
+        assert!(
+            out.contains("denied by host policy") && out.contains("rc=1"),
+            "{how}: the host before_tool must gate the bridged call: {out:?}"
+        );
+        assert_eq!(ran.load(Ordering::SeqCst), 0, "{how}: a denied tool ran");
+        h.close().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn host_hooks_are_per_client_for_one_adapter() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let ran = Arc::new(AtomicUsize::new(0));
+    let tk = guarded_toolkit(ran.clone()).await;
+    let steps = || vec![oa_calls(&[("c1", "bash", GUARDED_CMD)]), oa_text("done")];
+    let (url_a, bodies_a) = mock(steps()).await;
+    let (url_b, bodies_b) = mock(steps()).await;
+    let h: Arc<dyn Harness> = Arc::new(
+        FreehandHarness::new(FreehandHarnessOptions {
+            acknowledge_trusted: true,
+            ..Default::default()
+        })
+        .unwrap(),
+    );
+    let mut co_a = copts(&url_a);
+    co_a.hooks = deny_guarded("client A denies");
+    let ca = create_client(co_a).with_harness(h.clone());
+    let cb = create_client(copts(&url_b)).with_harness(h.clone()); // layered last, no hooks
+    assert_eq!(ca.run("go", &tk).await.unwrap().status, "done");
+    assert_eq!(cb.run("go", &tk).await.unwrap().status, "done");
+    let out_a = tool_content(bodies_a.lock().unwrap().last().unwrap(), "c1");
+    let out_b = tool_content(bodies_b.lock().unwrap().last().unwrap(), "c1");
+    assert!(
+        out_a.contains("client A denies") && out_a.contains("rc=1"),
+        "client A's run must pass client A's hooks: {out_a:?}"
+    );
+    assert!(
+        out_b.starts_with("ranrc=0\n"),
+        "client B's run must not pass client A's hooks: {out_b:?}"
+    );
+    assert_eq!(
+        ran.load(Ordering::SeqCst),
+        1,
+        "guarded ran once (client B only)"
+    );
+    h.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn model_tools_stay_model_tools_beside_bash_and_bash_history_are_ignored() {
+    let tk = empty_toolkit().await;
+    for n in ["write_plan", "other_a", "other_b"] {
+        tk.register([define_tool(
+            n,
+            n,
+            Some(json!({"type":"object"})),
+            move |_a: Value, _ctx| async move { Ok::<_, String>(format!("{n} ran")) },
+        )]);
+    }
+    let (url, bodies) = mock(vec![
+        oa_calls(&[("c1", "write_plan", "{}")]),
+        oa_calls(&[("c2", "bash", r#"{"command":"tn-tool list"}"#)]),
+        oa_text("done"),
+    ])
+    .await;
+    let h: Arc<dyn Harness> = Arc::new(
+        FreehandHarness::new(FreehandHarnessOptions {
+            acknowledge_trusted: true,
+            model_tools: ["write_plan", "bash", "history", "missing"]
+                .map(String::from)
+                .to_vec(),
+            ..Default::default()
+        })
+        .unwrap(),
+    );
+    let r = create_client(copts(&url))
+        .with_harness(h.clone())
+        .run("go", &tk)
+        .await
+        .unwrap();
+    assert_eq!(r.status, "done");
+    let b = bodies.lock().unwrap().clone();
+    let mut names = tool_names(&b[0]);
+    names.sort();
+    assert_eq!(names, vec!["bash", "write_plan"]);
+    assert!(
+        b[0]["messages"]
+            .to_string()
+            .contains("2 more tools are reachable from bash"),
+        "the tools line counts only the bridged tools"
+    );
+    let last = b.last().unwrap();
+    assert_eq!(tool_content(last, "c1"), "write_plan ran");
+    let listed = tool_content(last, "c2");
+    assert!(
+        !listed.contains("write_plan") && listed.contains("other_a"),
+        "tn-tool list must not list a model tool: {listed:?}"
+    );
+    h.close().await.unwrap();
+}
