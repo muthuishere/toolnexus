@@ -256,7 +256,7 @@ async function session(i: any): Promise<any> {
     let edits: any[] = []
     const o: any = {
       ...A, stateDir: state, dir: cwd, noMeter: !!ov.noMeter, contextWindow: ov.contextWindow ?? 0, imageMaxBytes: ov.imageMaxBytes ?? 0,
-      keepHistoryTool: !!ov.keepHistoryTool, shell: [ctxIn.shell || "bash", "-lc"],
+      keepHistoryTool: !!ov.keepHistoryTool, shell: ["bash", "-lc"], // a real shell to construct; the fixture's name is set below
       onTranscriptEdit: (e: any) => edits.push({ turn: e.turn, when: e.when, itemsBefore: e.itemsBefore, itemsAfter: e.itemsAfter, result: e.result, reason: e.reason }),
     }
     if (ov.cost) o.cost = () => curCost
