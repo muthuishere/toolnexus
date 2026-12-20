@@ -362,6 +362,12 @@ func (st *runState) sync(msgs []any, when string) {
 func (st *runState) newMessages(msgs []any) []any {
 	var out []any
 	switch {
+	case st.fresh && len(st.items) > 0 && len(msgs) <= st.meta.HostSeen:
+		// a resumed conversation whose host history is no longer than when the
+		// file was last synced: the host rewound or dropped turns, so the file no
+		// longer describes it. Rebuild from the host's history (keeping c0).
+		st.items = keepContextBlock(st.items)
+		out = msgs
 	case st.fresh && len(st.items) > 0:
 		// a resumed conversation: the host's history is already in the file
 		if st.meta.HostSeen > 0 && len(msgs) > st.meta.HostSeen && !isSystem(msgs[st.meta.HostSeen]) {
@@ -373,18 +379,74 @@ func (st *runState) newMessages(msgs []any) []any {
 		out = msgs[st.meta.HostSeen:]
 	default:
 		// the host shortened its working transcript (a reactive compaction): rebuild
-		var keep []Item
-		for _, it := range st.items {
-			if it.ID == "c0" {
-				keep = append(keep, it)
-			}
-		}
-		st.items = keep
+		st.items = keepContextBlock(st.items)
 		out = msgs
 	}
 	st.fresh = false
 	st.meta.HostSeen = len(msgs)
 	return out
+}
+
+// keepContextBlock is items reduced to the first-message context block (c0).
+func keepContextBlock(items []Item) []Item {
+	var keep []Item
+	for _, it := range items {
+		if it.ID == "c0" {
+			keep = append(keep, it)
+		}
+	}
+	return keep
+}
+
+// currentSystem is the system message to send: a stored system message (a
+// resumed conversation) carries the transcript path an earlier run filled in,
+// often a private directory removed since, so the core text inside it is
+// pointed at this run's transcript.json.
+func (a *Adapter) currentSystem(st *runState, sys any) any {
+	m, _ := sys.(map[string]any)
+	text, ok := m["content"].(string)
+	if !ok {
+		return sys
+	}
+	path := a.o.TranscriptPathInShell
+	if path == "" {
+		path = st.transcriptPath()
+	}
+	fixed := rerenderPath(text, a.coreText(), path)
+	if fixed == text {
+		return sys
+	}
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	out["content"] = fixed
+	return out
+}
+
+// rerenderPath replaces, in system, the core text as rendered with any
+// transcript path by the core text rendered with path.
+func rerenderPath(system, core, path string) string {
+	if path == "" || !strings.Contains(core, TranscriptPlaceholder) {
+		return system
+	}
+	parts := strings.Split(core, TranscriptPlaceholder)
+	var b strings.Builder
+	for i, p := range parts {
+		if i > 0 {
+			if p == "" && i == len(parts)-1 {
+				b.WriteString(`[^\n]*`)
+			} else {
+				b.WriteString(`[^\n]*?`)
+			}
+		}
+		b.WriteString(regexp.QuoteMeta(p))
+	}
+	re, err := regexp.Compile(b.String())
+	if err != nil {
+		return system
+	}
+	return re.ReplaceAllLiteralString(system, strings.ReplaceAll(core, TranscriptPlaceholder, path))
 }
 
 // trailingTurn is the messages after the last assistant or tool message.
@@ -533,7 +595,7 @@ func (a *Adapter) transcriptHooks() *tn.Hooks {
 			st.mu.Lock()
 			defer st.mu.Unlock()
 			if len(ev.Messages) > 0 && isSystem(ev.Messages[0]) {
-				st.sys = ev.Messages[0]
+				st.sys = a.currentSystem(st, ev.Messages[0])
 			} else {
 				st.sys = nil
 			}
