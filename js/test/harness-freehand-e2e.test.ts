@@ -336,3 +336,59 @@ test("seam: partSupported tells what the style can carry", () => {
   assert.equal(partSupported("openai", { type: "image", mimeType: "image/png", data: "AAAA" } as any), true)
   assert.equal(partSupported("anthropic", { type: "audio", mimeType: "audio/wav", data: "AAAA" } as any), false)
 })
+
+test("host hooks reach tn-tool through ClientOptions.harness and withHarness with no adapter hooks: a host beforeTool deny gates the call", async () => {
+  for (const how of ["ClientOptions.harness", "withHarness"]) {
+    let ran = false
+    const guarded = defineTool({ name: "guarded", description: "denied by the host", inputSchema: { type: "object", properties: {} }, run: async () => { ran = true; return "ran" } })
+    const hooks: Hooks = { beforeTool: (ev) => (ev.name === "guarded" ? { result: { output: "denied by host policy", isError: true } } : undefined) }
+    const s = script([call("c1", "bash", { command: 'tn-tool call guarded 2>&1; echo "rc=$?"' }), say("done")])
+    const a = freehand({ acknowledgeTrusted: true })
+    const c = how === "withHarness"
+      ? createClient({ ...baseOpts(s.fetchImpl), hooks }).withHarness(a)
+      : createClient({ ...baseOpts(s.fetchImpl), hooks, harness: a })
+    const r = await c.run("go", { toolkit: await tkWith(guarded) })
+    assert.equal(r.status, "done", how)
+    const out = toolContents(s.sent[s.sent.length - 1])[0]
+    assert.match(out, /denied by host policy/, how)
+    assert.match(out, /rc=1/, how)
+    assert.equal(ran, false, how + ": a denied tool ran")
+    await c.close()
+  }
+})
+
+test("host hooks are per client for one adapter: each run's tn-tool calls pass the hooks of the client running it", async () => {
+  let ran = 0
+  const guarded = defineTool({ name: "guarded", description: "denied by client A only", inputSchema: { type: "object", properties: {} }, run: async () => { ran++; return "ran" } })
+  const deny: Hooks = { beforeTool: (ev) => (ev.name === "guarded" ? { result: { output: "client A denies", isError: true } } : undefined) }
+  const a = freehand({ acknowledgeTrusted: true })
+  const step = () => [call("c1", "bash", { command: 'tn-tool call guarded 2>&1; echo "rc=$?"' }), say("done")]
+  const sA = script(step())
+  const sB = script(step())
+  const cA = createClient({ ...baseOpts(sA.fetchImpl), hooks: deny, harness: a })
+  const cB = createClient(baseOpts(sB.fetchImpl)).withHarness(a) // layered last, no hooks
+  const tk = await tkWith(guarded)
+  for (const c of [cA, cB]) assert.equal((await c.run("go", { toolkit: tk })).status, "done")
+  const outA = toolContents(sA.sent[sA.sent.length - 1])[0]
+  const outB = toolContents(sB.sent[sB.sent.length - 1])[0]
+  assert.match(outA, /client A denies/)
+  assert.match(outA, /rc=1/)
+  assert.match(outB, /^ranrc=0\n/, "client B's run must not pass client A's hooks")
+  assert.equal(ran, 1, "guarded ran once (client B only)")
+  await cA.close()
+})
+
+test("modelTools stay model tools beside bash; bash/history in modelTools are ignored; tn-tool list omits them", async () => {
+  const mk = (n: string) => defineTool({ name: n, description: n, inputSchema: { type: "object", properties: {} }, run: async () => n + " ran" })
+  const s = script([call("c1", "write_plan", {}), call("c2", "bash", { command: "tn-tool list" }), say("done")])
+  const c = createClient(baseOpts(s.fetchImpl)).withHarness(freehand({ acknowledgeTrusted: true, modelTools: ["write_plan", "bash", "history", "missing"] }))
+  const r = await c.run("go", { toolkit: await tkWith(mk("write_plan"), mk("other_a"), mk("other_b")) })
+  assert.equal(r.status, "done")
+  assert.equal(toolNames(s.sent[0]).sort().join(","), "bash,write_plan")
+  assert.match(JSON.stringify(s.sent[0].messages), /2 more tools are reachable from bash/)
+  const last = toolContents(s.sent[s.sent.length - 1])
+  assert.equal(last[0], "write_plan ran")
+  assert.doesNotMatch(last[1], /write_plan/)
+  assert.match(last[1], /other_a/)
+  await c.close()
+})
