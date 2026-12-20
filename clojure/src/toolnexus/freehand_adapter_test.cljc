@@ -41,11 +41,11 @@
   (harnesstest/run-kit {:new (fn [] (freehand/new-adapter ack))
                         :cancel-tool "bash" :cancel-args {:command "sleep 30"}}))
 
-(deftest host-tools-stay-reachable-and-prompt-appends
+(deftest keep-tools-host-tools-stay-model-tools-and-prompt-appends
   (let [[gen reqs] (script [(call-bash "c1" "echo hi-from-shell")
                             {:tool-calls [{:id "k1" :name "srv_ping" :arguments {}}]}
                             (say "the shell said hi")])
-        c  (freehand/attach (hostc gen :system-prompt "HOST-PROMPT") ack)
+        c  (freehand/attach (hostc gen :system-prompt "HOST-PROMPT") (assoc ack :keep-tools true))
         tk (tool/toolkit [(tool/tool {:name "srv_ping" :source "mcp" :description "ping" :input-schema {:type "object"}
                                       :execute (fn [_] (tool/success "pong"))})])
         r  (client/run c "go" {:toolkit tk})
@@ -85,27 +85,28 @@
         (is (nil? (:out (let [r (proc/sh ["pgrep" "-f" "sleep 30; echo late"])] (when (= 0 (:exit r)) r))))
             "the sleep's process tree is gone")))))
 
-(deftest bash-replaces-builtin-and-hide-other-builtins
+(deftest keep-tools-bash-replaces-builtin-and-hide-other-builtins
   (let [mk (fn [n src & [hints]] (tool/tool (cond-> {:name n :source src :description n :input-schema {:type "object"}
                                                      :execute (fn [_] (tool/success n))}
                                               hints (assoc :hints hints))))
         tk (tool/toolkit [(mk "bash" "builtin" {:destructive true}) (mk "read" "builtin") (mk "srv_ping" "mcp")])
         names (fn [t] (set (tool/tool-names t)))
-        keep ((:tools (freehand/new-adapter ack)) tk)
-        hide ((:tools (freehand/new-adapter (assoc ack :hide-other-builtins true))) tk)]
+        kt (assoc ack :keep-tools true)
+        keep ((:tools (freehand/new-adapter kt)) tk)
+        hide ((:tools (freehand/new-adapter (assoc kt :hide-other-builtins true))) tk)]
     (is (= #{"bash" "read" "srv_ping" "history"} (names keep)) "bash replaces the builtin one-for-one")
     (is (= "custom" (get-in keep [:tools "bash" :source])) "a freehand tool, not the builtin")
     (is (= {:destructive true} (get-in keep [:tools "bash" :hints])) "keeps the builtin's hints")
     (is (= #{"bash" "srv_ping" "history"} (names hide)) "hide-other-builtins keeps bash, MCP and custom tools")
     (is (= #{"bash" "read" "srv_ping"} (names tk)) "the base toolkit is not mutated")
-    (is (= #{"bash" "history"} (names ((:tools (freehand/new-adapter ack)) nil))) "no base: just bash and history")))
+    (is (= #{"bash" "history"} (names ((:tools (freehand/new-adapter kt)) nil))) "no base: just bash and history")))
 
 (deftest history-drop-by-id-stubs-only-chosen-and-batches
   (let [run (fn [every]
               (let [evs (atom [])
                     [gen reqs] (script [(call-bash "c1" "echo one") (call-bash "c2" "echo two") (call-history "h1" "c1")
                                         (call-bash "c3" "echo three") (call-bash "c4" "echo four") (say "done")])
-                    c (freehand/attach (hostc gen) (assoc ack :prune-every-turns every :on-prune #(swap! evs conj %)))
+                    c (freehand/attach (hostc gen) (assoc ack :keep-history-tool true :prune-every-turns every :on-prune #(swap! evs conj %)))
                     r (client/run c "go" {:toolkit nil})]
                 (is (= "done" (:status r)))
                 [@reqs @evs]))
@@ -123,13 +124,13 @@
   (let [got (atom nil)
         hooks {:after-tool (fn [ev] (when (= "history" (:name ev)) (reset! got ev)) nil)}
         [gen _] (script [(call-bash "c1" "echo one") (call-history "h9" "c1" "c0") (say "ok")])
-        c (freehand/attach (hostc gen :hooks hooks) ack)]
+        c (freehand/attach (hostc gen :hooks hooks) (assoc ack :keep-history-tool true))]
     (client/run c "go" {:toolkit nil})
     (is (= "h9" (:id @got)))
     (is (= ["c1" "c0"] (get-in @got [:result :metadata :history :drop])))))
 
 (deftest history-with-nothing-to-drop-is-an-error
-  (let [a (freehand/new-adapter ack)
+  (let [a (freehand/new-adapter (assoc ack :keep-history-tool true))
         tk ((:tools a) nil)
         r (tool/execute tk "history" {})]
     (is (true? (:isError r)))))
@@ -141,20 +142,22 @@
     (is (= "FH\n\nHOST" (p :prepend "HOST")))
     (is (= "FH" (p :replace "HOST")))
     (is (= "FH" (p nil "")))
-    (is (= freehand/one-tool-prompt ((:prompt (freehand/new-adapter (assoc ack :hide-other-builtins true))) "")))
-    (is (= freehand/adapter-prompt ((:prompt (freehand/new-adapter ack)) "")))))
+    (is (= freehand/one-tool-prompt ((:prompt (freehand/new-adapter (assoc ack :keep-tools true :hide-other-builtins true))) "")))
+    (is (= freehand/adapter-prompt ((:prompt (freehand/new-adapter (assoc ack :keep-tools true))) "")))
+    (is (= freehand/system-prompt ((:prompt (freehand/new-adapter ack)) "")) "the default surface has the pinned system prompt")
+    (is (= freehand/system-prompt-with-history ((:prompt (freehand/new-adapter (assoc ack :keep-history-tool true))) "")))))
 
-(deftest meter-line-n-a-when-fields-missing-and-cost-when-known
+(deftest keep-tools-meter-line-n-a-when-fields-missing-and-cost-when-known
   (let [run (fn [meter]
               (let [[gen reqs] (script [(call-bash "c1" "echo x") (say "done")] {:prompt-tokens 1500 :completion-tokens 10})
-                    c (freehand/attach (hostc gen) (cond-> ack meter (assoc :meter meter)))]
+                    c (freehand/attach (hostc gen) (cond-> (assoc ack :keep-tools true) meter (assoc :meter meter)))]
                 (client/run c "go" {:toolkit nil})
                 (is (not (str/includes? (pr-str (:messages (first @reqs))) "[meter]")) "no usage yet on the first call")
                 (:content (last (:messages (second @reqs))))))]
     (is (= "[meter] context 1.5k tokens | cache hit n/a | cost n/a" (run {})) "missing cache/price prints n/a, never 0")
     (is (str/ends-with? (run {:cost (fn [u] (* 1e-6 (:prompt-tokens u)))}) "cost $0.0015"))
     (let [[gen reqs] (script [(call-bash "c1" "echo x") (say "d")] {:prompt-tokens 5})]
-      (client/run (freehand/attach (hostc gen) ack) "go" {:toolkit nil})
+      (client/run (freehand/attach (hostc gen) (assoc ack :keep-tools true)) "go" {:toolkit nil})
       (is (not (str/includes? (pr-str (:messages (second @reqs))) "[meter]")) "meter is opt-in"))))
 
 (deftest streaming-still-emits-text-and-tool-events-with-prune-and-meter
@@ -187,12 +190,12 @@
 (deftest bash-tool-contract
   (let [tk ((:tools (freehand/new-adapter ack)) nil)
         run (fn [args] (tool/execute tk "bash" args {:call-id "x" :cancel (atom nil)}))]
-    (is (= "a\nb\n" (:output (run {:command "echo a; echo b 1>&2"}))) "stdout and stderr are merged")
+    (is (re-matches #"a\nb\n\n\[exit 0, \d+\.\ds\]" (:output (run {:command "echo a; echo b 1>&2"}))) "stdout and stderr are merged")
     (let [r (run {:command "echo out; exit 3"})]
       (is (false? (:isError r)))
-      (is (= "out\n\n[exit: exit status 3]" (:output r))))
-    (let [r (run {:command "sleep 30" :timeout_seconds 0.4})]
-      (is (str/ends-with? (:output r) "[exit: signal: killed]") "a timed-out command is killed"))
+      (is (re-matches #"out\n\n\[exit 3, \d+\.\ds\]" (:output r))))
+    (let [r (run {:command "sleep 30" :timeout_s 1})]
+      (is (= "[killed after 1s timeout]" (:output r)) "a timed-out command is killed"))
     (let [token (atom nil)
           _ (proc/run-async! (fn [] (ktime/sleep! 300) (reset! token true)))
           r (tool/execute tk "bash" {:command "echo before; sleep 30"} {:call-id "x" :cancel token})]
@@ -209,8 +212,19 @@
 (deftest host-budgets-win-and-compaction-off
   (let [a (freehand/new-adapter (assoc ack :max-turns 50))
         ov ((:client-overrides a))]
-    (is (= {:disable-compaction true :disable-stop-recovery true :max-turns 50} ov))
+    ;; SPEC 8D: the default turns stop recovery off but keeps the host's reactive overflow
+    ;; compaction as the last resort; :keep-tools keeps 0.32 (both off)
+    (is (nil? (:disable-compaction ov)))
+    (is (true? (:disable-stop-recovery ov)))
+    (is (= 50 (:max-turns ov)))
+    (is (fn? (:on-rejected ov)))
+    (let [kt ((:client-overrides (freehand/new-adapter (assoc ack :keep-tools true))))]
+      (is (true? (:disable-compaction kt)))
+      (is (true? (:disable-stop-recovery kt))))
     (let [keep ((:client-overrides (freehand/new-adapter (assoc ack :keep-host-compaction true))))]
+      (is (nil? (:disable-compaction keep)))
+      (is (false? (:disable-stop-recovery keep))))
+    (let [keep ((:client-overrides (freehand/new-adapter (assoc ack :keep-tools true :keep-host-compaction true))))]
       (is (false? (:disable-compaction keep)))
       (is (false? (:disable-stop-recovery keep))))
     ;; a host :max-turns of 2 stops a model that would loop forever, despite the suggested 50

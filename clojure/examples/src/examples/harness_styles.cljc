@@ -2,7 +2,9 @@
 ;;
 ;; Two opt-in harness styles. A harness plugs a style onto YOUR client, toolkit,
 ;; hooks and system prompt (attach = client/with-harness):
-;;   freehand  adds `bash` + `history` to your toolkit; your hooks and prompt stay
+;;   freehand  the model sees ONE tool, `bash`; your other tools are reached from the
+;;             shell as `tn-tool list|help|call` (your hooks still gate every call, as
+;;             <bash call id>.<n>); your hooks and prompt stay
 ;;   codemode  the model sees only `REPL` + `Poll`; your toolkit is reachable from
 ;;             the JavaScript as ops.<name>(args), output via print(...)
 ;;             (needs `node` or `bun` on PATH)
@@ -56,26 +58,28 @@
               :run (fn [a] (str (+ (:a a) (:b a))))})
         tk  (core/build {:tools [add]})]
 
-    ;; ---- 1. freehand on the host's client: bash + history ----
-    ;; The host's :before-tool hook still sees bash, and the host's :system-prompt stays.
+    ;; ---- 1. freehand on the host's client: one tool, bash; add is tn-tool call add ----
+    ;; The host's :before-tool hook sees bash and the bridged add (id c1.1, parent c1);
+    ;; the host's :system-prompt stays.
     (let [bodies   (atom [])
           host-saw (atom [])
+          host-ids (atom [])
           host     (client/create-client
-                    (assoc (fake-model [(call "c1" "bash" {:command "echo hi"}) (say "said hi")] bodies)
+                    (assoc (fake-model [(call "c1" "bash" {:command "tn-tool call add '{\"a\":2,\"b\":3}'"}) (say "said 5")] bodies)
                            :system-prompt "HOST PROMPT: be brief."
-                           :hooks {:before-tool (fn [ev] (swap! host-saw conj (:name ev)) nil)}))
+                           :hooks {:before-tool (fn [ev] (swap! host-saw conj (:name ev)) (swap! host-ids conj (:id ev)) nil)}))
           fh       (freehand/attach host {:acknowledge-trusted true})
           r        (client/run fh "say hi" {:toolkit tk})
           sys      (:content (first (:messages (first @bodies))))]
       (println "freehand tools:" (pr-str (tool-names (first @bodies))))
       (println "freehand tool result:" (pr-str (tool-result bodies)))
       (println "freehand answer:" (:text r) "| host hook saw" (pr-str @host-saw))
-      (assert (contains? (tool-names (first @bodies)) "bash"))
-      (assert (contains? (tool-names (first @bodies)) "history"))
-      (assert (str/includes? (tool-result bodies) "hi") "bash output reached the model")
-      (assert (= ["bash"] @host-saw) "the host's before-tool hook observed bash")
+      (assert (= #{"bash"} (tool-names (first @bodies))) "the model sees exactly one tool")
+      (assert (str/includes? (tool-result bodies) "5") "the bridged add reached the model")
+      (assert (= ["bash" "add"] @host-saw) "the host's before-tool hook observed bash and add")
+      (assert (= ["c1" "c1.1"] @host-ids) "the bridged call id is <bash call id>.<n>")
       (assert (str/starts-with? sys "HOST PROMPT: be brief.") "the host's system prompt is kept")
-      (assert (= "said hi" (:text r)))
+      (assert (= "said 5" (:text r)))
       (client/close fh))
 
     ;; ---- 2. codemode on the host's client: REPL + Poll; add is ops.add inside scripts ----

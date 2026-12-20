@@ -509,6 +509,16 @@
           ;; and the case the provenance rule below exists for.
           :else nil)))))
 
+(defn part-supported?
+  "SPEC §8D.1 `PartSupported`: does ContentPart `part` have a wire form in `style`
+  (\"openai\" or \"anthropic\")? True means `encode-part` carries it natively, with no
+  placeholder; a harness uses it to replace an unsupported kind with text instead of
+  failing the call. A style the client has no loop for answers false."
+  [style part]
+  (let [style (str style)]
+    (and (contains? allowlist style)
+         (some? (encode-part part style)))))
+
 (defn unsupported-placeholder
   "What a degraded (non-failing) unsupported part leaves behind — never silence.
   The third of §1B's three byte-identical user-visible strings."

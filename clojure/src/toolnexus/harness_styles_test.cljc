@@ -52,30 +52,34 @@
 
 (defn- tool-names-in [req] (set (map #(get-in % [:function :name]) (:tools req))))
 
-(deftest freehand-exposes-bash-and-history-only
+(deftest freehand-legacy-client-exposes-bash-and-history-only
+  ;; 3.9: the deprecated stand-alone client is a thin wrapper over the adapter, on an empty toolkit
   (let [[opts bodies] (scripted [(fn [_] (say "hi"))])
         fh (freehand/create-client {:client opts :acknowledge-trusted true})
         r  (freehand/run fh "go")
-        req (first (parsed bodies))]
-    (is (= ["bash" "history"] (tool/tool-names (:toolkit fh))))
+        req (first (parsed bodies))
+        sys (:content (first (:messages req)))]
+    (is (= [] (tool/tool-names (:toolkit fh))) "built on an empty toolkit")
     (is (= #{"bash" "history"} (tool-names-in req)))
-    (is (= freehand/prompt (:content (first (:messages req)))))
+    (is (str/starts-with? sys "You are a coding agent running inside a minimal framework"))
+    (is (str/includes? sys "history drop=[call ids]") "the history tool is offered")
+    (is (not (str/includes? sys "{transcript_path}")) "the transcript path is filled in")
     (is (= "done" (:status r)))))
 
 (deftest freehand-warns-once-and-acknowledge-silences
-  (reset! @#'freehand/warned false)
+  (reset! @#'freehand/adapter-warned false)
   (let [mk (fn [ack] (freehand/create-client {:client (first (scripted [(fn [_] (say "x"))]))
                                               :acknowledge-trusted ack}))
         [o _] (silently (fn [] (mk false) (mk false)))]
     (is (= 1 (count (re-seq #"trusted mode" o))) "printed exactly once")
     (is (str/includes? o "toolnexus/freehand")))
-  (reset! @#'freehand/warned false)
+  (reset! @#'freehand/adapter-warned false)
   (let [[o _] (silently (fn [] (freehand/create-client
                                 {:client (first (scripted [(fn [_] (say "x"))]))
                                  :acknowledge-trusted true})))]
-    (is (= "" o) "acknowledge-trusted silences it")))
+    (is (not (str/includes? o "trusted mode")) "acknowledge-trusted silences it")))
 
-(deftest freehand-prune-shrinks-keeps-prefix-and-never-orphans
+(deftest freehand-legacy-prune-shrinks-keeps-prefix-and-never-orphans
   (let [[opts bodies] (scripted [(fn [_] (call "c1" "bash" {:command big}))
                                  (fn [_] (call "c2" "bash" {:command big}))
                                  (fn [_] (call "c3" "history" {:prune true}))
@@ -90,8 +94,8 @@
     (is (< (nth sizes 3) (nth sizes 2)) "the request after the prune is smaller than the one before")
     (let [after (nth reqs 3)
           tools (filter #(= "tool" (:role %)) (:messages after))]
-      (is (= ["[pruned by model]" "[pruned by model]"] (mapv :content (take 2 tools))))
-      (is (= "ok: older tool output will be stubbed" (:content (last tools))) "last turn untouched"))
+      (is (= ["[pruned by model: call c1]" "[pruned by model: call c2]"] (mapv :content (take 2 tools))))
+      (is (str/starts-with? (:content (last tools)) "ok: ") "last turn untouched"))
     (is (apply = (map #(json/write-str (:tools %)) reqs)) "tools prefix byte-identical")
     (is (apply = (map #(json/write-str (first (:messages %))) reqs)) "system prefix byte-identical")
     (doseq [req reqs
@@ -99,7 +103,7 @@
                   result-ids (set (map :tool_call_id (filter #(= "tool" (:role %)) msgs)))
                   call-ids (for [m msgs, t (:tool_calls m)] (:id t))]]
       (is (every? result-ids call-ids) "no tool call without its result"))
-    (is (= 0 (count (filter #(str/includes? % "[pruned by model]") (take 3 @bodies))))
+    (is (= 0 (count (filter #(str/includes? % "[pruned by model") (take 3 @bodies))))
         "nothing is pruned before the model asks")))
 
 (deftest default-client-is-unchanged

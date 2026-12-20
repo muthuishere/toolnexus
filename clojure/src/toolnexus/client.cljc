@@ -739,6 +739,21 @@
 
 (defn- hook-of [client k] (get-in client [:hooks k]))
 
+(defn- before-llm*
+  "`before-llm!` with the hook's whole answer: {:messages :tools :model :send}. :send is
+  the SPEC §8D.1 `LLMOverride.Send`: the messages sent for THIS call only (the loop's
+  working transcript, the store and later events never see it); nil when the hook set
+  none. The event carries :run (the run's info map) inside a run."
+  [client messages tools turn]
+  (if-let [f (hook-of client :before-llm)]
+    (let [ov (f (cond-> {:messages messages :tools tools :model (:model client) :turn turn}
+                  (::run client) (assoc :run (::run client))))
+          m  (:model ov)]
+      {:messages (or (:messages ov) messages) :tools (or (:tools ov) tools)
+       :model (if (and (string? m) (not= "" m)) m (:model client))
+       :send (:send ov)})
+    {:messages messages :tools tools :model (:model client) :send nil}))
+
 (defn before-llm!
   "§8 `beforeLLM`, applied to ONE round trip. Returns `[messages tools model]` —
   the hook's replacements when it returned them, the originals otherwise.
@@ -757,12 +772,8 @@
   so this runs BEFORE the body is assembled, and its `tools` replacement feeds
   the same empty-list omission (Gap 5) the toolkit's own list does."
   [client messages tools turn]
-  (if-let [f (hook-of client :before-llm)]
-    (let [ov (f {:messages messages :tools tools :model (:model client) :turn turn})
-          m  (:model ov)]
-      [(or (:messages ov) messages) (or (:tools ov) tools)
-       (if (and (string? m) (not= "" m)) m (:model client))])
-    [messages tools (:model client)]))
+  (let [r (before-llm* client messages tools turn)]
+    [(:messages r) (:tools r) (:model r)]))
 
 (defn- round-end
   "§8 `afterRound` (#192): fire the round-boundary hook and append its non-empty
@@ -772,7 +783,8 @@
   (let [f (hook-of client :after-round)]
     (if (or (nil? f) (and final? (>= (inc turn) max-turns)))
       [false messages]
-      (let [out (f {:turn turn :final final? :text text :messages messages})
+      (let [out (f (cond-> {:turn turn :final final? :text text :messages messages}
+                     (::run client) (assoc :run (::run client))))
             add (->> (:inject out)
                      (filter #(and (string? %) (not= "" %)))
                      (mapv (fn [m] {:role "user" :content m})))]
@@ -783,9 +795,15 @@
   provider's decoded payload, so it carries `usage`. Returns nil; a return value
   from an observer would be a silent contract nobody could rely on."
   ([client response turn] (after-llm! client response turn (:model client)))
-  ([client response turn model]
+  ([client response turn model] (after-llm! client response turn model nil))
+  ([client response turn model usage]
    (when-let [f (hook-of client :after-llm)]
-     (f {:response response :model model :turn turn}))
+     ;; SPEC §8D.1: :usage is THIS call's usage ({:prompt-tokens :completion-tokens
+     ;; :total-tokens} plus :cache-read-tokens / :cache-write-tokens when reported,
+     ;; as in a RunResult's :usage), not the run's sum; :run is the run's info map.
+     (f (cond-> {:response response :model model :turn turn}
+          usage (assoc :usage usage)
+          (::run client) (assoc :run (::run client)))))
    nil))
 
 (defn- system-message
@@ -793,10 +811,15 @@
   dropped, so a toolkit with no described skills yields just the system prompt
   (and no leading blank lines)."
   [client toolkit]
-  (->> [(:system-prompt client) (:skills-prompt toolkit)]
-       (map #(or % ""))
-       (remove str/blank?)
-       (str/join "\n\n")))
+  (if-let [f (:system-prompt-fn toolkit)]
+    ;; SPEC §8D.1 SetSystemPrompt: a harness's toolkit builds this run's system
+    ;; prompt itself (freehand: its core text with the transcript path filled in,
+    ;; and no core skills catalog) in place of the join below.
+    (str (f (or (:system-prompt client) "")))
+    (->> [(:system-prompt client) (:skills-prompt toolkit)]
+         (map #(or % ""))
+         (remove str/blank?)
+         (str/join "\n\n"))))
 
 ;; ---------------------------------------------------------------------------
 ;; transport
@@ -1555,7 +1578,9 @@
   cancel token when there is one (and `:answer` on a §10 re-run)."
   [client call-id]
   (cond-> {:call-id (str (or call-id ""))}
-    (::cancel client) (assoc :cancel (::cancel client))))
+    (::cancel client) (assoc :cancel (::cancel client))
+    ;; SPEC §8D.1 RunInfo, reachable by a tool of the run
+    (::run client) (assoc :run (::run client))))
 
 (defn- tool-def
   "A tool as tool_search shows it — the shape the Go reference marshals."
@@ -1769,7 +1794,8 @@
           ov     (when before
                    (before (cond-> {:name nm :args args0 :id (:id call) :turn turn}
                              ;; SPEC §4C — the called tool's hints, for a permission gate
-                             (:hints t) (assoc :hints (:hints t)))))
+                             (:hints t) (assoc :hints (:hints t))
+                             (::run client) (assoc :run (::run client)))))
           rewrap (fn [a] (if wrapped? {:name nm :arguments a} a))]
       (if (:result ov)
         (assoc call :result (:result ov))
@@ -1779,8 +1805,9 @@
                           (catch Throwable e
                             (tool/failure (or (ex-message e) (str e)))))
               result (if (and after (not (pending-of result)))
-                       (or (:result (after {:name nm :args args :result result
-                                            :id (:id call) :turn turn}))
+                       (or (:result (after (cond-> {:name nm :args args :result result
+                                                    :id (:id call) :turn turn}
+                                             (::run client) (assoc :run (::run client)))))
                            result)
                        result)]
           (assoc call :args (rewrap args) :result result))))))
@@ -2116,7 +2143,34 @@
               [(:ok r) messages]))))
     [(send! messages) messages]))
 
-(defn run
+(defn- rejected-override
+  "SPEC §8D.1 OnRejected: offer a provider error that is not a context overflow to the
+  client's :on-rejected, at most once per turn (`asked` is the turn's atom). Returns
+  the override map when it has :messages or :send, else nil (the error takes its usual
+  path: reactive compaction, then the run fails)."
+  [client e asked turn sent]
+  (when-let [f (:on-rejected client)]
+    (let [d (ex-data e)]
+      (when (and (not @asked)
+                 (= :provider (:toolnexus/error d))
+                 (not (context-overflow? (:status d) (:body d))))
+        (reset! asked true)
+        (let [ov (f (cond-> {:turn turn :status (:status d) :body (:body d) :messages sent}
+                      (::run client) (assoc :run (::run client))))]
+          (when (and (map? ov) (or (some? (:messages ov)) (some? (:send ov)))) ov))))))
+
+(defonce ^:private run-seq (atom 0))
+
+(defn- run-info
+  "SPEC §8D.1 RunInfo for one run."
+  [client conversation-id]
+  {:id (str "run-" (ktime/now-ms) "-" (swap! run-seq inc))
+   :conversation-id (when-not (str/blank? (str conversation-id)) (str conversation-id))
+   :style (:style client)
+   :host-hooks (if (seq (:harnesses client)) (:toolnexus.harness/host-hooks client) (:hooks client))
+   :ended (atom false)})
+
+(defn- run*
   "Run the agent loop. `ctx` = {:toolkit tk :history [...] :on-event f}.
 
   Returns a RunResult:
@@ -2146,7 +2200,7 @@
                      true (assoc ::agent-files (atom [])))
         ;; SPEC §8D.1: the toolkit the loop runs, passed through every layered harness
         ;; (a no-op, and nil stays nil, when there is none).
-        toolkit    (harness/apply-tools client toolkit)
+        toolkit    (harness/apply-tools client toolkit (::run client))
         anthropic? (= "anthropic" (:style client))
         system     (system-message client toolkit)
         ;; §0.7 schema comes from toolnexus.adapter — one source of truth for
@@ -2225,10 +2279,16 @@
         ;; §8 ordering: the hook sees (and may replace) the transcript and the
         ;; tool list BEFORE the body is assembled, so :request-params and
         ;; :body-transform both run downstream of it.
-        (let [hooked  (before-llm! client messages tools turn)
-              messages (first hooked)
-              tools    (second hooked)
-              turn-model (nth hooked 2)
+        (let [hooked  (before-llm* client messages tools turn)
+              messages (:messages hooked)
+              tools    (:tools hooked)
+              turn-model (:model hooked)
+              ;; SPEC §8D.1: `cur` is what this call sends. :send (a hook's
+              ;; LLMOverride.Send) rides to the wire for THIS call only; an
+              ;; :on-rejected retry may replace either; a reactive compaction drops
+              ;; the send. `messages` stays the loop's working transcript.
+              cur     (atom {:base messages :send (:send hooked)})
+              asked   (atom false)
               ;; §8A: the canonical transcript becomes wire messages HERE, so
               ;; `messages` (and therefore RunResult.messages, the store and
               ;; `translate`) never sees a synthetic user turn or a provider
@@ -2239,10 +2299,23 @@
               [sent messages] (send-compacting
                                client breaker messages tools turn-model turn
                                (fn [msgs]
-                                 (let [wire (content/build-wire msgs (wire-opts client))]
-                                   (if (:error wire)
-                                     {:wire wire}
-                                     {:resp (llm-call client turn-model system (:messages wire) tools)}))))
+                                 (when-not (identical? msgs (:base @cur))
+                                   (reset! cur {:base msgs :send nil}))
+                                 (loop []
+                                   (let [{:keys [base send]} @cur
+                                         wire (content/build-wire (if (some? send) send base) (wire-opts client))]
+                                     (if (:error wire)
+                                       {:wire wire}
+                                       (let [r (try {:resp (llm-call client turn-model system (:messages wire) tools)}
+                                                    (catch Throwable e
+                                                      (if-let [ov (rejected-override client e asked turn (if (some? send) send base))]
+                                                        (do (swap! cur (fn [c] (cond-> c
+                                                                                 (some? (:messages ov)) (assoc :base (vec (:messages ov)))
+                                                                                 (some? (:send ov))     (assoc :send (vec (:send ov))))))
+                                                            ::again)
+                                                        (throw e))))]
+                                         (if (= ::again r) (recur) r)))))))
+              messages (:base @cur)
               wire    (:wire sent)]
           (if wire
             (let [r (finish! (assoc (content-error-result client wire messages tool-calls turns usage) :model last-model))]
@@ -2250,7 +2323,7 @@
               r)
             (let [[body turn-model] (:resp sent)
                   usage   (add-usage usage client (:usage body))
-                  _       (after-llm! client body turn turn-model)
+                  _       (after-llm! client body turn turn-model (add-usage zero-usage client (:usage body)))
                   _       (emit! on-event {:type "usage" :usage usage})
                   turns   (inc turns)
                   msg     (assistant-message client body)
@@ -2380,6 +2453,25 @@
                (catch Throwable _ nil))))
       (throw e)))))
 
+
+(defn run
+  "Run the agent loop (see `run*` above for the context map and the RunResult).
+
+  SPEC §8D.1: every run gets a RunInfo, `{:id :conversation-id :style :host-hooks
+  :ended}`, put under :run on each hook event and on the ToolContext of a
+  :context? tool. With a harness layered on the client, the harness's :tools-for-run
+  receives it, and its :end-run is called synchronously when the run returns (the
+  info's :ended atom is true by then), however the run ended. With no harness
+  nothing else changes."
+  [client prompt {:keys [conversation-id] :as ctx}]
+  (let [info (run-info client conversation-id)
+        c    (assoc client ::run info)]
+    (if (empty? (:harnesses client))
+      (run* c prompt ctx)
+      (try (run* c prompt ctx)
+           (finally
+             (reset! (:ended info) true)
+             (harness/end-run! client info))))))
 
 (defn ask
   "`run`, remembering the conversation (§conversation-store) — the id-keyed
