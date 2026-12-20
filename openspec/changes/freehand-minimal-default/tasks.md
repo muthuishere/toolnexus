@@ -11,7 +11,7 @@
 - [x] 2.6 First-message context block (environment, skills with paths, tools line, attachments); core catalog suppressed; `tn-tool list [PREFIX]`
 - [x] 2.7 Attachments: blobs, stored/input forms, image validation, host RunParts, style-unsupported kinds as notes, bridged tool parts saved
 - [x] 2.8 Host options: StateDir (durable, per conversation), ExcludeEnv, TranscriptPathInShell, host budgets win; resumed conversation
-- [x] 2.9 Style conversion of items for openai, anthropic, gemini; streaming still emits events (Go: openai + anthropic; Go has no gemini loop, so gemini conversion is N/A in Go and stays a task for ports with one)
+- [x] 2.9 Style conversion of items for openai, anthropic, gemini; streaming still emits events (openai + anthropic; no port has a gemini client loop, Gemini is a schema adapter only per SPEC §0 item 7, so gemini conversion is N/A everywhere)
 - [x] 2.10 e2e suite updated to the new contract (one tool, transcript edit, meter, attachments, resume) with mutation check
 - [x] 2.11 Request-size comparison re-recorded; freehandhistory/freehandspike examples and expected outputs updated
 
