@@ -185,3 +185,61 @@
 (deftest part-supported
   (is (true? (content/part-supported? "openai" {:type "image" :mimeType "image/png" :data "AAAA"})))
   (is (false? (boolean (content/part-supported? "anthropic" {:type "video" :mimeType "video/mp4" :data "AAAA"})))))
+
+(defn- custom [n f]
+  (tool/tool {:name n :source "custom" :description n :input-schema {:type "object"} :execute f}))
+
+(def ^:private guarded-cmd "tn-tool call guarded 2>&1; echo \"rc=$?\"")
+
+(deftest host-hooks-reach-tn-tool-through-create-client-and-with-harness
+  (doseq [how [:create-client-harness :with-harness]]
+    (let [ran (atom 0)
+          guarded (custom "guarded" (fn [_] (swap! ran inc) (tool/success "ran")))
+          hooks {:before-tool (fn [ev] (when (= "guarded" (:name ev))
+                                         {:result {:output "denied by host policy" :isError true}}))}
+          [gen reqs] (script [(call-bash "c1" guarded-cmd) (say "done")])
+          a (freehand/new-adapter ack)
+          c (if (= how :with-harness)
+              (client/with-harness (hostc gen :hooks hooks) a)
+              (hostc gen :hooks hooks :harness a))
+          r (client/run c "go" {:toolkit (tool/toolkit [guarded])})
+          out (tool-msg (last @reqs) "c1")]
+      (is (= "done" (:text r)) (str how))
+      (is (and (str/includes? out "denied by host policy") (str/includes? out "rc=1"))
+          (str how ": the host before-tool must gate the bridged call: " (pr-str out)))
+      (is (zero? @ran) (str how ": a denied tool ran")))))
+
+(deftest host-hooks-are-per-client-for-one-adapter
+  (let [ran (atom 0)
+        guarded (custom "guarded" (fn [_] (swap! ran inc) (tool/success "ran")))
+        deny {:before-tool (fn [ev] (when (= "guarded" (:name ev))
+                                      {:result {:output "client A denies" :isError true}}))}
+        a (freehand/new-adapter ack)
+        [gen-a reqs-a] (script [(call-bash "c1" guarded-cmd) (say "done")])
+        [gen-b reqs-b] (script [(call-bash "c1" guarded-cmd) (say "done")])
+        ca (client/with-harness (hostc gen-a :hooks deny) a)
+        cb (client/with-harness (hostc gen-b) a)
+        tk (tool/toolkit [guarded])]
+    (is (= "done" (:text (client/run ca "go" {:toolkit tk}))))
+    (is (= "done" (:text (client/run cb "go" {:toolkit tk}))))
+    (let [out-a (tool-msg (last @reqs-a) "c1")
+          out-b (tool-msg (last @reqs-b) "c1")]
+      (is (and (str/includes? out-a "client A denies") (str/includes? out-a "rc=1"))
+          (str "client A's run must pass client A's hooks: " (pr-str out-a)))
+      (is (str/starts-with? out-b "ranrc=0\n") (str "client B's run must not pass client A's hooks: " (pr-str out-b)))
+      (is (= 1 @ran) "guarded ran once (client B only)"))))
+
+(deftest model-tools-stay-model-tools-beside-bash-and-bash-history-are-ignored
+  (let [mk (fn [n] (custom n (fn [_] (tool/success (str n " ran")))))
+        [gen reqs] (script [{:tool-calls [{:id "c1" :name "write_plan" :arguments {}}]}
+                            (call-bash "c2" "tn-tool list")
+                            (say "done")])
+        c (freehand/attach (hostc gen) (assoc ack :model-tools ["write_plan" "bash" "history" "missing"]))
+        r (client/run c "go" {:toolkit (tool/toolkit [(mk "write_plan") (mk "other_a") (mk "other_b")])})
+        last-req (last @reqs)
+        listed (tool-msg last-req "c2")]
+    (is (= "done" (:text r)))
+    (is (= #{"bash" "write_plan"} (tool-names-of (first @reqs))))
+    (is (str/includes? (pr-str (:messages (first @reqs))) "2 more tools are reachable from bash") "the tools line counts only the bridged tools")
+    (is (= "write_plan ran" (tool-msg last-req "c1")))
+    (is (and (not (str/includes? listed "write_plan")) (str/includes? listed "other_a")) (pr-str listed))))
