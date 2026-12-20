@@ -77,6 +77,11 @@ type RunInfo struct {
 	ConversationID string
 	// Style is the client's provider style.
 	Style ClientStyle
+	// HostHooks are the host's own hooks on the client running this run, before
+	// any harness's hooks were chained on (nil when none). A harness that runs
+	// tool calls on the model's behalf (freehand's tn-tool) gates them with these,
+	// so they are per run and per client, however the harness was layered.
+	HostHooks *Hooks
 }
 
 type runInfoKey struct{}
@@ -108,7 +113,7 @@ func withConversationID(ctx context.Context, id string) context.Context {
 // that keyed state to the run (RunTools, context.AfterFunc) sees the run end
 // even when the host's context never ends. Without a harness cancel is a no-op.
 func (c *Client) startRun(ctx context.Context) (context.Context, context.CancelFunc) {
-	ctx = withRunInfo(ctx, c.opts.Style)
+	ctx = withRunInfo(ctx, c.opts.Style, c.hostHooks)
 	if len(c.harnesses) == 0 {
 		return ctx, func() {}
 	}
@@ -132,7 +137,7 @@ type RunEnder interface {
 }
 
 // withRunInfo sets a fresh RunInfo (an outer one is replaced).
-func withRunInfo(ctx context.Context, style ClientStyle) context.Context {
+func withRunInfo(ctx context.Context, style ClientStyle, hostHooks *Hooks) context.Context {
 	if ctx == nil { // Run/Ask accept a nil ctx (treated as Background)
 		ctx = context.Background()
 	}
@@ -140,7 +145,7 @@ func withRunInfo(ctx context.Context, style ClientStyle) context.Context {
 	if style == "" {
 		style = StyleOpenAI
 	}
-	return context.WithValue(ctx, runInfoKey{}, RunInfo{ID: fmt.Sprintf("run-%d-%d", time.Now().UnixNano(), runSeq.Add(1)), ConversationID: conv, Style: style})
+	return context.WithValue(ctx, runInfoKey{}, RunInfo{ID: fmt.Sprintf("run-%d-%d", time.Now().UnixNano(), runSeq.Add(1)), ConversationID: conv, Style: style, HostHooks: hostHooks})
 }
 
 // RunTools is optional: a harness that implements it gets the run's context
@@ -310,7 +315,11 @@ func (c *Client) WithHarness(h Harness) *Client {
 		return c
 	}
 	hs := append(append([]Harness{}, c.harnesses...), h)
-	return &Client{opts: applyHarness(c.opts, h), http: c.http, store: c.store, registry: c.registry, harnesses: hs}
+	host := c.hostHooks
+	if len(c.harnesses) == 0 {
+		host = c.opts.Hooks
+	}
+	return &Client{opts: applyHarness(c.opts, h), http: c.http, store: c.store, registry: c.registry, harnesses: hs, hostHooks: host}
 }
 
 // Close closes every harness layered on this client (idempotent harnesses make this
@@ -340,20 +349,8 @@ func (c *Client) withHarnessTools(ctx context.Context, tk *Toolkit) *Toolkit {
 	return tk
 }
 
-// HostHooksUser is optional: a harness that implements it is told the hooks the
-// client had before the harness's own were chained on (the host's, plus those of
-// harnesses layered earlier), when it is layered with ClientOptions.Harness or
-// WithHarness. Freehand passes them to calls made through tn-tool, so wrapping an
-// adapter never silently skips the host's permission hooks.
-type HostHooksUser interface {
-	UseHostHooks(h *Hooks)
-}
-
 // applyHarness merges h into opts without overwriting anything the host set.
 func applyHarness(opts ClientOptions, h Harness) ClientOptions {
-	if u, ok := h.(HostHooksUser); ok {
-		u.UseHostHooks(opts.Hooks)
-	}
 	opts.Hooks = ChainHooks(opts.Hooks, h.Hooks())
 	opts.SystemPrompt = h.Prompt(opts.SystemPrompt)
 	if ov := h.ClientOverrides(); ov != nil {

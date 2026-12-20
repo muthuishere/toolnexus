@@ -163,10 +163,11 @@ type Options struct {
 	// Deprecated: the default surface already drops them; only KeepTools reads it.
 	HideOtherBuiltins bool
 	// Hooks gate calls made through tn-tool (BeforeTool, then the tool, then
-	// AfterTool; ids <bash call id>.<n>, ParentID the bash call id). The client the
-	// adapter is layered on (Attach, ClientOptions.Harness, WithHarness) hands over
-	// its hooks; a non-nil Hooks overrides them. With neither, tn-tool calls run
-	// directly.
+	// AfterTool; ids <bash call id>.<n>, ParentID the bash call id). By default a
+	// run's tn-tool calls pass the host hooks of the client running it
+	// (RunInfo.HostHooks), however the adapter was layered (Attach,
+	// ClientOptions.Harness, WithHarness); a non-nil Hooks overrides them. With
+	// neither, tn-tool calls run directly.
 	Hooks *tn.Hooks
 	// PruneEveryTurns batches history drops (KeepTools, KeepHistoryTool): applied at
 	// most once per this many model calls (0 = 4; 1 = next call).
@@ -241,7 +242,6 @@ type Adapter struct {
 	mu        sync.Mutex
 	bridge    *bridge
 	bridgeErr error        // set once the bridge failed to start
-	hostHooks *tn.Hooks    // the host client's (UseHostHooks)
 	seq       atomic.Int64 // numbers bridged calls (<parent>.<n>), per adapter
 	fallback  sync.Once    // one warning when the bridge cannot start
 	stateWarn sync.Once    // one warning when a state directory cannot be made
@@ -287,7 +287,7 @@ func New(o Options) (*Adapter, error) {
 
 // HooksNotice is printed to stderr once per process by New when Options.Hooks is
 // nil (Attach does not print it), whatever AcknowledgeTrusted says. The hooks of
-// the client the adapter is later layered on still apply (UseHostHooks).
+// the client running each run still apply (RunInfo.HostHooks).
 const HooksNotice = "toolnexus/freehand: calls made through tn-tool pass Options.Hooks or the hooks of the client the adapter is layered on; with neither they run ungated"
 
 var (
@@ -341,23 +341,17 @@ func Attach(c *tn.Client, o Options) (*tn.Client, error) {
 	return c.WithHarness(a), nil
 }
 
-// UseHostHooks implements tn.HostHooksUser: the client it is layered on (Attach,
-// ClientOptions.Harness or WithHarness) hands over its hooks, which tn-tool calls
-// then pass unless Options.Hooks is set.
-func (a *Adapter) UseHostHooks(h *tn.Hooks) {
-	a.mu.Lock()
-	a.hostHooks = h
-	a.mu.Unlock()
-}
-
-// bridgeHooks are the hooks a tn-tool call passes.
-func (a *Adapter) bridgeHooks() *tn.Hooks {
+// bridgeHooks are the hooks a tn-tool call of the run in ctx passes:
+// Options.Hooks, else the host hooks of the client running that run
+// (RunInfo.HostHooks), however the adapter was layered.
+func (a *Adapter) bridgeHooks(ctx context.Context) *tn.Hooks {
 	if a.o.Hooks != nil {
 		return a.o.Hooks
 	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.hostHooks
+	if ri, ok := tn.RunInfoFrom(ctx); ok {
+		return ri.HostHooks
+	}
+	return nil
 }
 
 // Tools builds the 0.32 building blocks without an adapter: the 0.32 bash tool for

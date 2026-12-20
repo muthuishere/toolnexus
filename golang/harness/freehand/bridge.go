@@ -151,10 +151,10 @@ type bridge struct {
 	mu      sync.Mutex
 	runs    map[string]*bridgeRun
 	seq     *atomic.Int64
-	hooks   func() *tn.Hooks
+	hooks   func(context.Context) *tn.Hooks
 }
 
-func startBridge(seq *atomic.Int64, hooks func() *tn.Hooks) (*bridge, error) {
+func startBridge(seq *atomic.Int64, hooks func(context.Context) *tn.Hooks) (*bridge, error) {
 	tmp, err := os.MkdirTemp("", "toolnexus-freehand-")
 	if err != nil {
 		return nil, err
@@ -425,7 +425,7 @@ func (b *bridge) call(run *bridgeRun, t tn.Tool, args map[string]any) (tn.ToolRe
 	stop := context.AfterFunc(b.ctx, cancel)
 	defer stop()
 	id := fmt.Sprintf("%s.%d", run.parent, b.seq.Add(1))
-	h := b.hooks()
+	h := b.hooks(run.ctx)
 	if h != nil && h.BeforeTool != nil {
 		ov, err := h.BeforeTool(ctx, tn.BeforeToolEvent{Name: t.Name, Args: args, ID: id, ParentID: run.parent, Hints: t.Hints})
 		if err != nil {

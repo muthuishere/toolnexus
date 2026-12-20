@@ -677,11 +677,15 @@ type Client struct {
 	registry *metricsRegistry
 	// harnesses are the layered harness adapters (harness.go); empty => no harness.
 	harnesses []Harness
+	// hostHooks are the host's own hooks, before any harness's were chained on;
+	// each run carries them in RunInfo.HostHooks.
+	hostHooks *Hooks
 }
 
 // CreateClient builds a Client.
 func CreateClient(opts ClientOptions) *Client {
 	var harnesses []Harness
+	hostHooks := opts.Hooks
 	if opts.Harness != nil {
 		harnesses = []Harness{opts.Harness}
 		opts = applyHarness(opts, opts.Harness)
@@ -694,7 +698,7 @@ func CreateClient(opts ClientOptions) *Client {
 	if httpClient == nil {
 		httpClient = http.DefaultClient
 	}
-	return &Client{opts: opts, http: httpClient, store: store, registry: newMetricsRegistry(), harnesses: harnesses}
+	return &Client{opts: opts, http: httpClient, store: store, registry: newMetricsRegistry(), harnesses: harnesses, hostHooks: hostHooks}
 }
 
 // Hooks returns the hooks this client runs around every tool and model call

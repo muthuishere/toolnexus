@@ -84,3 +84,41 @@ func TestModelToolsStayModelTools(t *testing.T) {
 		t.Fatalf("tn-tool list must not list a model tool: %q", got)
 	}
 }
+
+// One adapter layered on two clients: each run's tn-tool calls pass the hooks of
+// the client running it, never the other client's.
+func TestHostHooksArePerClientForOneAdapter(t *testing.T) {
+	ran := 0
+	tk := emptyToolkit(t)
+	tk.Register(tn.Tool{Name: "guarded", Source: tn.SourceCustom, Description: "denied by client A only",
+		Execute: func(map[string]any, *tn.ToolContext) (tn.ToolResult, error) {
+			ran++
+			return tn.ToolResult{Output: "ran"}, nil
+		}})
+	deny := &tn.Hooks{BeforeTool: func(_ context.Context, ev tn.BeforeToolEvent) (*tn.ToolOverride, error) {
+		if ev.Name == "guarded" {
+			return nil, errors.New("client A denies")
+		}
+		return nil, nil
+	}}
+	a := newHarness(t, freehand.Options{})
+	defer a.Close()
+	sA := &script{steps: []tn.InProcessResponse{callBash("c1", `tn-tool call guarded 2>&1; echo "rc=$?"`), say("done")}}
+	sB := &script{steps: []tn.InProcessResponse{callBash("c1", `tn-tool call guarded 2>&1; echo "rc=$?"`), say("done")}}
+	cA := tn.CreateInProcessClient(tn.InProcessOptions{Model: "m", Generate: sA.gen, Hooks: deny, Harness: a})
+	cB := tn.CreateInProcessClient(tn.InProcessOptions{Model: "m", Generate: sB.gen}).WithHarness(a) // layered last, no hooks
+	for _, c := range []*tn.Client{cA, cB} {
+		if res, err := c.Run(context.Background(), "go", tk); err != nil || res.Status != "done" {
+			t.Fatalf("run %q %v", res.Status, err)
+		}
+	}
+	if got := toolMsg(sA.reqs[len(sA.reqs)-1], "c1"); got != "tn-tool: hook error: client A denies\nrc=1\n" {
+		t.Fatalf("client A's run must pass client A's hooks: %q", got)
+	}
+	if got := toolMsg(sB.reqs[len(sB.reqs)-1], "c1"); got != "ranrc=0\n" {
+		t.Fatalf("client B's run must not pass client A's hooks: %q", got)
+	}
+	if ran != 1 {
+		t.Fatalf("guarded ran %d times, want 1 (client B only)", ran)
+	}
+}
