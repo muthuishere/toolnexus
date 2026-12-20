@@ -657,3 +657,65 @@ async def test_streamed_meter_note(tmp_path):
     notes = [m["content"] for m in seen[1] if m["role"] == "user" and str(m["content"]).startswith("[harness] turn 1 | context 100 tokens")]
     assert len(notes) == 1 and "out 3" in notes[0]
     await c.close()
+
+async def test_host_hooks_deny_through_client_harness_option_and_with_harness():
+    ran = []
+    t = tool("guarded", lambda a, c: (ran.append(1), ToolResult(output="ran", is_error=False))[1])
+
+    def deny(ev):
+        if ev["name"] == "guarded":
+            return {"result": ToolResult(output="denied by host policy", is_error=True)}
+
+    for how in ("harness=", "with_harness"):
+        del ran[:]
+        s = Script([bash("c1", 'tn-tool call guarded 2>&1; echo "rc=$?"'), say("done")])
+        a = mk()
+        if how == "with_harness":
+            c = create_in_process_client(model="m", generate=s.gen, hooks={"before_tool": deny}).with_harness(a)
+        else:
+            c = create_in_process_client(model="m", generate=s.gen, hooks={"before_tool": deny}, harness=a)
+        await c.run("go", await kit(t))
+        await c.close()
+        out = tool_msg(s.reqs[-1], "c1")
+        assert "denied by host policy" in out and "rc=1" in out, f"{how}: the host before_tool must gate the bridged call: {out!r}"
+        assert not ran, f"{how}: a denied tool ran"
+
+
+async def test_host_hooks_are_per_client_for_one_adapter():
+    ran = []
+    t = tool("guarded", lambda a, c: (ran.append(1), ToolResult(output="ran", is_error=False))[1])
+
+    def deny(ev):
+        if ev["name"] == "guarded":
+            return {"result": ToolResult(output="client A denies", is_error=True)}
+
+    a = mk()
+    sa = Script([bash("c1", 'tn-tool call guarded 2>&1; echo "rc=$?"'), say("done")])
+    sb = Script([bash("c1", 'tn-tool call guarded 2>&1; echo "rc=$?"'), say("done")])
+    ca = create_in_process_client(model="m", generate=sa.gen, hooks={"before_tool": deny}, harness=a)
+    cb = create_in_process_client(model="m", generate=sb.gen).with_harness(a)  # layered last, no hooks
+    for c in (ca, cb):
+        await c.run("go", await kit(t))
+    out_a, out_b = tool_msg(sa.reqs[-1], "c1"), tool_msg(sb.reqs[-1], "c1")
+    assert "client A denies" in out_a and "rc=1" in out_a, f"client A's run must pass client A's hooks: {out_a!r}"
+    assert out_b.startswith("ranrc=0\n"), f"client B's run must not pass client A's hooks: {out_b!r}"
+    assert len(ran) == 1, "guarded runs once (client B only)"
+    a.close()
+
+
+async def test_model_tools_stay_model_tools_beside_bash_and_bash_history_are_ignored():
+    tk = await kit()
+    for n in ("write_plan", "other_a", "other_b"):
+        tk.register(tool(n, lambda a, c, n=n: ToolResult(output=n + " ran", is_error=False), desc=n))
+    s = Script([{"tool_calls": [{"id": "c1", "name": "write_plan", "arguments": {}}]}, bash("c2", "tn-tool list"), say("done")])
+    a = mk(model_tools=["write_plan", "bash", "history", "missing"])
+    c = create_in_process_client(model="m", generate=s.gen).with_harness(a)
+    res = await c.run("go", tk)
+    await c.close()
+    assert res.status == "done"
+    assert ",".join(sorted(tool_names(s.reqs[0]))) == "bash,write_plan"
+    first = json.dumps(s.reqs[0]["messages"])
+    assert "2 more tools are reachable from bash" in first, "the tools line counts only the bridged tools"
+    assert tool_msg(s.reqs[-1], "c1") == "write_plan ran"
+    listed = tool_msg(s.reqs[-1], "c2")
+    assert "write_plan" not in listed and "other_a" in listed
