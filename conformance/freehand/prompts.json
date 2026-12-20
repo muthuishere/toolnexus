@@ -1,0 +1,776 @@
+{
+  "file": "prompts.json",
+  "description": "Pinned prompt texts, tool definitions and prompt composition (SPEC 8D freehand, system prompt, one tool, history).",
+  "cases": [
+    {
+      "name": "const SystemPrompt",
+      "op": "const",
+      "input": {
+        "name": "SystemPrompt"
+      },
+      "expected": "You are a coding agent running inside a minimal framework: one loop sends this conversation to you, runs the tool you call, and appends its result. Nothing else is decided for you. How you approach the task, how you use your context and when you stop are yours to manage; do the task as efficiently and accurately as you can.\n\nTool: bash. Set timeout_s for a slow command; for a long job, start it detached and log to a file (nohup CMD > LOG 2>&1 &), then read the log later.\n\nYour context is the file {transcript_path}, written by the framework after every turn. You can edit it with bash to remove, shorten or reorganize anything; if the file changed, your version is what is sent next. Keep it small and relevant. To look at an image, add {\"type\":\"image\",\"url\":\"file:///path/to/image.png\"} as a part of an item in that file; you will see it on the next turn.\n\nAfter every turn the framework appends one line with the turn number, the context size, tokens and cost so far, and elapsed time. When the task is done, reply without calling a tool: that reply ends the task, so say what was produced and where."
+    },
+    {
+      "name": "const SystemPromptWithHistory",
+      "op": "const",
+      "input": {
+        "name": "SystemPromptWithHistory"
+      },
+      "expected": "You are a coding agent running inside a minimal framework: one loop sends this conversation to you, runs the tool you call, and appends its result. Nothing else is decided for you. How you approach the task, how you use your context and when you stop are yours to manage; do the task as efficiently and accurately as you can.\n\nTool: bash. Set timeout_s for a slow command; for a long job, start it detached and log to a file (nohup CMD > LOG 2>&1 &), then read the log later.\n\nYour context is the file {transcript_path}, written by the framework after every turn. You can edit it with bash to remove, shorten or reorganize anything; if the file changed, your version is what is sent next. Keep it small and relevant. To look at an image, add {\"type\":\"image\",\"url\":\"file:///path/to/image.png\"} as a part of an item in that file; you will see it on the next turn.\n\nYour context is also yours to prune with the history tool: history drop=[call ids] stubs those tool results.\n\nAfter every turn the framework appends one line with the turn number, the context size, tokens and cost so far, and elapsed time. When the task is done, reply without calling a tool: that reply ends the task, so say what was produced and where."
+    },
+    {
+      "name": "const HistorySentence",
+      "op": "const",
+      "input": {
+        "name": "HistorySentence"
+      },
+      "expected": "Your context is also yours to prune with the history tool: history drop=[call ids] stubs those tool results."
+    },
+    {
+      "name": "const KeepToolsPrompt",
+      "op": "const",
+      "input": {
+        "name": "KeepToolsPrompt"
+      },
+      "expected": "You have one tool, bash, for a persistent shell-like environment: run commands, write scripts, inspect files. Set a timeout_seconds for slow commands. Your context is yours to manage: when old tool output is no longer needed, call history with drop=[call ids] to replace those results with stubs. Work until the task is done, then answer briefly."
+    },
+    {
+      "name": "const KeepToolsAdapterPrompt",
+      "op": "const",
+      "input": {
+        "name": "KeepToolsAdapterPrompt"
+      },
+      "expected": "You also have bash, for running shell commands, writing scripts and inspecting files (set timeout_seconds for slow commands). Your context is yours to manage: when old tool output is no longer needed, call history with drop=[call ids] to replace those results with short stubs. Work until the task is done, then answer briefly."
+    },
+    {
+      "name": "const BashDescription",
+      "op": "const",
+      "input": {
+        "name": "BashDescription"
+      },
+      "expected": "Run a shell command; returns its combined stdout and stderr, then a line [exit N, S.Ss] (or [killed after Ts timeout]). Set timeout_s for a slow command; for a long job run nohup CMD > LOG 2>&1 & and read LOG later."
+    },
+    {
+      "name": "const BashLegacyDescription",
+      "op": "const",
+      "input": {
+        "name": "BashLegacyDescription"
+      },
+      "expected": "Run a shell command; returns combined stdout/stderr."
+    },
+    {
+      "name": "const SkillsHeader",
+      "op": "const",
+      "input": {
+        "name": "SkillsHeader"
+      },
+      "expected": "Skills (read a skill's SKILL.md when a task matches):"
+    },
+    {
+      "name": "const AttachmentsHeader",
+      "op": "const",
+      "input": {
+        "name": "AttachmentsHeader"
+      },
+      "expected": "Attachments (files on disk, open them from bash):"
+    },
+    {
+      "name": "const TranscriptPlaceholder",
+      "op": "const",
+      "input": {
+        "name": "TranscriptPlaceholder"
+      },
+      "expected": "{transcript_path}"
+    },
+    {
+      "name": "const HooksNotice",
+      "op": "const",
+      "input": {
+        "name": "HooksNotice"
+      },
+      "expected": "toolnexus/freehand: calls made through tn-tool pass Options.Hooks or the hooks of the client the adapter is layered on; with neither they run ungated"
+    },
+    {
+      "name": "tools line without servers",
+      "op": "tools_line",
+      "input": {
+        "n": 3,
+        "servers": []
+      },
+      "expected": "3 more tools are reachable from bash: tn-tool list [PREFIX] to see them, tn-tool help NAME for one's input, tn-tool call NAME '<json>' to call one."
+    },
+    {
+      "name": "tools line one server",
+      "op": "tools_line",
+      "input": {
+        "n": 1,
+        "servers": [
+          "files"
+        ]
+      },
+      "expected": "1 more tools are reachable from bash (files): tn-tool list [PREFIX] to see them, tn-tool help NAME for one's input, tn-tool call NAME '<json>' to call one."
+    },
+    {
+      "name": "tools line several servers",
+      "op": "tools_line",
+      "input": {
+        "n": 12,
+        "servers": [
+          "files",
+          "github",
+          "z-é"
+        ]
+      },
+      "expected": "12 more tools are reachable from bash (files, github, z-é): tn-tool list [PREFIX] to see them, tn-tool help NAME for one's input, tn-tool call NAME '<json>' to call one."
+    },
+    {
+      "name": "tools line zero tools",
+      "op": "tools_line",
+      "input": {
+        "n": 0,
+        "servers": []
+      },
+      "expected": "0 more tools are reachable from bash: tn-tool list [PREFIX] to see them, tn-tool help NAME for one's input, tn-tool call NAME '<json>' to call one."
+    },
+    {
+      "name": "core text default",
+      "op": "core_text",
+      "input": {},
+      "expected": "You are a coding agent running inside a minimal framework: one loop sends this conversation to you, runs the tool you call, and appends its result. Nothing else is decided for you. How you approach the task, how you use your context and when you stop are yours to manage; do the task as efficiently and accurately as you can.\n\nTool: bash. Set timeout_s for a slow command; for a long job, start it detached and log to a file (nohup CMD > LOG 2>&1 &), then read the log later.\n\nYour context is the file {transcript_path}, written by the framework after every turn. You can edit it with bash to remove, shorten or reorganize anything; if the file changed, your version is what is sent next. Keep it small and relevant. To look at an image, add {\"type\":\"image\",\"url\":\"file:///path/to/image.png\"} as a part of an item in that file; you will see it on the next turn.\n\nAfter every turn the framework appends one line with the turn number, the context size, tokens and cost so far, and elapsed time. When the task is done, reply without calling a tool: that reply ends the task, so say what was produced and where."
+    },
+    {
+      "name": "core text keep history tool",
+      "op": "core_text",
+      "input": {
+        "keepHistoryTool": true
+      },
+      "expected": "You are a coding agent running inside a minimal framework: one loop sends this conversation to you, runs the tool you call, and appends its result. Nothing else is decided for you. How you approach the task, how you use your context and when you stop are yours to manage; do the task as efficiently and accurately as you can.\n\nTool: bash. Set timeout_s for a slow command; for a long job, start it detached and log to a file (nohup CMD > LOG 2>&1 &), then read the log later.\n\nYour context is the file {transcript_path}, written by the framework after every turn. You can edit it with bash to remove, shorten or reorganize anything; if the file changed, your version is what is sent next. Keep it small and relevant. To look at an image, add {\"type\":\"image\",\"url\":\"file:///path/to/image.png\"} as a part of an item in that file; you will see it on the next turn.\n\nYour context is also yours to prune with the history tool: history drop=[call ids] stubs those tool results.\n\nAfter every turn the framework appends one line with the turn number, the context size, tokens and cost so far, and elapsed time. When the task is done, reply without calling a tool: that reply ends the task, so say what was produced and where."
+    },
+    {
+      "name": "core text custom prompt wins",
+      "op": "core_text",
+      "input": {
+        "keepHistoryTool": true,
+        "prompt": "MINE {transcript_path}"
+      },
+      "expected": "MINE {transcript_path}"
+    },
+    {
+      "name": "core text KeepTools",
+      "op": "core_text",
+      "input": {
+        "keepTools": true
+      },
+      "expected": "You also have bash, for running shell commands, writing scripts and inspecting files (set timeout_seconds for slow commands). Your context is yours to manage: when old tool output is no longer needed, call history with drop=[call ids] to replace those results with short stubs. Work until the task is done, then answer briefly."
+    },
+    {
+      "name": "core text KeepTools hide other builtins",
+      "op": "core_text",
+      "input": {
+        "hideOtherBuiltins": true,
+        "keepTools": true
+      },
+      "expected": "You have one tool, bash, for a persistent shell-like environment: run commands, write scripts, inspect files. Set a timeout_seconds for slow commands. Your context is yours to manage: when old tool output is no longer needed, call history with drop=[call ids] to replace those results with stubs. Work until the task is done, then answer briefly."
+    },
+    {
+      "name": "core text KeepTools custom prompt",
+      "op": "core_text",
+      "input": {
+        "keepTools": true,
+        "prompt": "MINE"
+      },
+      "expected": "MINE"
+    },
+    {
+      "name": "core text hideOtherBuiltins alone is ignored",
+      "op": "core_text",
+      "input": {
+        "hideOtherBuiltins": true
+      },
+      "expected": "You are a coding agent running inside a minimal framework: one loop sends this conversation to you, runs the tool you call, and appends its result. Nothing else is decided for you. How you approach the task, how you use your context and when you stop are yours to manage; do the task as efficiently and accurately as you can.\n\nTool: bash. Set timeout_s for a slow command; for a long job, start it detached and log to a file (nohup CMD > LOG 2>&1 &), then read the log later.\n\nYour context is the file {transcript_path}, written by the framework after every turn. You can edit it with bash to remove, shorten or reorganize anything; if the file changed, your version is what is sent next. Keep it small and relevant. To look at an image, add {\"type\":\"image\",\"url\":\"file:///path/to/image.png\"} as a part of an item in that file; you will see it on the next turn.\n\nAfter every turn the framework appends one line with the turn number, the context size, tokens and cost so far, and elapsed time. When the task is done, reply without calling a tool: that reply ends the task, so say what was produced and where."
+    },
+    {
+      "name": "compose host prompt mode ",
+      "op": "compose",
+      "input": {
+        "base": "HOST PROMPT",
+        "options": {
+          "promptMode": ""
+        },
+        "transcriptPath": "/state/transcript.json"
+      },
+      "expected": "HOST PROMPT\n\nYou are a coding agent running inside a minimal framework: one loop sends this conversation to you, runs the tool you call, and appends its result. Nothing else is decided for you. How you approach the task, how you use your context and when you stop are yours to manage; do the task as efficiently and accurately as you can.\n\nTool: bash. Set timeout_s for a slow command; for a long job, start it detached and log to a file (nohup CMD > LOG 2>&1 &), then read the log later.\n\nYour context is the file /state/transcript.json, written by the framework after every turn. You can edit it with bash to remove, shorten or reorganize anything; if the file changed, your version is what is sent next. Keep it small and relevant. To look at an image, add {\"type\":\"image\",\"url\":\"file:///path/to/image.png\"} as a part of an item in that file; you will see it on the next turn.\n\nAfter every turn the framework appends one line with the turn number, the context size, tokens and cost so far, and elapsed time. When the task is done, reply without calling a tool: that reply ends the task, so say what was produced and where."
+    },
+    {
+      "name": "compose empty host prompt mode ",
+      "op": "compose",
+      "input": {
+        "base": "",
+        "options": {
+          "promptMode": ""
+        },
+        "transcriptPath": "/state/transcript.json"
+      },
+      "expected": "You are a coding agent running inside a minimal framework: one loop sends this conversation to you, runs the tool you call, and appends its result. Nothing else is decided for you. How you approach the task, how you use your context and when you stop are yours to manage; do the task as efficiently and accurately as you can.\n\nTool: bash. Set timeout_s for a slow command; for a long job, start it detached and log to a file (nohup CMD > LOG 2>&1 &), then read the log later.\n\nYour context is the file /state/transcript.json, written by the framework after every turn. You can edit it with bash to remove, shorten or reorganize anything; if the file changed, your version is what is sent next. Keep it small and relevant. To look at an image, add {\"type\":\"image\",\"url\":\"file:///path/to/image.png\"} as a part of an item in that file; you will see it on the next turn.\n\nAfter every turn the framework appends one line with the turn number, the context size, tokens and cost so far, and elapsed time. When the task is done, reply without calling a tool: that reply ends the task, so say what was produced and where."
+    },
+    {
+      "name": "compose host prompt mode append",
+      "op": "compose",
+      "input": {
+        "base": "HOST PROMPT",
+        "options": {
+          "promptMode": "append"
+        },
+        "transcriptPath": "/state/transcript.json"
+      },
+      "expected": "HOST PROMPT\n\nYou are a coding agent running inside a minimal framework: one loop sends this conversation to you, runs the tool you call, and appends its result. Nothing else is decided for you. How you approach the task, how you use your context and when you stop are yours to manage; do the task as efficiently and accurately as you can.\n\nTool: bash. Set timeout_s for a slow command; for a long job, start it detached and log to a file (nohup CMD > LOG 2>&1 &), then read the log later.\n\nYour context is the file /state/transcript.json, written by the framework after every turn. You can edit it with bash to remove, shorten or reorganize anything; if the file changed, your version is what is sent next. Keep it small and relevant. To look at an image, add {\"type\":\"image\",\"url\":\"file:///path/to/image.png\"} as a part of an item in that file; you will see it on the next turn.\n\nAfter every turn the framework appends one line with the turn number, the context size, tokens and cost so far, and elapsed time. When the task is done, reply without calling a tool: that reply ends the task, so say what was produced and where."
+    },
+    {
+      "name": "compose empty host prompt mode append",
+      "op": "compose",
+      "input": {
+        "base": "",
+        "options": {
+          "promptMode": "append"
+        },
+        "transcriptPath": "/state/transcript.json"
+      },
+      "expected": "You are a coding agent running inside a minimal framework: one loop sends this conversation to you, runs the tool you call, and appends its result. Nothing else is decided for you. How you approach the task, how you use your context and when you stop are yours to manage; do the task as efficiently and accurately as you can.\n\nTool: bash. Set timeout_s for a slow command; for a long job, start it detached and log to a file (nohup CMD > LOG 2>&1 &), then read the log later.\n\nYour context is the file /state/transcript.json, written by the framework after every turn. You can edit it with bash to remove, shorten or reorganize anything; if the file changed, your version is what is sent next. Keep it small and relevant. To look at an image, add {\"type\":\"image\",\"url\":\"file:///path/to/image.png\"} as a part of an item in that file; you will see it on the next turn.\n\nAfter every turn the framework appends one line with the turn number, the context size, tokens and cost so far, and elapsed time. When the task is done, reply without calling a tool: that reply ends the task, so say what was produced and where."
+    },
+    {
+      "name": "compose host prompt mode prepend",
+      "op": "compose",
+      "input": {
+        "base": "HOST PROMPT",
+        "options": {
+          "promptMode": "prepend"
+        },
+        "transcriptPath": "/state/transcript.json"
+      },
+      "expected": "You are a coding agent running inside a minimal framework: one loop sends this conversation to you, runs the tool you call, and appends its result. Nothing else is decided for you. How you approach the task, how you use your context and when you stop are yours to manage; do the task as efficiently and accurately as you can.\n\nTool: bash. Set timeout_s for a slow command; for a long job, start it detached and log to a file (nohup CMD > LOG 2>&1 &), then read the log later.\n\nYour context is the file /state/transcript.json, written by the framework after every turn. You can edit it with bash to remove, shorten or reorganize anything; if the file changed, your version is what is sent next. Keep it small and relevant. To look at an image, add {\"type\":\"image\",\"url\":\"file:///path/to/image.png\"} as a part of an item in that file; you will see it on the next turn.\n\nAfter every turn the framework appends one line with the turn number, the context size, tokens and cost so far, and elapsed time. When the task is done, reply without calling a tool: that reply ends the task, so say what was produced and where.\n\nHOST PROMPT"
+    },
+    {
+      "name": "compose empty host prompt mode prepend",
+      "op": "compose",
+      "input": {
+        "base": "",
+        "options": {
+          "promptMode": "prepend"
+        },
+        "transcriptPath": "/state/transcript.json"
+      },
+      "expected": "You are a coding agent running inside a minimal framework: one loop sends this conversation to you, runs the tool you call, and appends its result. Nothing else is decided for you. How you approach the task, how you use your context and when you stop are yours to manage; do the task as efficiently and accurately as you can.\n\nTool: bash. Set timeout_s for a slow command; for a long job, start it detached and log to a file (nohup CMD > LOG 2>&1 &), then read the log later.\n\nYour context is the file /state/transcript.json, written by the framework after every turn. You can edit it with bash to remove, shorten or reorganize anything; if the file changed, your version is what is sent next. Keep it small and relevant. To look at an image, add {\"type\":\"image\",\"url\":\"file:///path/to/image.png\"} as a part of an item in that file; you will see it on the next turn.\n\nAfter every turn the framework appends one line with the turn number, the context size, tokens and cost so far, and elapsed time. When the task is done, reply without calling a tool: that reply ends the task, so say what was produced and where."
+    },
+    {
+      "name": "compose host prompt mode replace",
+      "op": "compose",
+      "input": {
+        "base": "HOST PROMPT",
+        "options": {
+          "promptMode": "replace"
+        },
+        "transcriptPath": "/state/transcript.json"
+      },
+      "expected": "You are a coding agent running inside a minimal framework: one loop sends this conversation to you, runs the tool you call, and appends its result. Nothing else is decided for you. How you approach the task, how you use your context and when you stop are yours to manage; do the task as efficiently and accurately as you can.\n\nTool: bash. Set timeout_s for a slow command; for a long job, start it detached and log to a file (nohup CMD > LOG 2>&1 &), then read the log later.\n\nYour context is the file /state/transcript.json, written by the framework after every turn. You can edit it with bash to remove, shorten or reorganize anything; if the file changed, your version is what is sent next. Keep it small and relevant. To look at an image, add {\"type\":\"image\",\"url\":\"file:///path/to/image.png\"} as a part of an item in that file; you will see it on the next turn.\n\nAfter every turn the framework appends one line with the turn number, the context size, tokens and cost so far, and elapsed time. When the task is done, reply without calling a tool: that reply ends the task, so say what was produced and where."
+    },
+    {
+      "name": "compose empty host prompt mode replace",
+      "op": "compose",
+      "input": {
+        "base": "",
+        "options": {
+          "promptMode": "replace"
+        },
+        "transcriptPath": "/state/transcript.json"
+      },
+      "expected": "You are a coding agent running inside a minimal framework: one loop sends this conversation to you, runs the tool you call, and appends its result. Nothing else is decided for you. How you approach the task, how you use your context and when you stop are yours to manage; do the task as efficiently and accurately as you can.\n\nTool: bash. Set timeout_s for a slow command; for a long job, start it detached and log to a file (nohup CMD > LOG 2>&1 &), then read the log later.\n\nYour context is the file /state/transcript.json, written by the framework after every turn. You can edit it with bash to remove, shorten or reorganize anything; if the file changed, your version is what is sent next. Keep it small and relevant. To look at an image, add {\"type\":\"image\",\"url\":\"file:///path/to/image.png\"} as a part of an item in that file; you will see it on the next turn.\n\nAfter every turn the framework appends one line with the turn number, the context size, tokens and cost so far, and elapsed time. When the task is done, reply without calling a tool: that reply ends the task, so say what was produced and where."
+    },
+    {
+      "name": "compose without a transcript path leaves the placeholder",
+      "op": "compose",
+      "input": {
+        "base": "HOST",
+        "options": {},
+        "transcriptPath": ""
+      },
+      "expected": "HOST\n\nYou are a coding agent running inside a minimal framework: one loop sends this conversation to you, runs the tool you call, and appends its result. Nothing else is decided for you. How you approach the task, how you use your context and when you stop are yours to manage; do the task as efficiently and accurately as you can.\n\nTool: bash. Set timeout_s for a slow command; for a long job, start it detached and log to a file (nohup CMD > LOG 2>&1 &), then read the log later.\n\nYour context is the file {transcript_path}, written by the framework after every turn. You can edit it with bash to remove, shorten or reorganize anything; if the file changed, your version is what is sent next. Keep it small and relevant. To look at an image, add {\"type\":\"image\",\"url\":\"file:///path/to/image.png\"} as a part of an item in that file; you will see it on the next turn.\n\nAfter every turn the framework appends one line with the turn number, the context size, tokens and cost so far, and elapsed time. When the task is done, reply without calling a tool: that reply ends the task, so say what was produced and where."
+    },
+    {
+      "name": "compose replaces the placeholder in the host prompt too",
+      "op": "compose",
+      "input": {
+        "base": "see {transcript_path}",
+        "options": {},
+        "transcriptPath": "/s/t.json"
+      },
+      "expected": "see /s/t.json\n\nYou are a coding agent running inside a minimal framework: one loop sends this conversation to you, runs the tool you call, and appends its result. Nothing else is decided for you. How you approach the task, how you use your context and when you stop are yours to manage; do the task as efficiently and accurately as you can.\n\nTool: bash. Set timeout_s for a slow command; for a long job, start it detached and log to a file (nohup CMD > LOG 2>&1 &), then read the log later.\n\nYour context is the file /s/t.json, written by the framework after every turn. You can edit it with bash to remove, shorten or reorganize anything; if the file changed, your version is what is sent next. Keep it small and relevant. To look at an image, add {\"type\":\"image\",\"url\":\"file:///path/to/image.png\"} as a part of an item in that file; you will see it on the next turn.\n\nAfter every turn the framework appends one line with the turn number, the context size, tokens and cost so far, and elapsed time. When the task is done, reply without calling a tool: that reply ends the task, so say what was produced and where."
+    },
+    {
+      "name": "compose custom prompt with placeholder",
+      "op": "compose",
+      "input": {
+        "base": "H",
+        "options": {
+          "prompt": "ctx at {transcript_path}, twice {transcript_path}"
+        },
+        "transcriptPath": "/s/t.json"
+      },
+      "expected": "H\n\nctx at /s/t.json, twice /s/t.json"
+    },
+    {
+      "name": "compose with history sentence",
+      "op": "compose",
+      "input": {
+        "base": "H",
+        "options": {
+          "keepHistoryTool": true
+        },
+        "transcriptPath": "/s/t.json"
+      },
+      "expected": "H\n\nYou are a coding agent running inside a minimal framework: one loop sends this conversation to you, runs the tool you call, and appends its result. Nothing else is decided for you. How you approach the task, how you use your context and when you stop are yours to manage; do the task as efficiently and accurately as you can.\n\nTool: bash. Set timeout_s for a slow command; for a long job, start it detached and log to a file (nohup CMD > LOG 2>&1 &), then read the log later.\n\nYour context is the file /s/t.json, written by the framework after every turn. You can edit it with bash to remove, shorten or reorganize anything; if the file changed, your version is what is sent next. Keep it small and relevant. To look at an image, add {\"type\":\"image\",\"url\":\"file:///path/to/image.png\"} as a part of an item in that file; you will see it on the next turn.\n\nYour context is also yours to prune with the history tool: history drop=[call ids] stubs those tool results.\n\nAfter every turn the framework appends one line with the turn number, the context size, tokens and cost so far, and elapsed time. When the task is done, reply without calling a tool: that reply ends the task, so say what was produced and where."
+    },
+    {
+      "name": "compose KeepTools does not fill the placeholder",
+      "op": "compose",
+      "input": {
+        "base": "H",
+        "options": {
+          "keepTools": true,
+          "prompt": "P {transcript_path}"
+        },
+        "transcriptPath": "/s/t.json"
+      },
+      "expected": "H\n\nP {transcript_path}"
+    },
+    {
+      "name": "compose KeepTools adapter prompt",
+      "op": "compose",
+      "input": {
+        "base": "H",
+        "options": {
+          "keepTools": true
+        },
+        "transcriptPath": "/s/t.json"
+      },
+      "expected": "H\n\nYou also have bash, for running shell commands, writing scripts and inspecting files (set timeout_seconds for slow commands). Your context is yours to manage: when old tool output is no longer needed, call history with drop=[call ids] to replace those results with short stubs. Work until the task is done, then answer briefly."
+    },
+    {
+      "name": "compose transcript path with a space",
+      "op": "compose",
+      "input": {
+        "base": "",
+        "options": {},
+        "transcriptPath": "/my dir/transcript.json"
+      },
+      "expected": "You are a coding agent running inside a minimal framework: one loop sends this conversation to you, runs the tool you call, and appends its result. Nothing else is decided for you. How you approach the task, how you use your context and when you stop are yours to manage; do the task as efficiently and accurately as you can.\n\nTool: bash. Set timeout_s for a slow command; for a long job, start it detached and log to a file (nohup CMD > LOG 2>&1 &), then read the log later.\n\nYour context is the file /my dir/transcript.json, written by the framework after every turn. You can edit it with bash to remove, shorten or reorganize anything; if the file changed, your version is what is sent next. Keep it small and relevant. To look at an image, add {\"type\":\"image\",\"url\":\"file:///path/to/image.png\"} as a part of an item in that file; you will see it on the next turn.\n\nAfter every turn the framework appends one line with the turn number, the context size, tokens and cost so far, and elapsed time. When the task is done, reply without calling a tool: that reply ends the task, so say what was produced and where."
+    },
+    {
+      "name": "swap_core same text",
+      "op": "swap_core",
+      "input": {
+        "core": "A",
+        "mode": "append",
+        "repl": "A",
+        "system": "H\n\nA"
+      },
+      "expected": "H\n\nA"
+    },
+    {
+      "name": "swap_core system is the core",
+      "op": "swap_core",
+      "input": {
+        "core": "A",
+        "mode": "append",
+        "repl": "B",
+        "system": "A"
+      },
+      "expected": "B"
+    },
+    {
+      "name": "swap_core append suffix",
+      "op": "swap_core",
+      "input": {
+        "core": "A",
+        "mode": "append",
+        "repl": "B",
+        "system": "H\n\nA"
+      },
+      "expected": "H\n\nB"
+    },
+    {
+      "name": "swap_core prepend prefix",
+      "op": "swap_core",
+      "input": {
+        "core": "A",
+        "mode": "prepend",
+        "repl": "B",
+        "system": "A\n\nH"
+      },
+      "expected": "B\n\nH"
+    },
+    {
+      "name": "swap_core found in the middle",
+      "op": "swap_core",
+      "input": {
+        "core": "A",
+        "mode": "append",
+        "repl": "B",
+        "system": "H\n\nA\n\nTAIL"
+      },
+      "expected": "H\n\nA\n\nTBIL"
+    },
+    {
+      "name": "swap_core last occurrence wins",
+      "op": "swap_core",
+      "input": {
+        "core": "A",
+        "mode": "append",
+        "repl": "B",
+        "system": "A and A"
+      },
+      "expected": "A and B"
+    },
+    {
+      "name": "swap_core not found",
+      "op": "swap_core",
+      "input": {
+        "core": "A",
+        "mode": "append",
+        "repl": "B",
+        "system": "H"
+      },
+      "expected": "H"
+    },
+    {
+      "name": "tool definition bash",
+      "op": "tool_definition",
+      "input": {
+        "name": "bash"
+      },
+      "expected": {
+        "anthropic": {
+          "description": "Run a shell command; returns its combined stdout and stderr, then a line [exit N, S.Ss] (or [killed after Ts timeout]). Set timeout_s for a slow command; for a long job run nohup CMD > LOG 2>&1 & and read LOG later.",
+          "input_schema": {
+            "properties": {
+              "command": {
+                "description": "the command line, run by bash -lc",
+                "type": "string"
+              },
+              "timeout_s": {
+                "description": "seconds before the command is killed (default 120)",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "type": "object"
+          },
+          "name": "bash"
+        },
+        "description": "Run a shell command; returns its combined stdout and stderr, then a line [exit N, S.Ss] (or [killed after Ts timeout]). Set timeout_s for a slow command; for a long job run nohup CMD > LOG 2>&1 & and read LOG later.",
+        "inputSchema": {
+          "properties": {
+            "command": {
+              "description": "the command line, run by bash -lc",
+              "type": "string"
+            },
+            "timeout_s": {
+              "description": "seconds before the command is killed (default 120)",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "command"
+          ],
+          "type": "object"
+        },
+        "name": "bash",
+        "openai": {
+          "function": {
+            "description": "Run a shell command; returns its combined stdout and stderr, then a line [exit N, S.Ss] (or [killed after Ts timeout]). Set timeout_s for a slow command; for a long job run nohup CMD > LOG 2>&1 & and read LOG later.",
+            "name": "bash",
+            "parameters": {
+              "properties": {
+                "command": {
+                  "description": "the command line, run by bash -lc",
+                  "type": "string"
+                },
+                "timeout_s": {
+                  "description": "seconds before the command is killed (default 120)",
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "type": "object"
+            }
+          },
+          "type": "function"
+        }
+      }
+    },
+    {
+      "name": "tool definition history",
+      "op": "tool_definition",
+      "input": {
+        "name": "history"
+      },
+      "expected": {
+        "anthropic": {
+          "description": "Drop stale tool output from your own context. Pass drop=[call ids] to replace those tool results with short stubs (applied in batches, not immediately).",
+          "input_schema": {
+            "properties": {
+              "drop": {
+                "description": "tool call ids whose results to stub",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "prune": {
+                "description": "deprecated: stub every tool result except the last two messages",
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
+          "name": "history"
+        },
+        "description": "Drop stale tool output from your own context. Pass drop=[call ids] to replace those tool results with short stubs (applied in batches, not immediately).",
+        "inputSchema": {
+          "properties": {
+            "drop": {
+              "description": "tool call ids whose results to stub",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "prune": {
+              "description": "deprecated: stub every tool result except the last two messages",
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "name": "history",
+        "openai": {
+          "function": {
+            "description": "Drop stale tool output from your own context. Pass drop=[call ids] to replace those tool results with short stubs (applied in batches, not immediately).",
+            "name": "history",
+            "parameters": {
+              "properties": {
+                "drop": {
+                  "description": "tool call ids whose results to stub",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "prune": {
+                  "description": "deprecated: stub every tool result except the last two messages",
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "type": "function"
+        }
+      }
+    },
+    {
+      "name": "tool definition bash_keeptools",
+      "op": "tool_definition",
+      "input": {
+        "name": "bash_keeptools"
+      },
+      "expected": {
+        "anthropic": {
+          "description": "Run a shell command; returns combined stdout/stderr.",
+          "input_schema": {
+            "properties": {
+              "command": {
+                "type": "string"
+              },
+              "timeout_seconds": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "type": "object"
+          },
+          "name": "bash"
+        },
+        "description": "Run a shell command; returns combined stdout/stderr.",
+        "inputSchema": {
+          "properties": {
+            "command": {
+              "type": "string"
+            },
+            "timeout_seconds": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "command"
+          ],
+          "type": "object"
+        },
+        "name": "bash",
+        "openai": {
+          "function": {
+            "description": "Run a shell command; returns combined stdout/stderr.",
+            "name": "bash",
+            "parameters": {
+              "properties": {
+                "command": {
+                  "type": "string"
+                },
+                "timeout_seconds": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "type": "object"
+            }
+          },
+          "type": "function"
+        }
+      }
+    },
+    {
+      "name": "history tool drop",
+      "op": "history_tool",
+      "input": {
+        "args": {
+          "drop": [
+            "call_1",
+            "call_2"
+          ]
+        }
+      },
+      "expected": {
+        "isError": false,
+        "metadata": {
+          "history": {
+            "drop": [
+              "call_1",
+              "call_2"
+            ],
+            "pruneAll": false
+          }
+        },
+        "output": "ok: 2 tool result(s) queued to be stubbed"
+      }
+    },
+    {
+      "name": "history tool drop trims and skips blanks",
+      "op": "history_tool",
+      "input": {
+        "args": {
+          "drop": [
+            " call_1 ",
+            "",
+            "  "
+          ]
+        }
+      },
+      "expected": {
+        "isError": false,
+        "metadata": {
+          "history": {
+            "drop": [
+              "call_1"
+            ],
+            "pruneAll": false
+          }
+        },
+        "output": "ok: 1 tool result(s) queued to be stubbed"
+      }
+    },
+    {
+      "name": "history tool empty",
+      "op": "history_tool",
+      "input": {
+        "args": {}
+      },
+      "expected": {
+        "isError": true,
+        "metadata": null,
+        "output": "nothing to drop: pass drop=[call ids]"
+      }
+    },
+    {
+      "name": "history tool empty drop",
+      "op": "history_tool",
+      "input": {
+        "args": {
+          "drop": []
+        }
+      },
+      "expected": {
+        "isError": true,
+        "metadata": null,
+        "output": "nothing to drop: pass drop=[call ids]"
+      }
+    },
+    {
+      "name": "history tool prune",
+      "op": "history_tool",
+      "input": {
+        "args": {
+          "prune": true
+        }
+      },
+      "expected": {
+        "isError": false,
+        "metadata": {
+          "history": {
+            "drop": null,
+            "pruneAll": true
+          }
+        },
+        "output": "ok: 0 tool result(s) queued to be stubbed"
+      }
+    },
+    {
+      "name": "history tool drop and prune",
+      "op": "history_tool",
+      "input": {
+        "args": {
+          "drop": [
+            "a"
+          ],
+          "prune": true
+        }
+      },
+      "expected": {
+        "isError": false,
+        "metadata": {
+          "history": {
+            "drop": [
+              "a"
+            ],
+            "pruneAll": true
+          }
+        },
+        "output": "ok: 1 tool result(s) queued to be stubbed"
+      }
+    },
+    {
+      "name": "history stub",
+      "op": "history_stub",
+      "input": {
+        "id": "call_9"
+      },
+      "expected": "[pruned by model: call call_9]"
+    }
+  ]
+}

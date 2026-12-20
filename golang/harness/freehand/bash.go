@@ -85,21 +85,24 @@ func (a *Adapter) bashTool(br *bridge, set *toolSet) tn.Tool {
 			if err != nil && parent.Err() != nil {
 				return tn.ToolResult{Output: out + "\n[cancelled]", IsError: true}, nil
 			}
-			var tail string
-			switch {
-			case err != nil && ctx.Err() == context.DeadlineExceeded:
-				tail = fmt.Sprintf("[killed after %ds timeout]", secs)
-			default:
-				tail = fmt.Sprintf("[exit %d, %.1fs]", exitCode(cmd, err), elapsed.Seconds())
-			}
-			body := capOutput(out, a.maxChars(), outFile)
-			if body != "" {
-				// always exactly one newline before the tail line, so the output
-				// stays byte-exact: everything before the last "\n" is the output
-				body += "\n"
-			}
-			return tn.ToolResult{Output: body + tail}, nil
+			timedOut := err != nil && ctx.Err() == context.DeadlineExceeded
+			return tn.ToolResult{Output: bashResult(out, a.maxChars(), outFile, timedOut, secs, exitCode(cmd, err), elapsed)}, nil
 		}}
+}
+
+// bashResult is the bash tool's result text: the output cut by the cap, exactly
+// one newline after a non-empty body (so everything before the last "\n" is the
+// output byte for byte), then the tail line.
+func bashResult(out string, limit int, outFile string, timedOut bool, secs, code int, elapsed time.Duration) string {
+	tail := fmt.Sprintf("[exit %d, %.1fs]", code, elapsed.Seconds())
+	if timedOut {
+		tail = fmt.Sprintf("[killed after %ds timeout]", secs)
+	}
+	body := capOutput(out, limit, outFile)
+	if body != "" {
+		body += "\n"
+	}
+	return body + tail
 }
 
 func (a *Adapter) maxChars() int {

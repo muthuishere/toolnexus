@@ -36,6 +36,28 @@ type ctxInfo struct {
 	servers []string
 }
 
+// osName is the OS name of the Environment line (tests pin it).
+var osName = runtime.GOOS
+
+// skillLines are the context block's skill lines for skills, in name order
+// (byte-wise = code points); a skill without a description is left out.
+func skillLines(skills []tn.SkillInfo) []string {
+	skills = append([]tn.SkillInfo(nil), skills...)
+	sort.SliceStable(skills, func(i, j int) bool { return skills[i].Name < skills[j].Name })
+	var out []string
+	for _, s := range skills {
+		if s.Description == "" {
+			continue
+		}
+		where := s.Location
+		if s.Origin == "logical" || where == "" {
+			where = "tn-tool call skill '{\"name\":\"" + s.Name + "\"}'"
+		}
+		out = append(out, "- "+s.Name+": "+s.Description+" ("+where+")")
+	}
+	return out
+}
+
 func (a *Adapter) contextInfo(base *tn.Toolkit, set *toolSet, fellBack bool) ctxInfo {
 	var ci ctxInfo
 	if set == nil || fellBack {
@@ -47,16 +69,7 @@ func (a *Adapter) contextInfo(base *tn.Toolkit, set *toolSet, fellBack bool) ctx
 	}
 	sort.Strings(ci.servers)
 	if t, ok := set.byKey["skill"]; ok && t.Source == tn.SourceSkill {
-		for _, s := range base.Skills() { // sorted by name, byte-wise (= code points)
-			if s.Description == "" {
-				continue
-			}
-			where := s.Location
-			if s.Origin == "logical" || where == "" {
-				where = "tn-tool call skill '{\"name\":\"" + s.Name + "\"}'"
-			}
-			ci.skills = append(ci.skills, "- "+s.Name+": "+s.Description+" ("+where+")")
-		}
+		ci.skills = skillLines(base.Skills())
 	}
 	return ci
 }
@@ -75,7 +88,7 @@ var gitRootFunc = func(dir string) string {
 // environmentLine is the context block's first line.
 func (a *Adapter) environmentLine() string {
 	cwd := a.workDir()
-	line := fmt.Sprintf("Environment: cwd %s | OS %s | shell %s | date %s", cwd, runtime.GOOS, filepath.Base(a.shell[0]), nowFunc().Format("2006-01-02"))
+	line := fmt.Sprintf("Environment: cwd %s | OS %s | shell %s | date %s", cwd, osName, filepath.Base(a.shell[0]), nowFunc().Format("2006-01-02"))
 	if root := gitRootFunc(cwd); root != "" {
 		line += " | git root " + root
 	}

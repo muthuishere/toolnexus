@@ -1,0 +1,308 @@
+{
+  "file": "context_block.json",
+  "description": "The first-message context block: facts about the run in, exact block text out (SPEC 8D freehand, first-message context block).",
+  "cases": [
+    {
+      "name": "environment line only, no git root",
+      "input": {
+        "attachments": [],
+        "bridgedTools": 0,
+        "cwd": "/work/proj",
+        "date": "2026-03-04",
+        "gitRoot": "",
+        "os": "linux",
+        "servers": [],
+        "shell": "bash",
+        "skills": [],
+        "stateDir": "/state"
+      },
+      "expected": "Environment: cwd /work/proj | OS linux | shell bash | date 2026-03-04"
+    },
+    {
+      "name": "environment line with git root",
+      "input": {
+        "attachments": [],
+        "bridgedTools": 0,
+        "cwd": "/work/proj",
+        "date": "2026-03-04",
+        "gitRoot": "/work/proj",
+        "os": "linux",
+        "servers": [],
+        "shell": "bash",
+        "skills": [],
+        "stateDir": "/state"
+      },
+      "expected": "Environment: cwd /work/proj | OS linux | shell bash | date 2026-03-04 | git root /work/proj"
+    },
+    {
+      "name": "macOS style environment, zsh by full path",
+      "input": {
+        "attachments": [],
+        "bridgedTools": 0,
+        "cwd": "/Users/u/proj dir",
+        "date": "2026-12-31",
+        "gitRoot": "/work/proj",
+        "os": "darwin",
+        "servers": [],
+        "shell": "/bin/zsh",
+        "skills": [],
+        "stateDir": "/state"
+      },
+      "expected": "Environment: cwd /Users/u/proj dir | OS darwin | shell zsh | date 2026-12-31 | git root /work/proj"
+    },
+    {
+      "name": "shell program with directories",
+      "input": {
+        "attachments": [],
+        "bridgedTools": 0,
+        "cwd": "/work/proj",
+        "date": "2026-03-04",
+        "gitRoot": "/work/proj",
+        "os": "linux",
+        "servers": [],
+        "shell": "/usr/local/bin/bash",
+        "skills": [],
+        "stateDir": "/state"
+      },
+      "expected": "Environment: cwd /work/proj | OS linux | shell bash | date 2026-03-04 | git root /work/proj"
+    },
+    {
+      "name": "tools line without servers",
+      "input": {
+        "attachments": [],
+        "bridgedTools": 4,
+        "cwd": "/work/proj",
+        "date": "2026-03-04",
+        "gitRoot": "/work/proj",
+        "os": "linux",
+        "servers": [],
+        "shell": "bash",
+        "skills": [],
+        "stateDir": "/state"
+      },
+      "expected": "Environment: cwd /work/proj | OS linux | shell bash | date 2026-03-04 | git root /work/proj\n4 more tools are reachable from bash: tn-tool list [PREFIX] to see them, tn-tool help NAME for one's input, tn-tool call NAME '<json>' to call one."
+    },
+    {
+      "name": "tools line with one server",
+      "input": {
+        "attachments": [],
+        "bridgedTools": 7,
+        "cwd": "/work/proj",
+        "date": "2026-03-04",
+        "gitRoot": "/work/proj",
+        "os": "linux",
+        "servers": [
+          "files"
+        ],
+        "shell": "bash",
+        "skills": [],
+        "stateDir": "/state"
+      },
+      "expected": "Environment: cwd /work/proj | OS linux | shell bash | date 2026-03-04 | git root /work/proj\n7 more tools are reachable from bash (files): tn-tool list [PREFIX] to see them, tn-tool help NAME for one's input, tn-tool call NAME '<json>' to call one."
+    },
+    {
+      "name": "tools line with several servers",
+      "input": {
+        "attachments": [],
+        "bridgedTools": 9,
+        "cwd": "/work/proj",
+        "date": "2026-03-04",
+        "gitRoot": "/work/proj",
+        "os": "linux",
+        "servers": [
+          "files",
+          "github",
+          "slack"
+        ],
+        "shell": "bash",
+        "skills": [],
+        "stateDir": "/state"
+      },
+      "expected": "Environment: cwd /work/proj | OS linux | shell bash | date 2026-03-04 | git root /work/proj\n9 more tools are reachable from bash (files, github, slack): tn-tool list [PREFIX] to see them, tn-tool help NAME for one's input, tn-tool call NAME '<json>' to call one."
+    },
+    {
+      "name": "skills file based and data skill",
+      "input": {
+        "attachments": [],
+        "bridgedTools": 3,
+        "cwd": "/work/proj",
+        "date": "2026-03-04",
+        "gitRoot": "/work/proj",
+        "os": "linux",
+        "servers": [],
+        "shell": "bash",
+        "skills": [
+          {
+            "description": "A tiny example skill.",
+            "location": "/skills/hello-world/SKILL.md",
+            "name": "hello-world",
+            "origin": "fs"
+          },
+          {
+            "description": "Defined as data.",
+            "location": "skill://data-skill/",
+            "name": "data-skill",
+            "origin": "logical"
+          }
+        ],
+        "stateDir": "/state"
+      },
+      "expected": "Environment: cwd /work/proj | OS linux | shell bash | date 2026-03-04 | git root /work/proj\nSkills (read a skill's SKILL.md when a task matches):\n- data-skill: Defined as data. (tn-tool call skill '{\"name\":\"data-skill\"}')\n- hello-world: A tiny example skill. (/skills/hello-world/SKILL.md)\n3 more tools are reachable from bash: tn-tool list [PREFIX] to see them, tn-tool help NAME for one's input, tn-tool call NAME '<json>' to call one."
+    },
+    {
+      "name": "data skill with no location",
+      "input": {
+        "attachments": [],
+        "bridgedTools": 2,
+        "cwd": "/work/proj",
+        "date": "2026-03-04",
+        "gitRoot": "/work/proj",
+        "os": "linux",
+        "servers": [],
+        "shell": "bash",
+        "skills": [
+          {
+            "description": "No file.",
+            "location": "",
+            "name": "inline",
+            "origin": ""
+          }
+        ],
+        "stateDir": "/state"
+      },
+      "expected": "Environment: cwd /work/proj | OS linux | shell bash | date 2026-03-04 | git root /work/proj\nSkills (read a skill's SKILL.md when a task matches):\n- inline: No file. (tn-tool call skill '{\"name\":\"inline\"}')\n2 more tools are reachable from bash: tn-tool list [PREFIX] to see them, tn-tool help NAME for one's input, tn-tool call NAME '<json>' to call one."
+    },
+    {
+      "name": "skills sorted by code point, undescribed skill left out",
+      "input": {
+        "attachments": [],
+        "bridgedTools": 6,
+        "cwd": "/work/proj",
+        "date": "2026-03-04",
+        "gitRoot": "/work/proj",
+        "os": "linux",
+        "servers": [],
+        "shell": "bash",
+        "skills": [
+          {
+            "description": "second",
+            "location": "/s/beta/SKILL.md",
+            "name": "beta",
+            "origin": "fs"
+          },
+          {
+            "description": "capital sorts first",
+            "location": "/s/Zed/SKILL.md",
+            "name": "Zed",
+            "origin": "fs"
+          },
+          {
+            "description": "first lowercase",
+            "location": "/s/alpha/SKILL.md",
+            "name": "alpha",
+            "origin": "fs"
+          },
+          {
+            "description": "",
+            "location": "/s/quiet/SKILL.md",
+            "name": "quiet",
+            "origin": "fs"
+          },
+          {
+            "description": "accented sorts after ascii",
+            "location": "/s/ete/SKILL.md",
+            "name": "été",
+            "origin": "fs"
+          }
+        ],
+        "stateDir": "/state"
+      },
+      "expected": "Environment: cwd /work/proj | OS linux | shell bash | date 2026-03-04 | git root /work/proj\nSkills (read a skill's SKILL.md when a task matches):\n- Zed: capital sorts first (/s/Zed/SKILL.md)\n- alpha: first lowercase (/s/alpha/SKILL.md)\n- beta: second (/s/beta/SKILL.md)\n- été: accented sorts after ascii (/s/ete/SKILL.md)\n6 more tools are reachable from bash: tn-tool list [PREFIX] to see them, tn-tool help NAME for one's input, tn-tool call NAME '<json>' to call one."
+    },
+    {
+      "name": "attachments",
+      "input": {
+        "attachments": [
+          {
+            "blob": "abc123.png",
+            "bytes": 1024,
+            "mimeType": "image/png",
+            "name": "shot.png"
+          },
+          {
+            "blob": "def456.pdf",
+            "bytes": 52,
+            "mimeType": "application/pdf",
+            "name": "spec.pdf"
+          }
+        ],
+        "bridgedTools": 0,
+        "cwd": "/work/proj",
+        "date": "2026-03-04",
+        "gitRoot": "/work/proj",
+        "os": "linux",
+        "servers": [],
+        "shell": "bash",
+        "skills": [],
+        "stateDir": "/state"
+      },
+      "expected": "Environment: cwd /work/proj | OS linux | shell bash | date 2026-03-04 | git root /work/proj\nAttachments (files on disk, open them from bash):\n- /state/blobs/abc123.png  image/png  shot.png  1024 bytes\n- /state/blobs/def456.pdf  application/pdf  spec.pdf  52 bytes"
+    },
+    {
+      "name": "attachment without a name",
+      "input": {
+        "attachments": [
+          {
+            "blob": "abc123.png",
+            "bytes": 7,
+            "mimeType": "image/png",
+            "name": ""
+          }
+        ],
+        "bridgedTools": 0,
+        "cwd": "/work/proj",
+        "date": "2026-03-04",
+        "gitRoot": "/work/proj",
+        "os": "linux",
+        "servers": [],
+        "shell": "bash",
+        "skills": [],
+        "stateDir": "/state"
+      },
+      "expected": "Environment: cwd /work/proj | OS linux | shell bash | date 2026-03-04 | git root /work/proj\nAttachments (files on disk, open them from bash):\n- /state/blobs/abc123.png  image/png    7 bytes"
+    },
+    {
+      "name": "everything",
+      "input": {
+        "attachments": [
+          {
+            "blob": "abc123.png",
+            "bytes": 1024,
+            "mimeType": "image/png",
+            "name": "shot.png"
+          }
+        ],
+        "bridgedTools": 5,
+        "cwd": "/work/proj",
+        "date": "2026-03-04",
+        "gitRoot": "/work/proj",
+        "os": "linux",
+        "servers": [
+          "files",
+          "github"
+        ],
+        "shell": "bash",
+        "skills": [
+          {
+            "description": "A tiny example skill.",
+            "location": "/skills/hello-world/SKILL.md",
+            "name": "hello-world",
+            "origin": "fs"
+          }
+        ],
+        "stateDir": "/state"
+      },
+      "expected": "Environment: cwd /work/proj | OS linux | shell bash | date 2026-03-04 | git root /work/proj\nSkills (read a skill's SKILL.md when a task matches):\n- hello-world: A tiny example skill. (/skills/hello-world/SKILL.md)\n5 more tools are reachable from bash (files, github): tn-tool list [PREFIX] to see them, tn-tool help NAME for one's input, tn-tool call NAME '<json>' to call one.\nAttachments (files on disk, open them from bash):\n- /state/blobs/abc123.png  image/png  shot.png  1024 bytes"
+    }
+  ]
+}
