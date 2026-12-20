@@ -559,6 +559,189 @@
       }
     ]
   },
+  "freehandOptions": {
+    "_doc": "SPEC §8D freehand adapter options (OpenSpec freehand-minimal-default). The one-tool default surface, transcript.json, meter and bridge options. Per-port spellings: model_tools (python/elixir/rust), model-tools (clojure), ModelTools (go/csharp), modelTools (js/java).",
+    "files": {
+      "js": "js/src/harness/freehand-adapter.ts",
+      "python": "python/src/toolnexus/harness/freehand_core.py",
+      "go": "golang/harness/freehand/freehand.go",
+      "java": "java/src/main/java/io/github/muthuishere/toolnexus/harness/freehand/FreehandHarness.java",
+      "csharp": "csharp/src/Toolnexus.Harness/FreehandHarness.cs",
+      "elixir": "elixir/lib/toolnexus/harness/freehand.ex",
+      "clojure": "clojure/src/toolnexus/harness/freehand.cljc",
+      "rust": "rust/src/harness/freehand_harness.rs"
+    },
+    "options": [
+      {
+        "name": "dir",
+        "aliases": [
+          "dir"
+        ],
+        "tier": "full"
+      },
+      {
+        "name": "shell",
+        "aliases": [
+          "shell"
+        ],
+        "tier": "full"
+      },
+      {
+        "name": "acknowledgeTrusted",
+        "aliases": [
+          "acknowledgetrusted"
+        ],
+        "tier": "full"
+      },
+      {
+        "name": "prompt",
+        "aliases": [
+          "prompt"
+        ],
+        "tier": "full"
+      },
+      {
+        "name": "promptMode",
+        "aliases": [
+          "promptmode"
+        ],
+        "tier": "full"
+      },
+      {
+        "name": "keepTools",
+        "aliases": [
+          "keeptools"
+        ],
+        "tier": "full"
+      },
+      {
+        "name": "keepHistoryTool",
+        "aliases": [
+          "keephistorytool"
+        ],
+        "tier": "full"
+      },
+      {
+        "name": "modelTools",
+        "aliases": [
+          "modeltools"
+        ],
+        "tier": "full"
+      },
+      {
+        "name": "hooks",
+        "aliases": [
+          "hooks"
+        ],
+        "tier": "full"
+      },
+      {
+        "name": "pruneEveryTurns",
+        "aliases": [
+          "pruneeveryturns"
+        ],
+        "tier": "full"
+      },
+      {
+        "name": "onPrune",
+        "aliases": [
+          "onprune"
+        ],
+        "tier": "full"
+      },
+      {
+        "name": "keepHostCompaction",
+        "aliases": [
+          "keephostcompaction"
+        ],
+        "tier": "full"
+      },
+      {
+        "name": "maxTurns",
+        "aliases": [
+          "maxturns"
+        ],
+        "tier": "full"
+      },
+      {
+        "name": "stateDir",
+        "aliases": [
+          "statedir"
+        ],
+        "tier": "full"
+      },
+      {
+        "name": "defaultTimeoutS",
+        "aliases": [
+          "defaulttimeouts"
+        ],
+        "tier": "full"
+      },
+      {
+        "name": "toolOutputMaxChars",
+        "aliases": [
+          "tooloutputmaxchars"
+        ],
+        "tier": "full"
+      },
+      {
+        "name": "imageMaxBytes",
+        "aliases": [
+          "imagemaxbytes"
+        ],
+        "tier": "full"
+      },
+      {
+        "name": "noMeter",
+        "aliases": [
+          "nometer"
+        ],
+        "tier": "full"
+      },
+      {
+        "name": "cost",
+        "aliases": [
+          "cost"
+        ],
+        "tier": "full"
+      },
+      {
+        "name": "contextWindow",
+        "aliases": [
+          "contextwindow"
+        ],
+        "tier": "full"
+      },
+      {
+        "name": "onMeter",
+        "aliases": [
+          "onmeter"
+        ],
+        "tier": "full"
+      },
+      {
+        "name": "onTranscriptEdit",
+        "aliases": [
+          "ontranscriptedit"
+        ],
+        "tier": "full"
+      },
+      {
+        "name": "excludeEnv",
+        "aliases": [
+          "excludeenv"
+        ],
+        "tier": "full"
+      },
+      {
+        "name": "transcriptPathInShell",
+        "aliases": [
+          "transcriptpathinshell"
+        ],
+        "tier": "full"
+      }
+    ]
+  },
   "portTiers": {
     "_doc": "The tier a port is HELD TO, declared here and nowhere else. A port declaring its own tier is a self-graded exam: the claim must live in the shared contract, where changing it is a visible diff reviewed by the other ports. 'full' = every option. 'core' = the SPEC §0 conformance contract only; full-tier options are permitted absences, counted and printed on every run so the debt can never go quiet.",
     "js": "full",

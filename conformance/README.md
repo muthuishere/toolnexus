@@ -42,3 +42,12 @@ request over real HTTP and asserts status and the listed headers. Replayed by
 `python/tests/test_mcp_serve.py`, `java/.../ServeMcpConformanceTest.java`,
 `csharp/tests/Toolnexus.Tests/ServeMcpConformanceTests.cs`, `elixir/test/mcp_serve_test.exs`,
 `clojure/src/toolnexus/serve_test.cljc` and `rust/tests/mcp_serve.rs`.
+
+## Freehand byte fixture (`freehand/`)
+
+Pins the bytes of the SPEC §8D freehand harness that every port must reproduce: prompts and tool
+definitions, the first-message context block, the bash result (tail line, cap, middle cut), `tn-tool`
+usage/list/help/call output, transcript.json conversion and edit notes, and the meter line, 266 cases
+generated from the Go reference (`go test ./harness/freehand -run Conformance -update`). Each port's test
+loads the JSON files by relative path from the repo root; `freehand/README.md` documents the case
+shapes. The freehand adapter options are also a group in `options_manifest.json` (`freehandOptions`).
