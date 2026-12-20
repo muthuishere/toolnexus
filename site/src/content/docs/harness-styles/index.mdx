@@ -13,13 +13,13 @@ Three words are used the same way on every page here:
   them. See [The harness seam](/toolnexus/harness-styles/seam/).
 - **Freehand** is the style built on one `bash` tool: the model gets a shell, its context as a file
   it can edit (`transcript.json`), and a meter line on every turn. Your other tools are reached
-  from the shell with `tn-tool`. (Go only so far; see [Freehand](/toolnexus/harness-styles/freehand/).)
+  from the shell with `tn-tool`. (In all eight ports; see [Freehand](/toolnexus/harness-styles/freehand/).)
 - **CodeMode** is the style built on REPL plus Poll: the model writes JavaScript, and every tool of
   your toolkit is an async `ops.name(args)` function inside it, with `print(...)` for output. The
   scripts run in a **code runtime**, a long-lived `node` or `bun` child process per session.
 
-A client with no harness is byte-identical to one built before the seam existed. The default client and CodeMode exist in
-all eight languages (js, python, golang, java, csharp, elixir, clojure, rust). The reworked Freehand is in Go only so far; the other seven ports still ship the 0.32 freehand (bash plus `history`). Contract: SPEC section 8D.
+A client with no harness is byte-identical to one built before the seam existed. The default client, CodeMode and the reworked Freehand exist in
+all eight languages (js, python, golang, java, csharp, elixir, clojure, rust). Freehand is unreleased after 0.32.0 and changes the default surface; set `KeepTools` (in your port's spelling) to stay on the 0.32 surface. Contract: SPEC section 8D.
 
 ## Choose
 
@@ -61,10 +61,7 @@ c, err := freehand.Attach(host, freehand.Options{AcknowledgeTrusted: true})
 res, err := c.Run(ctx, "make the failing test pass", tk)   // tk is your toolkit
 ```
 
-`Attach` is `freehand.New` plus `host.WithHarness(h)`. The same call exists in each port under
-that port's casing; see [The harness seam](/toolnexus/harness-styles/seam/#the-same-seam-in-every-port).
-A runnable version, recorded output included, is on the [Freehand](/toolnexus/harness-styles/freehand/)
-page.
+`Attach` is `freehand.New` plus `host.WithHarness(h)`. Every port has the same call in its own spelling: `attachFreehand(host, o)` (js), `attach(host, FreehandOptions(...))` (python), `FreehandHarness.attach(host, options)` (java), `FreehandHarness.Attach(host, options)` (csharp), `Freehand.attach(host, opts)` (elixir), `(freehand/attach host opts)` (clojure), `FreehandHarness::attach(&host, opts)` (rust). Samples for all eight are on the [Freehand](/toolnexus/harness-styles/freehand/#enable) page, and the names are in [The harness seam](/toolnexus/harness-styles/seam/#the-same-seam-in-every-port).
 
 ## Pages
 
@@ -80,5 +77,6 @@ The seam, both adapters, the code-runtime host and the process ledger ship in al
 (CHANGELOG 0.32.0). The same entry lists what is still uneven, all tracked as GitHub issues:
 
 - Only the Go port has a `toolnexus procs` command; the other ports expose `list_procs` / `reap_stale` (or a module entry point).
-- The freehand rework (one tool, editable transcript, meter) is in Go only so far; it is tracked in `openspec/changes/freehand-minimal-default`. The older stand-alone `FreehandClient` / `CodeModeClient` are rebased onto the adapters in Go only. In the other seven ports they are the pre-0.32 implementations, and the legacy codemode client there still uses `tools.x` and `log`.
-- Windows, node 18 and 20, and bun 1.3.14 are unrun in the ports.
+- The freehand rework (one tool, editable transcript, meter) is in all eight ports; it is tracked in `openspec/changes/freehand-minimal-default`. The older stand-alone `FreehandClient` is a deprecated wrapper over the adapter in every port. The stand-alone `CodeModeClient` is rebased onto the adapter in Go only; in the other seven ports it is the pre-0.32 implementation and still uses `tools.x` and `log`.
+- Freehand gaps that remain: no port has a Gemini loop for freehand; Java cannot use a process group (it walks descendants); a command killed by a signal reports `128+N` (java, elixir), `137` (csharp) or `-1` (go).
+- Windows is unrun in every port; the freehand bridge falls back to the `KeepTools` surface where it cannot start. Node 18 and 20, and bun 1.3.14, are also unrun in the ports.

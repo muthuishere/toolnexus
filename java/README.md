@@ -301,8 +301,16 @@ A harness is the style seam (SPEC §8D): it plugs a model-facing style onto YOUR
 system prompt instead of replacing them. Layer one with `client.withHarness(h)`; a client with no harness is
 unchanged. Two styles ship, both opt-in:
 
-- **Freehand** (`FreehandHarness`) adds `bash` and a `history` tool to your toolkit. `bash` is a normal tool,
-  so your `beforeTool`/`afterTool` hooks and permission rules see it; its prompt is appended to yours.
+- **Freehand** (`FreehandHarness`): the model sees ONE tool, `bash`. Your other tools (MCP, custom, skills) stay
+  reachable from the shell as `tn-tool list [PREFIX] | help NAME | call NAME '<json>'` over named pipes in a
+  private 0700 directory (no network listener). `bash` and each bridged call pass your `beforeTool`/`afterTool`
+  hooks (the bridged id is `<bash call id>.<n>`); by default a run uses the hooks of the client running it and
+  `hooks(..)` overrides them. The context is `transcript.json` in a state directory (`stateDir(..)`): the model may
+  edit it with bash (adopted, refused with a note, or rolled back on a provider 400/422), and a meter note follows
+  every model call (`cost(..)`, `contextWindow(..)`; `noMeter(true)` turns it off). Opt-ins: `keepHistoryTool(true)`
+  adds `history`, `modelTools(List.of(..))` keeps named host tools as model tools, `excludeEnv(List.of("*KEY*"))`
+  hides variables from bash. **BREAKING from 0.32:** `keepTools(true)` restores the 0.32 surface (every host
+  tool, `bash` and `history`, no bridge, no transcript file). Its prompt is appended to yours.
 - **Codemode** (`CodemodeHarness`) shows the model only `REPL` and `Poll`. Every tool in your toolkit becomes
   `ops.<name>(args)` inside scripts, which `print(...)` their output. Scripts run in one long-lived `node` or
   `bun` child per session (`runtime`: `"node"`, `"bun"` or `"auto"`); with neither installed, construction
@@ -317,8 +325,8 @@ o.systemPrompt = "Be brief.";
 o.hooks = new LlmClient.Hooks();
 o.hooks.beforeTool = ev -> { System.out.println(ev.name()); return null; };
 
-LlmClient freehand = LlmClient.create(o).withHarness(
-        new FreehandHarness(new FreehandHarness.Options().acknowledgeTrusted(true)));
+LlmClient freehand = FreehandHarness.attach(LlmClient.create(o),   // = withHarness(new FreehandHarness(options))
+        new FreehandHarness.Options().acknowledgeTrusted(true).stateDir("./state"));
 LlmClient codemode = LlmClient.create(o).withHarness(
         new CodemodeHarness(new CodemodeHarness.Options().acknowledgeTrusted(true)));
 
@@ -331,8 +339,8 @@ Runnable and hermetic (a mock OpenAI-compatible server in-process, no key, no ne
 on PATH): [`HarnessStyles.java`](src/main/java/io/github/muthuishere/toolnexus/examples/HarnessStyles.java), run with
 `./gradlew runHarnessStyles`. Site: <https://muthuishere.github.io/toolnexus/harness-styles/>.
 
-Limits: the default freehand shell is `bash -lc` and Windows is unrun (set `shell` yourself); node and bun are
-not sandboxes. The older standalone `FreehandClient` and `CodeModeClient` (scripts use `tools.<name>` and `log`) remain.
+Limits: the default freehand shell is `bash -lc` and Windows is unrun (set `shell` yourself; where the bridge cannot start the run falls back to the `keepTools` surface); node and bun are
+not sandboxes. Java cannot use a process group, so freehand walks the shell's descendants to stop a command. A command killed by a signal reports `128+N` (go reports `-1`, csharp `137`). No port has a Gemini loop for freehand. The older standalone `FreehandClient` is deprecated (a wrapper over the adapter with `keepHistoryTool`); `CodeModeClient` (scripts use `tools.<name>` and `log`) remains.
 
 ## Agents via ACP
 

@@ -103,25 +103,48 @@ overwriting the host's, cancellation reaches the harness's tools, and `Close` is
 
 ## The same seam in every port
 
-Names below were read from each port's source. This documentation change ran the Go examples and
-nothing else; every port's own suite is what CI runs for the others.
+Names below were read from each port's source and from each port's `harness_styles` example. The example files are the runnable check (see [Freehand](/toolnexus/harness-styles/freehand/#how-a-host-adopts-it)); this page's snippets were not run per port.
 
-| Port | Layer a harness on a client | Freehand | CodeMode |
+| Port | Layer a harness on a client | Freehand: attach, and the bare constructor | CodeMode |
 |---|---|---|---|
-| js | `client.withHarness(h)` | `freehand(o)`, `attachFreehand(client, o)` | `codemode(o)` |
-| python | `client.with_harness(h)` | `Freehand`, `attach(client, options)` in `toolnexus.harness.freehand` | `Codemode` in `toolnexus.harness.codemode` |
-| golang | `client.WithHarness(h)` | `freehand.New`, `freehand.Attach` | `codemode.New` |
-| java | `client.withHarness(h)` | `FreehandHarness.attach(client, options)` | `CodemodeHarness` |
-| csharp | `client.WithHarness(h)` | `FreehandHarness.Attach(client, options)` | `CodemodeHarness` |
-| elixir | `Toolnexus.Client.with_harness/2` | `Toolnexus.Harness.Freehand.new/1`, `attach/2` | `Toolnexus.Harness.CodeMode.new/1` |
-| clojure | `attach` in each namespace | `toolnexus.harness.freehand/new-adapter`, `attach` | `toolnexus.harness.codemode/new-adapter`, `attach` |
-| rust | `client.with_harness(arc)` | `FreehandHarness::attach(&client, opts)` | `CodemodeHarness::new(opts)` |
+| js | `client.withHarness(h)` | `attachFreehand(client, o)`, `freehand(o)` | `codemode(o)` |
+| python | `client.with_harness(h)` | `attach(client, options)`, `Freehand(options)`, in `toolnexus.harness.freehand` | `Codemode` in `toolnexus.harness.codemode` |
+| golang | `client.WithHarness(h)` | `freehand.Attach(client, opts)`, `freehand.New(opts)` | `codemode.New` |
+| java | `client.withHarness(h)` | `FreehandHarness.attach(client, options)`, `new FreehandHarness(options)` | `CodemodeHarness` |
+| csharp | `client.WithHarness(h)` | `FreehandHarness.Attach(client, options)`, `new FreehandHarness(options)` | `CodemodeHarness` |
+| elixir | `Toolnexus.Client.with_harness/2` | `Toolnexus.Harness.Freehand.attach/2`, `new/1` | `Toolnexus.Harness.CodeMode.new/1` |
+| clojure | `attach` in each namespace | `toolnexus.harness.freehand/attach`, `new-adapter` | `toolnexus.harness.codemode/new-adapter`, `attach` |
+| rust | `client.with_harness(arc)` | `FreehandHarness::attach(&client, opts)`, `FreehandHarness::new(opts)` | `CodemodeHarness::new(opts)` |
 
-Status and gaps for 0.32.0 are on the [chooser page](/toolnexus/harness-styles/#port-status-in-0320).
+### What freehand added to the seam
+
+Freehand needed six additions to the seam. Each is inert when no harness uses it, so a plain client stays byte-identical. They are in all eight ports (SPEC 8D.1).
+
+1. **A per-call send.** A `BeforeLLM` hook can return the messages to send for this call only. Unlike `Messages`, the list is never kept, so the conversation store holds the unedited conversation. Hooks chain and a later one wins.
+2. **`OnRejected`.** A client override offered a provider error (not a context overflow) at most once per turn, before reactive compaction. It may answer with an override that retries the call; nil lets the error take its usual path. The first non-nil answer wins. Freehand uses it to roll back a bad edit of `transcript.json`.
+3. **Usage on the after-LLM event.** The usage of that one call, not the run's sum, so the meter can compute the request's context size.
+4. **Run info.** Every run carries an id, the conversation id when there is one, the style, and `HostHooks`: the host's own hooks on the client running the run, before any harness's were chained on. A harness that runs tools for the model gates them with `HostHooks`.
+5. **`ToolsForRun` and `EndRun`.** Optional. `ToolsForRun` replaces `Tools(base)` and receives the run, so a harness can keep per-run state. `EndRun` is called when the run or stream returns, before control goes back to the caller.
+6. **`PartSupported`.** Whether a content part has a wire form in a style, so a harness can swap an unsupported part for text instead of failing the call.
+
+| Addition | golang | js | python | java | csharp | elixir | clojure | rust |
+|---|---|---|---|---|---|---|---|---|
+| per-call send | `LLMOverride.Send` | `send` | `"send"` key | `LLMOverride.send` (`withSend`) | `LLMOverride.Send` | `send:` | `:send` | `LlmOverride.send` |
+| onRejected | `ClientOverrides.OnRejected(ctx, RejectedEvent)` | `onRejected(ev)` | `on_rejected(ev)` | `onRejected` | `OnRejected` | `on_rejected:` | `:on-rejected` | `on_rejected` |
+| usage on after-LLM | `AfterLLMEvent.Usage` | `usage` | `"usage"` key | `AfterLLMEvent.usage()` | `AfterLLMEvent.Usage` | `usage:` | `:usage` | `AfterLlmEvent.usage` |
+| run info | `RunInfoFrom(ctx)` | `runInfo()` | `run_info()` | `RunInfo.current()` | `RunInfo.Current` | `%Toolnexus.RunInfo{}` as `run` | map under `:run` | `current_run()` |
+| `HostHooks` | `RunInfo.HostHooks` | `hostHooks` | `host_hooks` | `hostHooks()` | `HostHooks` | `host_hooks` | `:host-hooks` | `host_hooks` |
+| `ToolsForRun` | `RunTools.ToolsForRun(ctx, base)` | `toolsForRun(run, base)` | `tools_for_run(base)` | `RunTools.toolsForRun(run, base)` | `IRunTools.ToolsForRun(base)` | `tools_for_run/3` | `:tools-for-run` | `tools_for_run(run, base)` |
+| `EndRun` | `RunEnder.EndRun(ctx)` | `endRun(run)` | `end_run(info)` | `RunEnder.endRun(run)` | `IRunEnder.EndRun(run)` | `end_run/2` | `:end-run` | `end_run(run)` |
+| `PartSupported` | `PartSupported(style, part)` | `partSupported(style, part)` | `part_supported(style, part)` | `ContentParts.partSupported(style, part)` | `LlmClient.PartSupported(style, part)` | `ContentPart.supported?(part, style)` | `content/part-supported?` | `part_supported(style, &part)` |
+
+Two spellings to watch. In C# and Python a harness reads the run through the ambient run info (`RunInfo.Current`, `run_info()`) rather than a parameter, and elixir's `supported?` takes the part first. Read the run info only inside a run: outside one it is empty (nil, `None`, `undefined`, `null`).
 
 ## Not done
 
-From the CHANGELOG 0.32.0 "Not done" notes: Windows is unrun (the freehand default shell is
-`bash -lc`; set `Shell` yourself). The reworked freehand (Go only so far) falls back to the `KeepTools` surface when the bridge
-cannot start, and reads its meter's cache segment from the provider's usage. The freehand rework is tracked in
-`openspec/changes/freehand-minimal-default`; the other seven ports have not received it.
+- Windows is unrun in every port. The freehand default shell is `bash -lc` (set `Shell` yourself), and the `tn-tool` bridge needs POSIX named pipes. Where it cannot start, freehand falls back to the `KeepTools` surface with one warning.
+- Gemini: no port has a Gemini loop for freehand.
+- Java cannot use a process group, so freehand there walks the shell's descendants to stop a command.
+- A command killed by a signal reports `128+N` (java, elixir), `137` (csharp) or `-1` (go).
+- Freehand reads its meter's cache segment from the provider's usage.
+- The freehand rework is in all eight ports; it is tracked in `openspec/changes/freehand-minimal-default`.

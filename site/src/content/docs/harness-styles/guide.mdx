@@ -7,12 +7,12 @@ import { Aside } from '@astrojs/starlight/components';
 
 You have the same toolkit (builtins, MCP servers, skills, your own functions) and three ways to put it in front of a model.
 A harness is the seam that changes that presentation without replacing your client, hooks or system prompt. This page helps you
-choose. It is written from the Go code (the freehand rework is unreleased, after 0.32.0), the changelog and the numbers on the [benchmark page](/toolnexus/harness-styles/benchmark/).
+choose. It is written from the Go code and the Go benchmark (the freehand rework is unreleased, after 0.32.0, and is in all eight ports), the changelog and the numbers on the [benchmark page](/toolnexus/harness-styles/benchmark/).
 
 <Aside type="note" title="Where this page and the older style pages differ">
 The [Codemode](/toolnexus/harness-styles/codemode/) page predates parts of 0.32.0.
 For the current behaviour this page follows the code: codemode scripts call `ops.<name>(args)` and `print(...)` (the old `tools.<name>` and `log`
-are gone, a documented breaking change) and the engine is node or bun. The [Freehand](/toolnexus/harness-styles/freehand/) page describes the reworked freehand (one `bash` tool, an editable `transcript.json`), which is in the Go port only so far.
+are gone, a documented breaking change) and the engine is node or bun. The [Freehand](/toolnexus/harness-styles/freehand/) page describes the reworked freehand (one `bash` tool, an editable `transcript.json`), which is in all eight ports.
 </Aside>
 
 ## The short answer
@@ -40,7 +40,7 @@ standard client for writes and a codemode client for read-only analysis (this gu
 | Where code runs | your process, per tool | a shell child per `bash` call (default `bash -lc`) | one long-lived node or bun child per session |
 | Context management | host compaction and stop-recovery, as you configured | off by default (`KeepHostCompaction` turns them back on); the model edits `transcript.json`, or uses `history` with `KeepHistoryTool` | results stay in the script; variables persist between scripts |
 | Needs on the machine | nothing extra | a shell | node 18 or newer (verified on 22 and 24) or bun 1.3.14 or newer, resolved when you build it |
-| Turn on | default | `freehand.Attach(client, opts)` or `client.WithHarness(h)` | `codemode.New(opts)` then `client.WithHarness(h)`, and `Close()` |
+| Turn on | default | `freehand.Attach(client, opts)` or `client.WithHarness(h)` in Go; each port has an `attach` ([names](/toolnexus/harness-styles/seam/#the-same-seam-in-every-port)) | `codemode.New(opts)` then `client.WithHarness(h)`, and `Close()` |
 
 ## Standard tools
 
@@ -66,7 +66,8 @@ Limits:
 - Compaction and stop-recovery are off by default. A model that never edits its context pays for every old byte (259,266 B against 288,021 B for standard in the chain benchmark).
 - The model can break `transcript.json`. A bad file is refused and the old one kept, and a provider rejection rolls the edit back, but a valid edit that drops something needed is not undone. Your conversation store keeps the original messages.
 - Editing earlier messages changes the cached prefix on providers that cache prompts. Not measured.
-- Go only so far. Windows is unverified (the bridge cannot start and the run falls back to the `KeepTools` surface).
+- Per-port gaps: no port has a Gemini loop for freehand; Java cannot use a process group (it walks descendants to stop a command); a command killed by a signal reports `128+N` in java and elixir, `137` in csharp and `-1` in go.
+- Windows is unrun in every port. Where the bridge cannot start, the run falls back to the `KeepTools` surface.
 
 ## CodeMode
 
@@ -96,6 +97,8 @@ Both opt-in styles print one trusted-mode warning to stderr the first time they 
 
 ## Setting each up in Go
 
+The other seven ports have the same three setups; the freehand samples for all eight are on the [Freehand](/toolnexus/harness-styles/freehand/#enable) page, and codemode's are on the [CodeMode](/toolnexus/harness-styles/codemode/) page.
+
 ```go
 // standard: nothing to add
 client := toolnexus.CreateClient(opts)
@@ -115,4 +118,4 @@ Runnable versions of all three, with recorded output, are on [the examples page]
 
 - Which style a given real model does best with. The benchmark uses a scripted mock, so it measures request mechanics, not model behaviour.
 - Latency, provider-side token counts and cost, and prompt-cache effects.
-- Ports other than Go. The changelog says all eight ports ship the seam and both adapters as of 0.32.0; the freehand rework is Go only so far, and the examples and benchmark here were run on Go only.
+- Ports other than Go. The changelog says all eight ports ship the seam and both adapters as of 0.32.0, and the freehand rework is in all eight. The examples and benchmark on these pages were run on Go only; each other port has its own hermetic example (see [Freehand](/toolnexus/harness-styles/freehand/#limits)), but its numbers were not measured.

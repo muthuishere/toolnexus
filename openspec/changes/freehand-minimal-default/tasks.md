@@ -33,5 +33,5 @@ Go verification (2026-12-20): mutation check = 7 rule breaks (meter off, edit ne
 Parity verification (2026-12-20): every port passes all 266 fixture cases byte for byte and its CI command on macOS; Linux runs in Docker listed in the PR.
 
 ## 4. Docs and changelog
-- [ ] 4.1 Site freehand page rewritten (one tool, transcript, meter, attachments, host adoption, frontier-model caveat), chooser/guide pages, harnessbench numbers
+- [x] 4.1 Site freehand page rewritten (one tool, transcript, meter, attachments, host adoption, frontier-model caveat), chooser/guide pages, harnessbench numbers
 - [x] 4.2 CHANGELOG Unreleased: BREAKING entry for all eight ports with the per-port gaps

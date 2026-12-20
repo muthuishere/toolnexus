@@ -5,7 +5,7 @@ description: "A mock-model benchmark of standard tools, freehand and codemode: f
 
 This page is **measured**, not estimated, and it is narrow on purpose. A scripted mock model drives each style through the same three tasks, and the benchmark records every request the client sends. It tells you what each style does to **request size, number of turns and tokens**. It does not tell you how a real model behaves. Read [What is not measured](#what-is-not-measured) before you quote a number.
 
-The freehand numbers are for the reworked freehand (one `bash` tool, an editable `transcript.json`, a meter), which is in the Go port only so far. Raw data, the request bodies, the method and the code are committed: `docs/benchmarks/harness-styles/` (`results.json`, `results.md`, `README.md`, `bodies.tar.gz`) and `golang/examples/harnessbench`. For when to pick which style, see the [decision guide](/toolnexus/harness-styles/guide/).
+The freehand numbers are for the reworked freehand (one `bash` tool, an editable `transcript.json`, a meter), which is in all eight ports (this benchmark ran on Go only). Raw data, the request bodies, the method and the code are committed: `docs/benchmarks/harness-styles/` (`results.json`, `results.md`, `README.md`, `bodies.tar.gz`) and `golang/examples/harnessbench`. For when to pick which style, see the [decision guide](/toolnexus/harness-styles/guide/).
 
 ## Environment
 
@@ -125,7 +125,7 @@ Request body bytes at each turn:
 - Latency and cost. The mock answers instantly. Startup of the node child, script run time and provider latency are not in these numbers. The meter line carries the elapsed time, so a byte or two can differ between two runs.
 - Prompt caching. Editing the context rewrites earlier messages, which changes the cached prefix on providers that cache. Not measured.
 - Quality of the answer on a real task. The only check here is that the scripted run reached the correct answer (the "correct" column).
-- Other ports. Go only. The other seven ports are being brought to the new freehand and have not been benchmarked.
+- Other ports. Go only. The other seven ports have the same freehand but have not been benchmarked.
 - bun. Installed (1.4.5) but the runs used node.
 
 ## Reproduce

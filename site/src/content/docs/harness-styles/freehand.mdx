@@ -1,6 +1,6 @@
 ---
 title: "Freehand"
-description: "One bash tool, a context the model can edit as a file, and a meter on every turn. Layered on your own client as a harness. Opt-in, trusted mode. Reworked in Go; the other ports still ship the 0.32 form."
+description: "One bash tool, a context the model can edit as a file, and a meter on every turn. Layered on your own client as a harness. Opt-in, trusted mode. In all eight ports."
 ---
 
 import { Tabs, TabItem, Aside } from '@astrojs/starlight/components';
@@ -9,8 +9,8 @@ Freehand gives the model a shell and nothing else to decide for it. It sees one 
 
 The goal is a small context. The system prompt is fixed at about 170 words. There is no plan mode, todo tool, sub-agent tool or forced compaction. It is modelled on Microsoft's [FreeHand](https://github.com/microsoft/FreeHand) (MIT).
 
-<Aside type="caution" title="Go only, and BREAKING from 0.32.0">
-This page describes the reworked freehand in the Go port (unreleased, after 0.32.0). The other seven ports still ship the 0.32 freehand (bash plus a `history` tool, your tools stay model tools). The rework is tracked in `openspec/changes/freehand-minimal-default`. If you built on 0.32, see [Migrating from 0.32](#migrating-from-032).
+<Aside type="caution" title="BREAKING from 0.32.0, in all eight ports">
+This page describes the reworked freehand. It is in js, python, golang, java, csharp, elixir, clojure and rust, unreleased after 0.32.0. The Go samples are the reference; every other port has the same options in its own spelling. By default the model now sees one `bash` tool, your other tools move behind `tn-tool`, the context is `transcript.json`, and a meter note follows each call. To stay on the 0.32 surface, set `KeepTools` (in your port's spelling). If you built on 0.32, see [Migrating from 0.32](#migrating-from-032). The rework is tracked in `openspec/changes/freehand-minimal-default`.
 </Aside>
 
 <Aside type="danger" title="Trusted mode, and a model that edits its own context">
@@ -19,6 +19,10 @@ Freehand runs model-written shell commands on your machine, and lets the model r
 
 ## Enable
 
+Layer freehand on your own client. The host client keeps its prompt, hooks and budgets. The examples set `AcknowledgeTrusted` (silences the one-time warning), a state directory (keep `transcript.json`, blobs and outputs, and resume from them) and `ExcludeEnv` (hide variables from bash). The option names are the same in every port; only the spelling changes (table under [Options worth knowing](#options-worth-knowing)).
+
+<Tabs syncKey="lang">
+<TabItem label="Go">
 ```go
 import (
 	toolnexus "github.com/muthuishere/toolnexus/golang"
@@ -28,7 +32,8 @@ import (
 host := toolnexus.CreateClient(toolnexus.ClientOptions{ /* base URL, style, model, key, prompt, hooks */ })
 c, err := freehand.Attach(host, freehand.Options{
 	AcknowledgeTrusted: true,
-	StateDir:           "./state", // optional: keep transcript.json, blobs and outputs, and resume from them
+	StateDir:           "./state",
+	ExcludeEnv:         []string{"*KEY*"},
 })
 if err != nil {
 	log.Fatal(err) // *freehand.ShellMissingError when the shell is not installed
@@ -44,6 +49,127 @@ h, err := freehand.New(freehand.Options{AcknowledgeTrusted: true})
 host := toolnexus.CreateClient(toolnexus.ClientOptions{ /* ... */ Harness: h})
 defer host.Close()
 ```
+</TabItem>
+<TabItem label="JavaScript">
+```js
+import { createClient } from "toolnexus"
+import { attachFreehand } from "toolnexus/harness/freehand"
+
+const host = createClient({ /* baseUrl, style, model, apiKey, systemPrompt, hooks */ })
+const client = attachFreehand(host, {
+  acknowledgeTrusted: true,
+  stateDir: "./state",
+  excludeEnv: ["*KEY*"],
+})
+const res = await client.run("make the failing test pass", { toolkit: tk }) // tk: your toolkit
+await client.close() // removes the tn-tool bridge and any temporary state
+```
+
+`attachFreehand(host, o)` is `host.withHarness(freehand(o))`. `freehand(o)` throws `ShellMissingError` when the shell is missing. Used on its own it prints a one-time notice when you give no `hooks`; `attachFreehand` does not, because the run uses the host's hooks.
+</TabItem>
+<TabItem label="Python">
+```python
+from toolnexus import create_client
+from toolnexus.harness.freehand import FreehandOptions, attach
+
+host = create_client(base_url="...", style="openai", model="...", api_key_env="...")  # your prompt and hooks
+client = attach(host, FreehandOptions(
+    acknowledge_trusted=True,
+    state_dir="./state",
+    exclude_env=["*KEY*"],
+))
+res = await client.run("make the failing test pass", tk)  # tk: your toolkit
+await client.close()  # removes the tn-tool bridge and any temporary state
+```
+
+`attach(host, options)` is `host.with_harness(Freehand(options))`. It also takes the fields as keywords: `attach(host, state_dir="./state")`. `ShellMissingError` is raised when the shell is missing.
+</TabItem>
+<TabItem label="Java">
+```java
+import io.github.muthuishere.toolnexus.harness.freehand.FreehandHarness;
+
+LlmClient host = LlmClient.create(llm); // llm: LlmClient.Options with your prompt and hooks
+LlmClient client = FreehandHarness.attach(host, new FreehandHarness.Options()
+    .acknowledgeTrusted(true)
+    .stateDir("./state")
+    .excludeEnv(List.of("*KEY*")));
+var res = client.run("make the failing test pass", tk); // tk: your toolkit
+client.close(); // removes the tn-tool bridge and any temporary state
+```
+
+`attach` is `host.withHarness(new FreehandHarness(options))`. The constructor throws `ShellMissingException` when the shell is missing. Called directly it prints the one-time hooks notice when you gave no `hooks`; `attach` does not.
+</TabItem>
+<TabItem label="C#">
+```csharp
+using Toolnexus.Harness;
+
+var host = LlmClient.Create(opts); // opts: LlmClient.Options with your prompt and hooks
+var client = FreehandHarness.Attach(host, new FreehandHarness.Options
+{
+    AcknowledgeTrusted = true,
+    StateDir = "./state",
+    ExcludeEnv = new[] { "*KEY*" },
+});
+var res = await client.RunAsync("make the failing test pass", tk); // tk: your toolkit
+client.Close(); // removes the tn-tool bridge and any temporary state
+```
+
+`Attach` is `host.WithHarness(new FreehandHarness(options))`. A missing shell throws `ShellMissingException`. The `Toolnexus.Harness` assembly is not a NuGet package: reference `src/Toolnexus.Harness`.
+</TabItem>
+<TabItem label="Elixir">
+```elixir
+alias Toolnexus.Client
+alias Toolnexus.Harness.Freehand
+
+host = Client.create(base_url: "...", style: "openai", model: "...", api_key_env: "...") # your prompt and hooks
+
+{:ok, client} =
+  Freehand.attach(host,
+    acknowledge_trusted: true,
+    state_dir: "./state",
+    exclude_env: ["*KEY*"]
+  )
+
+res = Client.run(client, "make the failing test pass", tk) # tk: your toolkit
+Client.close(client) # removes the tn-tool bridge and any temporary state
+```
+
+`attach/2` returns `{:ok, client}`, or `{:error, %ShellMissingError{}}` when the shell is missing. It is `Freehand.new/1` followed by `Client.with_harness/2`.
+</TabItem>
+<TabItem label="Clojure">
+```clojure
+(require '[toolnexus.client :as client]
+         '[toolnexus.harness.freehand :as freehand])
+
+(def host (client/create-client {:base-url "..." :style "openai" :model "..." :api-key-env "..."})) ; your prompt and hooks
+(def c (freehand/attach host {:acknowledge-trusted true
+                              :state-dir "./state"
+                              :exclude-env ["*KEY*"]}))
+(def res (client/run c "make the failing test pass" {:toolkit tk})) ; tk: your toolkit
+(client/close c) ; removes the tn-tool bridge and any temporary state
+```
+
+`attach` is `freehand/new-adapter` followed by `client/with-harness`. A missing shell throws `ex-info` with `{:toolnexus/error :shell-missing}`.
+</TabItem>
+<TabItem label="Rust">
+```rust
+use toolnexus::client::create_client;
+use toolnexus::harness::{FreehandHarness, FreehandHarnessOptions};
+
+let host = create_client(/* ClientOptions: model, endpoint, key, prompt, hooks */);
+let client = FreehandHarness::attach(&host, FreehandHarnessOptions {
+    acknowledge_trusted: true,
+    state_dir: Some("./state".into()),
+    exclude_env: vec!["*KEY*".into()],
+    ..Default::default()
+})?; // Err(HarnessError) when the shell is missing
+let res = client.run("make the failing test pass", &tk).await?; // tk: your toolkit
+client.close().await?; // removes the tn-tool bridge and any temporary state
+```
+
+`attach` is `FreehandHarness::new(opts)` followed by `host.with_harness(Arc::new(h))`.
+</TabItem>
+</Tabs>
 
 However you layer it, the run uses your client, your toolkit, your system prompt, your hooks, your budgets (`MaxTurns` and cost limits of the host always win) and your conversation store. Freehand replaces none of them. Your conversation store keeps the messages as the model first produced them, not the edited ones.
 
@@ -100,6 +226,10 @@ After every model call that reported usage, a note is appended to the transcript
 
 The context figure is the last request's input tokens, cache reads and writes included. The `/ window` part is left out when `ContextWindow` is 0. The cost part is left out when you gave no `Cost` function or it returned not-ok: an unknown cost is never shown as zero. Set `NoMeter` to turn the note off. `OnMeter` receives each turn's usage and line.
 
+The price is yours to supply. Return "unknown" when you do not know it, in your port's form: Go `(0, false)`, js and python `undefined` / `None`, java `OptionalDouble.empty()`, csharp `null`, elixir `:unknown`, clojure `nil`, rust `None`.
+
+<Tabs syncKey="lang">
+<TabItem label="Go">
 ```go
 freehand.Options{
 	ContextWindow: 200000,
@@ -108,6 +238,65 @@ freehand.Options{
 	},
 }
 ```
+</TabItem>
+<TabItem label="JavaScript">
+```js
+freehand({
+  contextWindow: 200000,
+  cost: (u) => u.promptTokens * 3e-6 + u.completionTokens * 15e-6, // return undefined when unknown
+})
+```
+</TabItem>
+<TabItem label="Python">
+```python
+FreehandOptions(
+    context_window=200000,
+    cost=lambda u: u.prompt_tokens * 3e-6 + u.completion_tokens * 15e-6,  # return None when unknown
+)
+```
+</TabItem>
+<TabItem label="Java">
+```java
+new FreehandHarness.Options()
+    .contextWindow(200000)
+    .cost(u -> OptionalDouble.of(u.promptTokens() * 3e-6 + u.completionTokens() * 15e-6)); // OptionalDouble.empty() when unknown
+```
+</TabItem>
+<TabItem label="C#">
+```csharp
+new FreehandHarness.Options
+{
+    ContextWindow = 200000,
+    Cost = u => u.PromptTokens * 3e-6 + u.CompletionTokens * 15e-6, // return null when unknown
+}
+```
+</TabItem>
+<TabItem label="Elixir">
+```elixir
+[
+  context_window: 200_000,
+  cost: fn u -> {:ok, u.prompt_tokens * 3.0e-6 + u.completion_tokens * 15.0e-6} end # :unknown when unknown
+]
+```
+</TabItem>
+<TabItem label="Clojure">
+```clojure
+{:context-window 200000
+ :cost (fn [u] (+ (* (:prompt-tokens u) 3e-6) (* (:completion-tokens u) 15e-6)))} ; nil when unknown
+```
+</TabItem>
+<TabItem label="Rust">
+```rust
+FreehandHarnessOptions {
+    context_window: 200_000,
+    cost: Some(Arc::new(|u: &MeterUsage| {
+        Some(u.prompt_tokens as f64 * 3e-6 + u.completion_tokens as f64 * 15e-6) // None when unknown
+    })),
+    ..Default::default()
+}
+```
+</TabItem>
+</Tabs>
 
 The meter line carries the elapsed time, so two otherwise identical runs can differ by a byte or two.
 
@@ -125,7 +314,7 @@ It sees the image on the next turn. The file must be a regular file under the wo
 
 ## How a host adopts it
 
-- **Layer it.** `freehand.Attach(host, opts)`, `host.WithHarness(h)` or `ClientOptions.Harness`. See [the harness seam](/toolnexus/harness-styles/seam/).
+- **Layer it.** In Go: `freehand.Attach(host, opts)`, `host.WithHarness(h)` or `ClientOptions.Harness`. The other ports have an `attach` and a `withHarness` spelling too (table above, and [the harness seam](/toolnexus/harness-styles/seam/#the-same-seam-in-every-port)).
 - **Hooks.** Leave `Options.Hooks` empty and bridged `tn-tool` calls pass your client's hooks, per run. One adapter on several clients gates each client's runs with that client's own hooks.
 - **State.** With no `StateDir`, each run gets a private temporary directory that is removed on `Close`. With `StateDir` set, files are kept (one subdirectory per conversation id when there is one) and a later run of the same conversation continues from them.
 - **Environment.** `ExcludeEnv` takes glob patterns (for example `*KEY*`) and removes matching variables from the shell's environment. `Dir` sets bash's working directory. `Shell` can run commands elsewhere (for example `docker exec`); then set `TranscriptPathInShell` to the path the container sees.
@@ -150,7 +339,32 @@ It sees the image on the next turn. The file must be a regular file under the wo
 | `MaxTurns` | a suggestion, used only when your client left it at 0 |
 | `AcknowledgeTrusted` | silences the one-time warning; opens no gate |
 
-A missing shell fails at construction with `*ShellMissingError`.
+A missing shell fails at construction with `*ShellMissingError` in Go. The other ports name it `ShellMissingError` (js, python), `ShellMissingException` (java, csharp), `%ShellMissingError{}` in an `{:error, _}` tuple (elixir), `ex-info` with `{:toolnexus/error :shell-missing}` (clojure) and `HarnessError` (rust).
+
+### Spelling in each port
+
+Every port has the same options. The column for each option shows how you write it there.
+
+| Port | Layer on a host client | `StateDir` | `ModelTools` | `KeepHistoryTool` | `KeepTools` | `ExcludeEnv` | `Cost`, `ContextWindow` |
+|---|---|---|---|---|---|---|---|
+| golang | `freehand.Attach(host, freehand.Options{})` | `StateDir` | `ModelTools` | `KeepHistoryTool` | `KeepTools` | `ExcludeEnv` | `Cost`, `ContextWindow` |
+| js | `attachFreehand(host, o)`, or `host.withHarness(freehand(o))` | `stateDir` | `modelTools` | `keepHistoryTool` | `keepTools` | `excludeEnv` | `cost`, `contextWindow` |
+| python | `attach(host, FreehandOptions(...))`, or `host.with_harness(Freehand(...))` | `state_dir` | `model_tools` | `keep_history_tool` | `keep_tools` | `exclude_env` | `cost`, `context_window` |
+| java | `FreehandHarness.attach(host, options)`, or `host.withHarness(new FreehandHarness(options))` | `.stateDir(..)` | `.modelTools(..)` | `.keepHistoryTool(..)` | `.keepTools(..)` | `.excludeEnv(..)` | `.cost(..)`, `.contextWindow(..)` |
+| csharp | `FreehandHarness.Attach(host, options)`, or `host.WithHarness(new FreehandHarness(options))` | `StateDir` | `ModelTools` | `KeepHistoryTool` | `KeepTools` | `ExcludeEnv` | `Cost`, `ContextWindow` |
+| elixir | `Freehand.attach(host, opts)`, or `Client.with_harness(host, h)` | `:state_dir` | `:model_tools` | `:keep_history_tool` | `:keep_tools` | `:exclude_env` | `:cost`, `:context_window` |
+| clojure | `(freehand/attach host opts)` | `:state-dir` | `:model-tools` | `:keep-history-tool` | `:keep-tools` | `:exclude-env` | `:cost`, `:context-window` |
+| rust | `FreehandHarness::attach(&host, opts)`, or `host.with_harness(Arc::new(h))` | `state_dir` | `model_tools` | `keep_history_tool` | `keep_tools` | `exclude_env` | `cost`, `context_window` |
+
+Things that differ by port and are easy to trip on:
+
+- **The cost function.** Go returns `(float64, bool)`, js `number | undefined`, python `float | None`, java `OptionalDouble`, csharp `double?`, elixir `{:ok, usd} | :unknown`, clojure a number or `nil`, rust `Option<f64>`. Return the unknown form and the cost part is left out of the meter line; never return 0 for "unknown".
+- **Optional values.** Java and csharp use `0` and `null` for "default". Rust uses `Option` for `dir` and `state_dir` and `Vec` for lists. Elixir and clojure take a keyword list or map and leave a key out for the default.
+- **The working directory.** The option is `Dir` / `dir` everywhere, except the Python stand-alone helper `create_freehand_client`, which calls it `cwd`.
+- **Closing.** Go `Close()` returns an error; js and python `close()` are awaited; java `close()`, csharp `Close()`; elixir `Client.close/1`; clojure `client/close`; rust `close().await`. Close the client you got back from `attach`: it releases the harness.
+- **The hooks notice.** Building the adapter by itself (`New`, `freehand()`, `new FreehandHarness(...)`, `Freehand(...)`, `new-adapter`, `FreehandHarness::new`) prints a one-time notice when you give no `Hooks`. The `attach` forms do not, because the run uses the host client's hooks.
+- **Gating by default.** In every port a bridged `tn-tool` call passes the hooks of the client running the run. `Hooks` overrides them.
+
 
 ## Migrating from 0.32
 
@@ -165,11 +379,72 @@ The 0.32 freehand kept every host tool as a model tool, added `history`, and app
 | the `Meter` option | it is deprecated; the default surface always meters. Use `Cost`, `ContextWindow`, `NoMeter` |
 | prompts or hooks that name a tool such as `read` or an MCP tool | the model now calls it as `tn-tool call NAME '<json>'` from bash; your `BeforeTool` hook sees it with the tool's own name |
 
+To stay on the 0.32 surface, or to take one piece of it, set these options:
+
+<Tabs syncKey="lang">
+<TabItem label="Go">
+```go
+freehand.Options{KeepTools: true}                           // the exact 0.32 surface
+freehand.Options{KeepHistoryTool: true}                     // bash plus history
+freehand.Options{ModelTools: []string{"read", "grep"}}      // these stay model tools beside bash
+```
+</TabItem>
+<TabItem label="JavaScript">
+```js
+freehand({ keepTools: true })
+freehand({ keepHistoryTool: true })
+freehand({ modelTools: ["read", "grep"] })
+```
+</TabItem>
+<TabItem label="Python">
+```python
+FreehandOptions(keep_tools=True)
+FreehandOptions(keep_history_tool=True)
+FreehandOptions(model_tools=["read", "grep"])
+```
+</TabItem>
+<TabItem label="Java">
+```java
+new FreehandHarness.Options().keepTools(true)
+new FreehandHarness.Options().keepHistoryTool(true)
+new FreehandHarness.Options().modelTools(List.of("read", "grep"))
+```
+</TabItem>
+<TabItem label="C#">
+```csharp
+new FreehandHarness.Options { KeepTools = true }
+new FreehandHarness.Options { KeepHistoryTool = true }
+new FreehandHarness.Options { ModelTools = new[] { "read", "grep" } }
+```
+</TabItem>
+<TabItem label="Elixir">
+```elixir
+Freehand.attach(host, keep_tools: true)
+Freehand.attach(host, keep_history_tool: true)
+Freehand.attach(host, model_tools: ["read", "grep"])
+```
+</TabItem>
+<TabItem label="Clojure">
+```clojure
+(freehand/attach host {:keep-tools true})
+(freehand/attach host {:keep-history-tool true})
+(freehand/attach host {:model-tools ["read" "grep"]})
+```
+</TabItem>
+<TabItem label="Rust">
+```rust
+FreehandHarnessOptions { keep_tools: true, ..Default::default() }
+FreehandHarnessOptions { keep_history_tool: true, ..Default::default() }
+FreehandHarnessOptions { model_tools: vec!["read".into(), "grep".into()], ..Default::default() }
+```
+</TabItem>
+</Tabs>
+
 Your hooks keep working: bridged calls pass them. If your hook only looked at `bash` commands before, it now also sees every other tool the model calls, with ids `<bash call id>.<n>`.
 
 ## Measured, and where it loses
 
-The [benchmark](/toolnexus/harness-styles/benchmark/) uses a scripted mock model, so it shows request size and turns, not model behaviour. On the Go port:
+The [benchmark](/toolnexus/harness-styles/benchmark/) uses a scripted mock model, so it shows request size and turns, not model behaviour. On the Go port (the benchmark has not been run on the other seven):
 
 - The first request is about 2.2 to 2.4 KB (575 to 618 tokens) whatever the toolkit. With 30 custom tools and the builtins on, the plain client sends 18.5 KB and codemode 6.3 KB.
 - For a small fan-out freehand is worse than the plain client. Five independent lookups cost 7,189 B against 3,804 B, because the fixed prompt is sent in both requests. It is 8% worse at 20 and 13% smaller at 50.
@@ -183,16 +458,33 @@ The [benchmark](/toolnexus/harness-styles/benchmark/) uses a scripted mock model
 - Each `bash` call is its own process, so the model carries state through files and environment it re-exports.
 - The harness does not undo an edit beyond the one rollback on a provider rejection. A model that deletes something it needed has lost it from its context, though your conversation store still has it.
 - A final answer given on exactly the last allowed turn reaches `transcript.json` at the next run of the same conversation.
-- The Go client has no threshold compaction, so `KeepHostCompaction` only keeps stop-recovery on. Go has no gemini client loop, so the gemini conversion has nothing to run against in Go.
+- Gemini: no port has a Gemini loop for freehand. It runs on the openai and anthropic styles; the gemini conversion of `transcript.json` has no client loop to run against in any port.
+- Compaction: the Go and JS clients have no threshold compaction, only the reactive overflow compaction, so `KeepHostCompaction` there only keeps stop-recovery on.
+- Java cannot use a process group, so on a timeout or cancel it walks the shell's descendants and kills them. A grandchild that detaches itself can survive.
+- A command killed by a signal reports a different number per port: `128+N` in java and elixir, `137` in csharp, `-1` in go. The other ports were not checked for this page. Do not parse that number across ports.
+- Windows is unrun in every port. The bridge needs POSIX named pipes; where it cannot start, the run falls back to the `KeepTools` surface with one warning.
 - Building blocks for your own harness: `freehand.Tools`, `freehand.NewHistory`, `freehand.HistoryHook` (the history tool).
 
-Runnable examples: `golang/examples/freehandspike` (request size and tool count per turn for the plain client, `KeepTools` and the new default, hermetic) and `golang/examples/harnessbench` (the benchmark).
+Runnable examples, all hermetic (a mock model, no network, no real key). Each attaches freehand to a host client with one extra tool and checks that the model sees only `bash`, that the host hook sees the `bash` call and the bridged call, and that the host prompt is kept:
+
+| Port | File | Run |
+|---|---|---|
+| golang | `golang/examples/harnessstyles` | `go run ./examples/harnessstyles` |
+| js | `js/examples/harness_styles.ts` | `npm run build && node --experimental-strip-types examples/harness_styles.ts` |
+| python | `python/examples/harness_styles.py` | `python examples/harness_styles.py` |
+| java | `java/src/main/java/io/github/muthuishere/toolnexus/examples/HarnessStyles.java` | `./gradlew runHarnessStyles` |
+| csharp | `csharp/examples/Toolnexus.Examples/Harness.cs` | `dotnet run --project examples/Toolnexus.Examples -- harness` |
+| elixir | `elixir/examples/harness_styles.exs` | `mix run examples/harness_styles.exs` |
+| clojure | `clojure/examples/src/examples/harness_styles.cljc` | `cd examples/clj && clojure -M -m examples.harness-styles` |
+| rust | `rust/examples/harness_styles.rs` | `cargo run --example harness_styles` |
+
+Go also has `golang/examples/freehandspike` (request size and tool count per turn for the plain client, `KeepTools` and the new default) and `golang/examples/harnessbench` (the benchmark). Codemode, in the same files, needs node or bun on PATH.
 
 ## The stand-alone client (older form)
 
-Before 0.32.0 freehand was its own client that replaced yours. It still exists. In Go it is `freehand.NewClient`, a deprecated wrapper over the adapter on an empty toolkit. It keeps the old shape on purpose: it sets `KeepHistoryTool` and `PruneEveryTurns: 1`, so the model has a `history` tool, and it has no other tools to reach through `tn-tool`. Use `Attach` for new code.
+Before 0.32.0 freehand was its own client that replaced yours. It still exists in every port, deprecated, as a thin wrapper over the adapter on an empty toolkit. It keeps the old shape on purpose: it sets `KeepHistoryTool` and `PruneEveryTurns: 1`, so the model has a `history` tool, and it has no other tools to reach through `tn-tool`. Use the attach form above for new code.
 
-In the other seven ports the freehand rework (one tool, `transcript.json`, the meter) is not built yet. Their stand-alone client is the pre-0.32 implementation, and so is their adapter. In js, for example, the `history` tool still takes `prune: true` and stubs results as `[pruned by model]`. The tabs below show the stand-alone form in each port; only the Go tab matches the page above.
+The wrapper has its own small option set (the client options, the shell, the working directory, `AcknowledgeTrusted`). Other freehand options, such as `StateDir`, `ModelTools` or `Cost`, are not on the wrapper in every port: build the adapter and attach it instead. The tabs show the stand-alone form in each port.
 
 <Tabs syncKey="lang">
 <TabItem label="JavaScript">

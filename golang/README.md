@@ -297,8 +297,11 @@ system prompt instead of replacing them (SPEC §8D). A harness is the seam; `cli
   your `BeforeTool` and `AfterTool` hooks. The context is `<StateDir>/transcript.json`, which the model may
   edit to drop old output (an edit is adopted, refused or rolled back on a provider 400/422). A `[harness]`
   meter line follows every call (set `Cost` and `ContextWindow`; `NoMeter` turns it off). The fixed freehand
-  prompt is appended to your system prompt. It suits frontier models; for a weaker model set
-  `KeepHistoryTool`. `KeepTools` restores the 0.32 surface (BREAKING change for hosts that relied on it).
+  prompt is appended to your system prompt. By default a bridged call uses the hooks of the client running
+  the run (`Options.Hooks` overrides them). `StateDir` keeps `transcript.json`, blobs and outputs and resumes from
+  them; `ModelTools` keeps named host tools as model tools; `ExcludeEnv` hides variables (for example `*KEY*`)
+  from bash. It suits frontier models; for a weaker model set `KeepHistoryTool`. **BREAKING from 0.32:**
+  `KeepTools` restores the 0.32 surface for hosts that relied on it.
 - **Codemode** (`harness/codemode`): the model sees only `REPL` and `Poll`. Scripts call every toolkit tool
   as `ops.<name>(args)` and `print(...)` the result. Scripts run in one long-lived `node` or `bun` child per session, so one of them must be on
   PATH; without one, `codemode.New` returns a `*coderuntime.RuntimeUnavailableError`. Call
@@ -324,7 +327,7 @@ A runnable, hermetic example (in-process mock server, no key, no network) is
 [`examples/harnessstyles`](examples/harnessstyles/main.go): `go run ./examples/harnessstyles`. More on the
 [harness styles page](https://muthuishere.github.io/toolnexus/harness-styles/).
 
-Not done: Windows is unrun (freehand's default shell is `bash -lc`; set `Shell` yourself, and the `tn-tool` bridge falls back to the `KeepTools` surface there). The freehand rework is in Go only so far.
+Not done: Windows is unrun (freehand's default shell is `bash -lc`; set `Shell` yourself, and the `tn-tool` bridge falls back to the `KeepTools` surface there). The freehand rework is in all eight ports. No port has a Gemini loop for freehand. A command killed by a signal reports `-1` in Go (java and elixir report `128+N`, csharp `137`). The old `freehand.NewClient` is deprecated: it is a wrapper over the adapter with `KeepHistoryTool`.
 
 ## Documentation
 
