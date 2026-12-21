@@ -1282,7 +1282,16 @@ func TestE2E_AsyncTimeoutKeepsSessionAndKillsNothingElse(t *testing.T) {
 	})
 }
 
+// needProc skips a test that observes processes and sockets through Linux's /proc.
+func needProc(t *testing.T) {
+	t.Helper()
+	if _, err := os.Stat("/proc/self/stat"); err != nil {
+		t.Skip("reads /proc (Linux only)")
+	}
+}
+
 func TestE2E_SyncLoopIsKilledByHostWatchdog(t *testing.T) {
+	needProc(t)
 	eachEngine(t, func(t *testing.T, rt string) {
 		var pid1 int
 		e := newEnv(t, rt, script(
@@ -1358,6 +1367,7 @@ func TestE2E_CancellingTheRunStopsTheScriptButNotTheSession(t *testing.T) {
 }
 
 func TestE2E_CloseKillsChildRemovesLedgerAndIsIdempotent(t *testing.T) {
+	needProc(t)
 	eachEngine(t, func(t *testing.T, rt string) {
 		e := newEnv(t, rt, script(replC("c1", "const x = 1\nawait ops.acme_peek({})"), replD("c2", "await new Promise(() => {})")), nil)
 		var pid int
@@ -1503,6 +1513,7 @@ func TestE2E_MissingOrOldRuntimeIsAConstructionError(t *testing.T) {
 func sha256hex(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
 
 func TestE2E_LedgerEntryAndEmbeddedDriver(t *testing.T) {
+	needProc(t)
 	eachEngine(t, func(t *testing.T, rt string) {
 		// no StateDir option: the default location must honour XDG_STATE_HOME
 		xdg := t.TempDir()
@@ -1651,6 +1662,7 @@ func plant(t *testing.T, state, session string, e coderuntime.Entry) string {
 func exists(p string) bool { _, err := os.Stat(p); return err == nil }
 
 func TestE2E_ReapStaleOnlyKillsOnStartTimeMatch(t *testing.T) {
+	needProc(t)
 	state := t.TempDir()
 	dead := deadPid(t)
 
@@ -1706,6 +1718,7 @@ func TestE2E_ReapStaleOnlyKillsOnStartTimeMatch(t *testing.T) {
 }
 
 func TestE2E_ReapStaleHostRules(t *testing.T) {
+	needProc(t)
 	state := t.TempDir()
 	// a live host that is not us: a sleeping process with a recorded start time
 	hostProc := exec.Command("sleep", "600")
@@ -1767,6 +1780,7 @@ func TestE2E_QuietSweepAtCreation(t *testing.T) {
 // The host is SIGKILLed (no cleanup runs): the engine must exit on its own because
 // its stdin closes, and the stale ledger entry must then be collectable.
 func TestE2E_KilledHostLeavesNoOrphan(t *testing.T) {
+	needProc(t)
 	eachEngine(t, func(t *testing.T, rt string) {
 		state := t.TempDir()
 		cmd := exec.Command(os.Args[0], "-test.run=^$")

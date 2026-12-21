@@ -1394,7 +1394,16 @@ func TestE2E_D_ConcurrentRunsOnOneAdapterSeeOnlyTheirOwnToolkit(t *testing.T) {
 
 // ================= E. lifecycle and cancellation =================
 
+// needProc skips a test that observes processes and sockets through Linux's /proc.
+func needProc(t *testing.T) {
+	t.Helper()
+	if _, err := os.Stat("/proc/self/stat"); err != nil {
+		t.Skip("reads /proc (Linux only)")
+	}
+}
+
 func TestE2E_E_CancelKillsBridgedCallAndProcessGroup(t *testing.T) {
+	needProc(t)
 	e := newEnv(t)
 	p := newKProbe()
 	tk := buildKit(t, p)
@@ -1865,6 +1874,7 @@ func TestE2E_F_NoCompactionByDefaultKeepHostCompactionOptsBackIn(t *testing.T) {
 // ================= G. security properties =================
 
 func TestE2E_G_BridgeDirIsPrivateNoListenerNoNetworkTools(t *testing.T) {
+	needProc(t)
 	e := newEnv(t)
 	p := newKProbe()
 	tk := buildKit(t, p)

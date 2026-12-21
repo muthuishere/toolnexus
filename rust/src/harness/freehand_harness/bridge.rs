@@ -2117,8 +2117,9 @@ mod tests {
                 r.sh(r#"sleep 0.1; tn-tool list >/dev/null 2>&1; echo "rc=$?""#),
                 closer
             );
+            // generous: macOS can stall every process start for seconds; a lost request hangs for good
             assert!(
-                t.elapsed() < Duration::from_secs(5),
+                t.elapsed() < Duration::from_secs(20),
                 "delay {delay}: took {:?}",
                 t.elapsed()
             );
