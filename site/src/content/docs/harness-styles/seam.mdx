@@ -145,6 +145,6 @@ Two spellings to watch. In C# and Python a harness reads the run through the amb
 - Windows is unrun in every port. The freehand default shell is `bash -lc` (set `Shell` yourself), and the `tn-tool` bridge needs POSIX named pipes. Where it cannot start, freehand falls back to the `KeepTools` surface with one warning.
 - Gemini: no port has a Gemini loop for freehand.
 - Java cannot use a process group, so freehand there walks the shell's descendants to stop a command.
-- A command killed by a signal reports `128+N` (java, elixir), `137` (csharp) or `-1` (go).
+- A command ended by signal N reports `128+N` in every port.
 - Freehand reads its meter's cache segment from the provider's usage.
-- The freehand rework is in all eight ports; it is tracked in `openspec/changes/freehand-minimal-default`.
+- The freehand rework is in all eight ports; its known gaps are in issue #296.

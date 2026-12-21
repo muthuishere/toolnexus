@@ -327,7 +327,7 @@ A runnable, hermetic example (in-process mock server, no key, no network) is
 [`examples/harnessstyles`](examples/harnessstyles/main.go): `go run ./examples/harnessstyles`. More on the
 [harness styles page](https://muthuishere.github.io/toolnexus/harness-styles/).
 
-Not done: Windows is unrun (freehand's default shell is `bash -lc`; set `Shell` yourself, and the `tn-tool` bridge falls back to the `KeepTools` surface there). The freehand rework is in all eight ports. No port has a Gemini loop for freehand. A command killed by a signal reports `-1` in Go (java and elixir report `128+N`, csharp `137`). The old `freehand.NewClient` is deprecated: it is a wrapper over the adapter with `KeepHistoryTool`.
+Not done: Windows is unrun (freehand's default shell is `bash -lc`; set `Shell` yourself, and the `tn-tool` bridge falls back to the `KeepTools` surface there). The freehand rework is in all eight ports. No port has a Gemini loop for freehand. A command ended by signal N reports `128+N` in every port. The old `freehand.NewClient` is deprecated: it is a wrapper over the adapter with `KeepHistoryTool`.
 
 ## Documentation
 

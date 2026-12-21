@@ -17,17 +17,17 @@ servers run on an in-house client; remote HTTP/SSE servers and the serve side us
 
 ## Install
 
-Maven Central coordinate: **`io.github.muthuishere:toolnexus:0.32.0`**
+Maven Central coordinate: **`io.github.muthuishere:toolnexus:0.33.0`**
 
 ```gradle
-implementation 'io.github.muthuishere:toolnexus:0.32.0'
+implementation 'io.github.muthuishere:toolnexus:0.33.0'
 ```
 
 ```xml
 <dependency>
   <groupId>io.github.muthuishere</groupId>
   <artifactId>toolnexus</artifactId>
-  <version>0.32.0</version>
+  <version>0.33.0</version>
 </dependency>
 ```
 
@@ -340,7 +340,7 @@ on PATH): [`HarnessStyles.java`](src/main/java/io/github/muthuishere/toolnexus/e
 `./gradlew runHarnessStyles`. Site: <https://muthuishere.github.io/toolnexus/harness-styles/>.
 
 Limits: the default freehand shell is `bash -lc` and Windows is unrun (set `shell` yourself; where the bridge cannot start the run falls back to the `keepTools` surface); node and bun are
-not sandboxes. Java cannot use a process group, so freehand walks the shell's descendants to stop a command. A command killed by a signal reports `128+N` (go reports `-1`, csharp `137`). No port has a Gemini loop for freehand. The older standalone `FreehandClient` is deprecated (a wrapper over the adapter with `keepHistoryTool`); `CodeModeClient` (scripts use `tools.<name>` and `log`) remains.
+not sandboxes. Java cannot use a process group, so freehand walks the shell's descendants to stop a command. A command ended by signal N reports `128+N` in every port. No port has a Gemini loop for freehand. The older standalone `FreehandClient` is deprecated (a wrapper over the adapter with `keepHistoryTool`); `CodeModeClient` (scripts use `tools.<name>` and `log`) remains.
 
 ## Agents via ACP
 

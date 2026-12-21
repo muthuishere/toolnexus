@@ -1,7 +1,7 @@
 //go:build !windows
 
 // End-to-end, black-box tests for the freehand harness, written from the spec
-// (openspec/changes/freehand-minimal-default, SPEC.md "### freehand") and from how
+// (openspec/changes/archive/2026-12-21-freehand-minimal-default, SPEC.md "### freehand") and from how
 // Microsoft's FreeHand works: one shell tool, MCP and skills reached THROUGH the shell,
 // a short runtime-only prompt, the model pruning its own history, no compaction.
 //

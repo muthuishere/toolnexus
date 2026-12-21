@@ -9,8 +9,8 @@ Freehand gives the model a shell and nothing else to decide for it. It sees one 
 
 The goal is a small context. The system prompt is fixed at about 170 words. There is no plan mode, todo tool, sub-agent tool or forced compaction. It is modelled on Microsoft's [FreeHand](https://github.com/microsoft/FreeHand) (MIT).
 
-<Aside type="caution" title="BREAKING from 0.32.0, in all eight ports">
-This page describes the reworked freehand. It is in js, python, golang, java, csharp, elixir, clojure and rust, unreleased after 0.32.0. The Go samples are the reference; every other port has the same options in its own spelling. By default the model now sees one `bash` tool, your other tools move behind `tn-tool`, the context is `transcript.json`, and a meter note follows each call. To stay on the 0.32 surface, set `KeepTools` (in your port's spelling). If you built on 0.32, see [Migrating from 0.32](#migrating-from-032). The rework is tracked in `openspec/changes/freehand-minimal-default`.
+<Aside type="caution" title="BREAKING in 0.33.0, in all eight ports">
+This page describes the reworked freehand. It is in js, python, golang, java, csharp, elixir, clojure and rust from 0.33.0. The Go samples are the reference; every other port has the same options in its own spelling. By default the model now sees one `bash` tool, your other tools move behind `tn-tool`, the context is `transcript.json`, and a meter note follows each call. To stay on the 0.32 surface, set `KeepTools` (in your port's spelling). If you built on 0.32, see [Migrating from 0.32](#migrating-from-032). Known gaps are tracked in [issue #296](https://github.com/muthuishere/toolnexus/issues/296).
 </Aside>
 
 <Aside type="danger" title="Trusted mode, and a model that edits its own context">
@@ -461,7 +461,7 @@ The [benchmark](/toolnexus/harness-styles/benchmark/) uses a scripted mock model
 - Gemini: no port has a Gemini loop for freehand. It runs on the openai and anthropic styles; the gemini conversion of `transcript.json` has no client loop to run against in any port.
 - Compaction: the Go and JS clients have no threshold compaction, only the reactive overflow compaction, so `KeepHostCompaction` there only keeps stop-recovery on.
 - Java cannot use a process group, so on a timeout or cancel it walks the shell's descendants and kills them. A grandchild that detaches itself can survive.
-- A command killed by a signal reports a different number per port: `128+N` in java and elixir, `137` in csharp, `-1` in go. The other ports were not checked for this page. Do not parse that number across ports.
+- A command ended by signal N reports `128+N` in every port (137 for KILL).
 - Windows is unrun in every port. The bridge needs POSIX named pipes; where it cannot start, the run falls back to the `KeepTools` surface with one warning.
 - Building blocks for your own harness: `freehand.Tools`, `freehand.NewHistory`, `freehand.HistoryHook` (the history tool).
 
