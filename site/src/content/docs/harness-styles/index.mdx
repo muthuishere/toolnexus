@@ -19,7 +19,7 @@ Three words are used the same way on every page here:
   scripts run in a **code runtime**, a long-lived `node` or `bun` child process per session.
 
 A client with no harness is byte-identical to one built before the seam existed. The default client, CodeMode and the reworked Freehand exist in
-all eight languages (js, python, golang, java, csharp, elixir, clojure, rust). Freehand is unreleased after 0.32.0 and changes the default surface; set `KeepTools` (in your port's spelling) to stay on the 0.32 surface. Contract: SPEC section 8D.
+all eight languages (js, python, golang, java, csharp, elixir, clojure, rust). Freehand changes its default surface in 0.33.0; set `KeepTools` (in your port's spelling) to stay on the 0.32 surface. Contract: SPEC section 8D.
 
 ## Choose
 
@@ -71,12 +71,12 @@ res, err := c.Run(ctx, "make the failing test pass", tk)   // tk is your toolkit
 - [Migrate CodeMode scripts to ops and print](/toolnexus/harness-styles/migrate-codemode/): what breaks in 0.32.0 and the one-line fix.
 - [Long runs](/toolnexus/harness-styles/long-runs/): cache tokens, verify-and-retry, resume by id, cache-hit share. These work with every style.
 
-## Port status in 0.32.0
+## Port status in 0.33.0
 
 The seam, both adapters, the code-runtime host and the process ledger ship in all eight ports
-(CHANGELOG 0.32.0). The same entry lists what is still uneven, all tracked as GitHub issues:
+(CHANGELOG 0.32.0), and the freehand rework joins them in 0.33.0. What is still uneven:
 
 - Only the Go port has a `toolnexus procs` command; the other ports expose `list_procs` / `reap_stale` (or a module entry point).
-- The freehand rework (one tool, editable transcript, meter) is in all eight ports; it is tracked in `openspec/changes/freehand-minimal-default`. The older stand-alone `FreehandClient` is a deprecated wrapper over the adapter in every port. The stand-alone `CodeModeClient` is rebased onto the adapter in Go only; in the other seven ports it is the pre-0.32 implementation and still uses `tools.x` and `log`.
-- Freehand gaps that remain: no port has a Gemini loop for freehand; Java cannot use a process group (it walks descendants); a command killed by a signal reports `128+N` (java, elixir), `137` (csharp) or `-1` (go).
+- The freehand rework (one tool, editable transcript, meter) is in all eight ports; its known gaps are in issue #296. The older stand-alone `FreehandClient` is a deprecated wrapper over the adapter in every port. The stand-alone `CodeModeClient` is rebased onto the adapter in Go only; in the other seven ports it is the pre-0.32 implementation and still uses `tools.x` and `log`.
+- Freehand gaps that remain: no port has a Gemini loop for freehand; Java cannot use a process group (it walks descendants). A command ended by signal N reports `128+N` in every port.
 - Windows is unrun in every port; the freehand bridge falls back to the `KeepTools` surface where it cannot start. Node 18 and 20, and bun 1.3.14, are also unrun in the ports.

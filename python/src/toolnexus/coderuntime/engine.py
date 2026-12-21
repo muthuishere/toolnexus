@@ -608,6 +608,10 @@ class EngineSession:
             os.kill(self.proc.pid, 9)
         except OSError:
             pass
+        try:  # the loop that would reap it is gone: collect it here, or it stays a zombie
+            self.proc._transport.get_extra_info("subprocess").wait(timeout=2)  # type: ignore[attr-defined]
+        except Exception:  # noqa: BLE001
+            pass
         ledger.remove_entry(self.rt.cfg.state_dir, self.id)
         self.rt.sessions.discard(self)
         try:  # mark the dead loop's transport closed so its finaliser stays quiet

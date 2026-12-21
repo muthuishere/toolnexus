@@ -273,7 +273,8 @@ async fn serve(handle: fn(&str, &str) -> (u16, String)) -> std::io::Result<Strin
                         .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap_or(0)))
                         .unwrap_or(0);
                     if buf.len() < end + 4 + len { continue; }
-                    let (status, out) = handle(&text[..end], &text[end + 4..]);
+                    // /slow blocks: keep it off the async workers' timers
+                    let (status, out) = tokio::task::block_in_place(|| handle(&text[..end], &text[end + 4..]));
                     let resp = format!("HTTP/1.1 {status} X\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{out}", out.len());
                     let _ = sock.write_all(resp.as_bytes()).await;
                     return;

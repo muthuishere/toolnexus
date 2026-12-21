@@ -16,7 +16,7 @@ this port ships the **full** elicitation bridge (form *and* URL mode).
 
 ```elixir
 def deps do
-  [{:toolnexus, "~> 0.32"}]
+  [{:toolnexus, "~> 0.33"}]
 end
 ```
 
@@ -220,7 +220,7 @@ Your system prompt stays (the freehand prompt is appended by default) and your h
 trusted modes: each prints one warning to stderr unless `acknowledge_trusted: true`. Codemode calls made inside a script skip
 `before_tool`/`after_tool` unless you set `inner_hooks: true` (and pass the same hooks as `:hooks`).
 
-Not done / limits: Windows has never been run (freehand's default shell is `["bash", "-lc"]`; set `:shell` yourself; where the bridge cannot start the run falls back to the `:keep_tools` surface). A command killed by a signal reports `128+N` here (csharp reports `137`, go `-1`). No port has a Gemini loop for freehand. The
+Not done / limits: Windows has never been run (freehand's default shell is `["bash", "-lc"]`; set `:shell` yourself; where the bridge cannot start the run falls back to the `:keep_tools` surface). A command ended by signal N reports `128+N` in every port. No port has a Gemini loop for freehand. The
 older `Toolnexus.Freehand` standalone client is deprecated (a wrapper over the adapter with `keep_history_tool: true`); `Toolnexus.CodeMode` still exists unchanged.
 
 Runnable and hermetic (a stub transport plays the model; needs `bash` and `node` or `bun`): `mix run examples/harness_styles.exs`
