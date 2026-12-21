@@ -318,6 +318,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         harness: None, // §8D: layer a harness style (freehand, codemode)
         harness_name: String::new(),
         harness_config: None,
+        ..Default::default() // later versions may add fields
     });
 
     let tk = create_toolkit(ToolkitOptions { builtins: Some(BuiltinsConfig::off()), ..Default::default() }).await?;
