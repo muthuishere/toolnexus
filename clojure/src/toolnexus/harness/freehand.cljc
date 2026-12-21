@@ -152,10 +152,13 @@
   {:exit :elapsed-ms} | {:timed-out? :elapsed-ms} | {:cancelled? :elapsed-ms}. A cancelled or
   timed-out command is killed together with its descendants."
   [{:keys [shell dir command secs cancel out-file exclude-env exports]}]
-  (let [script (str "echo $$; exec </dev/null; exec >" (shq out-file) " 2>&1; "
+  ;; sh stays as the parent rather than exec'ing: a shell ended by signal N then exits
+  ;; 128+N on both hosts (cljgo alone reports a signalled child as -1). sh's own stderr is
+  ;; /dev/null, so its "Killed" notice never enters the output.
+  (let [script (str "echo $$; exec </dev/null; exec 3>" (shq out-file) " 2>/dev/null; "
                     (exclude-script exclude-env)
                     (apply str (for [[k v] exports] (str "export " k "=" (shq v) "; ")))
-                    "exec \"$@\"")
+                    "\"$@\" >&3 2>&3 3>&-; exit $?")
         t0 (ktime/mono-ms)
         child (proc/spawn (into ["sh" "-c" script "sh"] (conj (vec shell) command))
                           (cond-> {} dir (assoc :dir dir)))

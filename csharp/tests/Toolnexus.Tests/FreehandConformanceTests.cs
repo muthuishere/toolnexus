@@ -195,7 +195,7 @@ public class FreehandConformanceTests
     private static readonly Regex Elapsed = new(@"\[exit (-?\d+), \d+\.\ds\]$", RegexOptions.CultureInvariant);
 
     [Fact]
-    public void BashResult() => Run("bash_result.json", 46, (op, input) =>
+    public void BashResult() => Run("bash_result.json", 48, (op, input) =>
     {
         switch (op)
         {

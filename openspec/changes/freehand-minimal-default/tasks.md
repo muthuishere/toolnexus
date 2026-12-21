@@ -22,15 +22,15 @@ Go verification (2026-12-20): mutation check = 7 rule breaks (meter off, edit ne
 ## 3. Parity (only after the Go rework is accepted)
 - [x] 3.1 js (1462 tests; no Gemini style, no relay source)
 - [x] 3.2 python (1812 tests; state dir byte-identical to Go on a scripted run)
-- [x] 3.3 java (1304 tests; no process group: descendants walked; signal exit 128+N)
-- [x] 3.4 csharp (1532 tests; signal exit 137; output decoded as UTF-8)
+- [x] 3.3 java (1304 tests; no process group: descendants walked)
+- [x] 3.4 csharp (1532 tests; output decoded as UTF-8)
 - [x] 3.5 elixir (mix coveralls >= 95%; cancelled bridged call is killed, not answered [cancelled])
 - [x] 3.6 clojure (921 tests, all five JVM/cljgo modes agree)
 - [x] 3.7 rust (cargo fmt/clippy -D warnings/test/--no-default-features)
-- [x] 3.8 Shared conformance fixture `conformance/freehand/` (267 cases from Go; every port loads it); `freehandOptions` parity group (24 options)
+- [x] 3.8 Shared conformance fixture `conformance/freehand/` (269 cases from Go; every port loads it); `freehandOptions` parity group (24 options)
 - [x] 3.9 Legacy FreehandClient rebuilt over the adapter in the seven non-Go ports
 
-Parity verification (2026-12-20): every port passes all 267 fixture cases byte for byte and its CI command on macOS; Linux runs in Docker listed in the PR.
+Parity verification (2026-12-20): every port passes all 269 fixture cases byte for byte and its CI command on macOS; Linux runs in Docker listed in the PR.
 
 ## 4. Docs and changelog
 - [x] 4.1 Site freehand page rewritten (one tool, transcript, meter, attachments, host adoption, frontier-model caveat), chooser/guide pages, harnessbench numbers

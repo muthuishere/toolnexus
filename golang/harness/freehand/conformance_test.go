@@ -354,6 +354,8 @@ func bashCases() []confCase {
 	run("run timeout_s kills the command", M{"args": M{"command": "exec sleep 5", "timeout_s": 1}}, "takes 1 s")
 	run("run timeout_seconds is accepted", M{"args": M{"command": "exec sleep 5", "timeout_seconds": 1}}, "takes 1 s")
 	run("run timeout_s wins over timeout_seconds", M{"args": M{"command": "exec sleep 5", "timeout_s": 1, "timeout_seconds": 100}}, "takes 1 s")
+	run("run killed by SIGKILL reports 128+9", M{"args": M{"command": "kill -KILL $$"}}, "a signal that ends the shell itself is 128+N in every port, the code a shell reports for a killed child")
+	run("run killed by SIGTERM reports 128+15", M{"args": M{"command": "kill -TERM $$"}}, "")
 	run("run default timeout from options", M{"args": M{"command": "exec sleep 5"}, "defaultTimeoutS": 1}, "takes 1 s")
 	return cs
 }

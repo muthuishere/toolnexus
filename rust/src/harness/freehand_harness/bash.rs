@@ -392,7 +392,7 @@ pub(crate) async fn run_process(
     let end = match raw {
         Raw::Cancelled => End::Cancelled,
         Raw::Timeout => End::Timeout,
-        Raw::Exited(Ok(s)) => End::Exited(s.code().unwrap_or(-1)),
+        Raw::Exited(Ok(s)) => End::Exited(exit_code(&s)),
         Raw::Exited(Err(_)) => End::Exited(-1),
     };
     Ok((bytes, end))
@@ -419,7 +419,7 @@ pub(crate) async fn run_process(
     }
     let fut = cmd.output();
     tokio::select! {
-        r = fut => { let o = r?; let mut b = o.stdout; b.extend(o.stderr); Ok((b, End::Exited(o.status.code().unwrap_or(-1)))) }
+        r = fut => { let o = r?; let mut b = o.stdout; b.extend(o.stderr); Ok((b, End::Exited(exit_code(&o.status)))) }
         _ = tokio::time::sleep(Duration::from_secs(secs.max(0) as u64)) => Ok((Vec::new(), End::Timeout)),
         _ = cancel.cancelled() => Ok((Vec::new(), End::Cancelled)),
     }
@@ -435,3 +435,16 @@ pub(crate) fn kill_group(pid: Option<u32>) {
 
 #[cfg(not(unix))]
 pub(crate) fn kill_group(_pid: Option<u32>) {}
+
+/// The command's exit code; a shell ended by signal N is 128+N, as a shell reports a killed child,
+/// and -1 is an unknown end.
+fn exit_code(s: &std::process::ExitStatus) -> i32 {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(sig) = s.signal() {
+            return 128 + sig;
+        }
+    }
+    s.code().unwrap_or(-1)
+}

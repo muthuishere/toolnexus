@@ -12,7 +12,7 @@ By default the freehand adapter SHALL offer the model exactly one tool, `bash`, 
 - **THEN** the tool list is `bash`, `history` and the prompt carries the extra history sentence
 
 ### Requirement: Bash result shape and output cap
-`bash` SHALL take `command` and `timeout_s` (`timeout_seconds` accepted), return the combined output, then one newline when that output is non-empty, then the tail line `[exit RC, S.Ss]` or `[killed after Ts timeout]` (so the output before the last newline is byte-exact), cut an output longer than `ToolOutputMaxChars` (default 40000) in the middle with a marker naming the file that holds the full output, and always write the full output to `outputs/t<TTT>_c<K>.txt` under the state directory.
+`bash` SHALL take `command` and `timeout_s` (`timeout_seconds` accepted), return the combined output, then one newline when that output is non-empty, then the tail line `[exit RC, S.Ss]` or `[killed after Ts timeout]` (so the output before the last newline is byte-exact), with `RC` 128+N in every port when the shell itself was ended by signal N other than the timeout's (137 for KILL), cut an output longer than `ToolOutputMaxChars` (default 40000) in the middle with a marker naming the file that holds the full output, and always write the full output to `outputs/t<TTT>_c<K>.txt` under the state directory.
 
 #### Scenario: long output
 - **WHEN** a command prints 100,000 characters

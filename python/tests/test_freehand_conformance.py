@@ -32,7 +32,7 @@ from toolnexus.toolkit import create_toolkit
 from toolnexus.types import Tool, ToolResult, pending
 
 CONF = Path(__file__).resolve().parents[2] / "conformance" / "freehand"
-COUNTS = {"prompts": 54, "context_block": 13, "bash_result": 46, "tn_tool": 64, "transcript": 61, "meter": 29}
+COUNTS = {"prompts": 54, "context_block": 13, "bash_result": 48, "tn_tool": 64, "transcript": 61, "meter": 29}
 
 DETAIL = re.compile(r"(not valid JSON: |an item is not a valid object: |invalid JSON arguments: )[^\n)]*")
 

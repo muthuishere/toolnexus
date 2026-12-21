@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -135,8 +136,13 @@ func capOutput(out string, limit int, file string) string {
 	return string(r[:head]) + fmt.Sprintf("\n…[%d chars truncated; full output: %s]…\n", n-limit, file) + string(r[n-tail:])
 }
 
+// exitCode is the command's exit code; a shell ended by signal N is 128+N, as a shell
+// reports a killed child, and -1 is an unknown end.
 func exitCode(cmd *exec.Cmd, err error) int {
 	if cmd.ProcessState != nil {
+		if ws, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+			return 128 + int(ws.Signal())
+		}
 		if c := cmd.ProcessState.ExitCode(); c >= 0 {
 			return c
 		}

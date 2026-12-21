@@ -665,6 +665,33 @@
       }
     },
     {
+      "name": "run killed by SIGKILL reports 128+9",
+      "op": "run",
+      "note": "a signal that ends the shell itself is 128+N in every port, the code a shell reports for a killed child",
+      "input": {
+        "args": {
+          "command": "kill -KILL $$"
+        }
+      },
+      "expected": {
+        "isError": false,
+        "output": "[exit 137, <S>s]"
+      }
+    },
+    {
+      "name": "run killed by SIGTERM reports 128+15",
+      "op": "run",
+      "input": {
+        "args": {
+          "command": "kill -TERM $$"
+        }
+      },
+      "expected": {
+        "isError": false,
+        "output": "[exit 143, <S>s]"
+      }
+    },
+    {
       "name": "run default timeout from options",
       "op": "run",
       "note": "takes 1 s",

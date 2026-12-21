@@ -48,7 +48,7 @@ defmodule Toolnexus.FreehandConformanceTest do
   test "fixture case counts" do
     assert length(fixture("prompts")["cases"]) == 54
     assert length(fixture("context_block")["cases"]) == 13
-    assert length(fixture("bash_result")["cases"]) == 46
+    assert length(fixture("bash_result")["cases"]) == 48
     assert length(fixture("tn_tool")["cases"]) == 64
     assert length(fixture("transcript")["cases"]) == 61
     assert length(fixture("meter")["cases"]) == 29

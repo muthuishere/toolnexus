@@ -783,7 +783,7 @@ class Freehand:
             if sigt is not None:
                 sigt.cancel()
         rc = proc.returncode
-        code = rc if rc is not None and rc >= 0 else -1
+        code = -1 if rc is None else (rc if rc >= 0 else 128 - rc)  # asyncio's -N (ended by signal N) is 128+N
         return bytes(buf).decode("utf-8", "replace"), code, timed_out, cancelled
 
     # ------------------------------------------------------------------ run state

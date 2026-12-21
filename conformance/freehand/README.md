@@ -71,7 +71,7 @@ block text (a string, lines joined by `\n`, no trailing newline).
 - Lines omitted when empty: skills header and lines (no skills), tools line (`bridgedTools` 0), attachments.
   The Environment line is never omitted.
 
-### bash_result.json (46 cases)
+### bash_result.json (48 cases)
 
 - `result`: input `{output | outputRepeat{text,count,suffix}, exitCode, elapsedMs, timedOut, timeoutSeconds,
   toolOutputMaxChars, outputFile}` → the tool result text: the output cut by the cap, then **one `\n` when that
@@ -85,7 +85,8 @@ block text (a string, lines joined by `\n`, no trailing newline).
     goes to even (250 ms → `0.2`, 750 ms → `0.8`, 1250 ms → `1.2`). JavaScript `toFixed` and many
     formatters round ties up; do it by hand or via a decimal type. 50 ms (0.05, slightly above the tie in
     binary) is `0.1`.
-  - `exitCode` -1 is a process killed by a signal that was not the timeout.
+  - `exitCode` -1 is an unknown end (the shell could not be waited for). A shell ended by signal N that was not
+    the timeout is 128+N (137 for KILL, 143 for TERM); the `run` cases pin it.
 - `output_file`: `turns` → the paths under the state directory of the saved full outputs, one per bash call:
   `outputs/t<TTT>_c<K>.txt`, TTT = the turn (model calls so far) zero-padded to 3 digits (more digits when
   larger), K = the call's index in that turn from 1, restarting whenever the turn changes.

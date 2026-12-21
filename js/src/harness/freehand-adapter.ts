@@ -844,6 +844,8 @@ export class FreehandAdapter implements Harness, StateHost {
           }
           parent?.addEventListener("abort", onAbort, { once: true })
           let grace: ReturnType<typeof setTimeout> | undefined
+          // a shell ended by signal N is 128+N, as a shell reports a killed child; -1 is an unknown end
+          const exitCode = (code: number | null, sig: NodeJS.Signals | null) => code ?? (sig ? 128 + os.constants.signals[sig] : null)
           const finish = (code: number | null, errored: boolean) => {
             if (settled) return
             settled = true
@@ -859,11 +861,11 @@ export class FreehandAdapter implements Harness, StateHost {
           }
           p.on("error", () => finish(null, true))
           // 'exit' fires when the shell dies; a grandchild may still hold the pipes, so stop waiting for them after 2s.
-          p.on("exit", (code) => {
-            grace = setTimeout(() => finish(code, false), 2000)
+          p.on("exit", (code, sig) => {
+            grace = setTimeout(() => finish(exitCode(code, sig), false), 2000)
             grace.unref?.()
           })
-          p.on("close", (code) => finish(code, false))
+          p.on("close", (code, sig) => finish(exitCode(code, sig), false))
         }),
     }
   }
