@@ -4,12 +4,16 @@
 
 use std::any::Any;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use tokio_util::sync::CancellationToken;
 
 use crate::client::OnMetricFn;
 use crate::client::{
     AfterLlmEvent, AfterRoundEvent, AfterToolEvent, BeforeLlmEvent, BeforeToolEvent, BoxFuture,
-    ClientOptions, Hooks, LlmOverride, RoundInjection, ToolOverride,
+    ClientOptions, Hooks, LlmOverride, OnRejectedFn, RoundInjection, Style, ToolOverride,
 };
 use crate::toolkit::Toolkit;
 
@@ -18,6 +22,75 @@ use super::HarnessError;
 /// The version of the [`Harness`] interface. A harness built for another value is
 /// refused at registration ([`register_harness`]).
 pub const HARNESS_API: u32 = 1;
+
+/// Identifies the run a hook, tool or harness call belongs to (SPEC §8D.1). Read it with
+/// [`current_run`] from a hook or a tool while a run is in progress; `tools_for_run` and
+/// `end_run` receive it too. It lets a harness keep per-run state when one client serves
+/// several runs at once.
+#[derive(Clone)]
+pub struct RunInfo {
+    /// Unique per run in this process.
+    pub id: String,
+    /// The `ask` / `stream_with_id` id; empty for `run`.
+    pub conversation_id: String,
+    /// The client's provider style.
+    pub style: Style,
+    /// The host's own hooks on the client running this run, before any harness's hooks
+    /// were chained on (`None` when it set none). A harness that runs tool calls on the
+    /// model's behalf (freehand's `tn-tool`) gates them with these, so they are per run
+    /// and per client, however the harness was layered.
+    pub host_hooks: Option<Hooks>,
+    /// Cancelled when the run returns (only with a harness set), and with the caller's
+    /// token.
+    pub cancel: CancellationToken,
+}
+
+impl std::fmt::Debug for RunInfo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RunInfo")
+            .field("id", &self.id)
+            .field("conversation_id", &self.conversation_id)
+            .field("style", &self.style)
+            .finish_non_exhaustive()
+    }
+}
+
+impl RunInfo {
+    /// A fresh run (a new unique id).
+    pub fn new(
+        conversation_id: &str,
+        style: Style,
+        host_hooks: Option<Hooks>,
+        cancel: CancellationToken,
+    ) -> RunInfo {
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or_default();
+        RunInfo {
+            id: format!("run-{nanos}-{}", SEQ.fetch_add(1, Ordering::Relaxed) + 1),
+            conversation_id: conversation_id.to_owned(),
+            style,
+            host_hooks,
+            cancel,
+        }
+    }
+}
+
+tokio::task_local! {
+    static CURRENT_RUN: RunInfo;
+}
+
+/// The run the calling hook or tool belongs to; `None` outside a run.
+pub fn current_run() -> Option<RunInfo> {
+    CURRENT_RUN.try_with(|r| r.clone()).ok()
+}
+
+/// Runs `fut` with `run` as its [`current_run`].
+pub async fn in_run<F: std::future::Future>(run: RunInfo, fut: F) -> F::Output {
+    CURRENT_RUN.scope(run, fut).await
+}
 
 /// The seam between the tool-calling loop and a harness style. A style composes with
 /// the host: it adds to the host's toolkit, appends to the host's system prompt and
@@ -28,6 +101,15 @@ pub trait Harness: Send + Sync {
     /// replaced or hidden ones). Called once per run, so it must be cheap and must not
     /// mutate `base`.
     fn tools(&self, base: &Toolkit) -> Toolkit;
+    /// [`Harness::tools`] for one run: the loop calls this, with the run's [`RunInfo`],
+    /// in place of `tools` (which is its default). A harness that keeps per-run state
+    /// (freehand's transcript) opens it here.
+    fn tools_for_run(&self, _run: &RunInfo, base: &Toolkit) -> Toolkit {
+        self.tools(base)
+    }
+    /// Called synchronously when the run (or stream) returns, before control goes back to
+    /// the caller (a run that starts right after must find this one's state released).
+    fn end_run(&self, _run: &RunInfo) {}
     /// Receives the host's system prompt and returns the one to use.
     fn prompt(&self, base: &str) -> String;
     /// Hooks chained after the host's (see [`chain_hooks`]). May be `None`.
@@ -53,6 +135,12 @@ pub struct ClientOverrides {
     pub max_turns: usize,
     /// Chained after the host's `on_metric` (host first).
     pub on_metric: Option<OnMetricFn>,
+    /// Offered a request the provider refused with a status that is not a context
+    /// overflow (e.g. 400 or 422), at most once per turn, before reactive compaction. An
+    /// override with `messages` and/or `send` retries the call once with it; `None`
+    /// lets the error take its usual path. Layered harnesses are asked in order; the
+    /// first non-`None` answer wins.
+    pub on_rejected: Option<OnRejectedFn>,
 }
 
 /// A style-specific config value handed to a [`HarnessFactory`].
@@ -176,6 +264,20 @@ pub(crate) fn apply_harness(mut opts: ClientOptions, h: &dyn Harness) -> ClientO
         if opts.max_turns == 0 && ov.max_turns > 0 {
             opts.max_turns = ov.max_turns;
         }
+        if let Some(mine) = ov.on_rejected {
+            opts.on_rejected = Some(match opts.on_rejected.take() {
+                None => mine,
+                Some(prev) => Arc::new(move |ev: crate::client::RejectedEvent| {
+                    let (prev, mine) = (prev.clone(), mine.clone());
+                    Box::pin(async move {
+                        match prev(ev.clone()).await {
+                            Ok(None) => mine(ev).await,
+                            other => other,
+                        }
+                    })
+                }),
+            });
+        }
         if let Some(mine) = ov.on_metric {
             let host = opts.on_metric.take();
             opts.on_metric = Some(Arc::new(move |ev| {
@@ -229,6 +331,9 @@ pub fn chain_hooks(hs: impl IntoIterator<Item = Option<Hooks>>) -> Option<Hooks>
                     if let Some(x) = ov.model.filter(|m| !m.is_empty()) {
                         ev.model = x.clone();
                         m.model = Some(x);
+                    }
+                    if ov.send.is_some() {
+                        m.send = ov.send;
                     }
                 }
                 Ok(merged)
@@ -444,6 +549,7 @@ mod tests {
             response: Value::Null,
             model: String::new(),
             turn: 0,
+            usage: Default::default(),
         })
         .await
         .unwrap();
@@ -518,6 +624,7 @@ mod tests {
             response: Value::Null,
             model: String::new(),
             turn: 0,
+            usage: Default::default(),
         })
         .await;
         assert_eq!(e, Err("boom".to_string()), "error must abort");
@@ -575,6 +682,7 @@ mod tests {
             disable_stop_recovery: true,
             max_turns: 7,
             on_metric: Some(Arc::new(move |_| s2.lock().unwrap().push("harness".into()))),
+            on_rejected: None,
         });
         let host = ClientOptions {
             max_turns: 3,

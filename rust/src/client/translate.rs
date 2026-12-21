@@ -162,6 +162,7 @@ impl Client {
                 response: raw.clone().unwrap_or(Value::Null),
                 model: model.into(),
                 turn: 0,
+                usage: Default::default(),
             })
             .await;
         }

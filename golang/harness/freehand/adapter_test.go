@@ -65,7 +65,11 @@ func emptyToolkit(t *testing.T) *tn.Toolkit {
 	return tk
 }
 
-func toolMsg(req tn.InProcessRequest, id string) string {
+// toolMsg is the command output answering id (bash's tail line removed).
+func toolMsg(req tn.InProcessRequest, id string) string { return stripTail(rawToolMsg(req, id)) }
+
+// rawToolMsg is the tool message content as sent.
+func rawToolMsg(req tn.InProcessRequest, id string) string {
 	for _, m := range req.Messages {
 		if mm, ok := m.(map[string]any); ok && mm["role"] == "tool" && mm["tool_call_id"] == id {
 			s, _ := mm["content"].(string)
@@ -82,7 +86,7 @@ func TestKit(t *testing.T) {
 	})
 }
 
-func TestMCPToolAndSkillStayReachable(t *testing.T) {
+func TestKeepToolsMCPToolAndSkillStayModelTools(t *testing.T) {
 	if _, err := exec.LookPath("node"); err != nil {
 		t.Skip("node not on PATH")
 	}
@@ -110,7 +114,7 @@ func TestMCPToolAndSkillStayReachable(t *testing.T) {
 		{ToolCalls: []tn.InProcessToolCall{{ID: "s1", Name: "skill", Arguments: map[string]any{"name": "hello-world"}}}},
 		say("ok")}}
 	c := tn.CreateInProcessClient(tn.InProcessOptions{Model: "m", Generate: s.gen, SystemPrompt: "HOST"})
-	c, err = freehand.Attach(c, freehand.Options{AcknowledgeTrusted: true, HideOtherBuiltins: true})
+	c, err = freehand.Attach(c, freehand.Options{AcknowledgeTrusted: true, KeepTools: true, HideOtherBuiltins: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +202,7 @@ func TestDenyRuleBlocksBashAndCancelKillsSleep(t *testing.T) {
 	}
 }
 
-func TestBashReplacesBuiltinAndHideOtherBuiltins(t *testing.T) {
+func TestKeepToolsBashReplacesBuiltinAndHideOtherBuiltins(t *testing.T) {
 	tk, _ := tn.CreateToolkit(context.Background(), tn.Options{})
 	tk.Register(tn.Tool{Name: "srv_ping", Source: tn.SourceMCP, Execute: func(map[string]any, *tn.ToolContext) (tn.ToolResult, error) { return tn.ToolResult{}, nil }})
 	var builtinBash tn.Tool
@@ -222,7 +226,7 @@ func TestBashReplacesBuiltinAndHideOtherBuiltins(t *testing.T) {
 		}
 		return
 	}
-	keep := newHarness(t, freehand.Options{}).Tools(tk)
+	keep := newHarness(t, freehand.Options{KeepTools: true}).Tools(tk)
 	if count(keep, "bash") != 1 || count(keep, "history") != 1 || count(keep, "srv_ping") != 1 || len(keep.Tools()) != len(tk.Tools())+1 {
 		t.Fatalf("bash must replace the builtin one-for-one: %d tools vs %d", len(keep.Tools()), len(tk.Tools()))
 	}
@@ -230,7 +234,7 @@ func TestBashReplacesBuiltinAndHideOtherBuiltins(t *testing.T) {
 	if got.Source == tn.SourceBuiltin || got.Hints != builtinBash.Hints {
 		t.Fatal("replacement keeps the builtin's hints but is a freehand tool")
 	}
-	hide := newHarness(t, freehand.Options{HideOtherBuiltins: true}).Tools(tk)
+	hide := newHarness(t, freehand.Options{KeepTools: true, HideOtherBuiltins: true}).Tools(tk)
 	for _, x := range hide.Tools() {
 		if x.Source == tn.SourceBuiltin {
 			t.Fatalf("builtin %s should be hidden", x.Name)
@@ -251,7 +255,7 @@ func TestHistoryDropByIDStubsOnlyChosenAndBatches(t *testing.T) {
 			callBash("c1", "echo one"), callBash("c2", "echo two"), callHistory("h1", "c1"),
 			callBash("c3", "echo three"), callBash("c4", "echo four"), say("done")}}
 		c, _ := freehand.Attach(tn.CreateInProcessClient(tn.InProcessOptions{Model: "m", Generate: s.gen}),
-			freehand.Options{AcknowledgeTrusted: true, PruneEveryTurns: every, OnPrune: func(e freehand.PruneEvent) { evs = append(evs, e) }})
+			freehand.Options{AcknowledgeTrusted: true, KeepHistoryTool: true, PruneEveryTurns: every, OnPrune: func(e freehand.PruneEvent) { evs = append(evs, e) }})
 		if res, err := c.Run(context.Background(), "go", emptyToolkit(t)); err != nil || res.Status != "done" {
 			t.Fatalf("status %q err %v", res.Status, err)
 		}
@@ -292,7 +296,7 @@ func TestAfterToolSeesHistoryCallIDAndDroppedIDs(t *testing.T) {
 		return nil, nil
 	}}
 	s := &script{steps: []tn.InProcessResponse{callBash("c1", "echo one"), callHistory("h9", "c1", "c0"), say("ok")}}
-	c, _ := freehand.Attach(tn.CreateInProcessClient(tn.InProcessOptions{Model: "m", Generate: s.gen, Hooks: hooks}), freehand.Options{AcknowledgeTrusted: true})
+	c, _ := freehand.Attach(tn.CreateInProcessClient(tn.InProcessOptions{Model: "m", Generate: s.gen, Hooks: hooks}), freehand.Options{AcknowledgeTrusted: true, KeepHistoryTool: true})
 	if _, err := c.Run(context.Background(), "go", emptyToolkit(t)); err != nil {
 		t.Fatal(err)
 	}
@@ -315,12 +319,14 @@ func TestPromptModes(t *testing.T) {
 	}
 }
 
+// KeepTools keeps the 0.32 opt-in [meter] line (the default surface has the
+// always-on [harness] meter, tested in transcript_test.go).
 func TestMeterLineNAWhenFieldsMissingAndCostWhenKnown(t *testing.T) {
 	run := func(m *freehand.MeterOptions) string {
 		s := &script{usage: &tn.InProcessUsage{PromptTokens: 1500, CompletionTokens: 10, TotalTokens: 1510},
 			steps: []tn.InProcessResponse{callBash("c1", "echo x"), say("done")}}
 		c, _ := freehand.Attach(tn.CreateInProcessClient(tn.InProcessOptions{Model: "m", Generate: s.gen}),
-			freehand.Options{AcknowledgeTrusted: true, Meter: m})
+			freehand.Options{AcknowledgeTrusted: true, KeepTools: true, Meter: m})
 		if _, err := c.Run(context.Background(), "go", emptyToolkit(t)); err != nil {
 			t.Fatal(err)
 		}
@@ -340,7 +346,7 @@ func TestMeterLineNAWhenFieldsMissingAndCostWhenKnown(t *testing.T) {
 	}
 	// off by default: no meter line anywhere
 	s := &script{usage: &tn.InProcessUsage{PromptTokens: 5}, steps: []tn.InProcessResponse{callBash("c1", "echo x"), say("d")}}
-	c, _ := freehand.Attach(tn.CreateInProcessClient(tn.InProcessOptions{Model: "m", Generate: s.gen}), freehand.Options{AcknowledgeTrusted: true})
+	c, _ := freehand.Attach(tn.CreateInProcessClient(tn.InProcessOptions{Model: "m", Generate: s.gen}), freehand.Options{AcknowledgeTrusted: true, KeepTools: true})
 	c.Run(context.Background(), "go", emptyToolkit(t))
 	if strings.Contains(fmt.Sprint(s.reqs[1].Messages), "[meter]") {
 		t.Fatal("meter must be opt-in")
@@ -419,11 +425,16 @@ func TestRegisteredForDoctorAndLookup(t *testing.T) {
 	}
 }
 
+// SPEC §8D: the default turns stop recovery off but keeps the host's reactive
+// overflow compaction as the last resort; KeepTools keeps 0.32 (both off).
 func TestHostBudgetsWinAndCompactionOff(t *testing.T) {
 	a := newHarness(t, freehand.Options{MaxTurns: 50})
 	ov := a.ClientOverrides()
-	if !ov.DisableCompaction || !ov.DisableStopRecovery || ov.MaxTurns != 50 {
+	if ov.DisableCompaction || !ov.DisableStopRecovery || ov.MaxTurns != 50 || ov.OnRejected == nil {
 		t.Fatalf("%+v", ov)
+	}
+	if kt := newHarness(t, freehand.Options{KeepTools: true}).ClientOverrides(); !kt.DisableCompaction || !kt.DisableStopRecovery {
+		t.Fatalf("KeepTools: %+v", kt)
 	}
 	if keep := newHarness(t, freehand.Options{KeepHostCompaction: true}).ClientOverrides(); keep.DisableCompaction || keep.DisableStopRecovery {
 		t.Fatal("KeepHostCompaction")

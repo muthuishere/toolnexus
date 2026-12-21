@@ -4,10 +4,11 @@ public sealed partial class LlmClient
 {
     /// <summary>Private constructor of a harness-layered client (SPEC §8D.1): <paramref name="parent"/>, when set,
     /// lends its transport, store and metrics registry, so layering shares them.</summary>
-    private LlmClient(Options opts, IReadOnlyList<IHarness> harnesses, LlmClient? parent)
+    private LlmClient(Options opts, IReadOnlyList<IHarness> harnesses, LlmClient? parent, Hooks? hostHooks)
     {
         _opts = opts;
         _harnesses = harnesses;
+        _hostHooks = hostHooks;
         _store = parent?._store ?? opts.Store ?? new InMemoryConversationStore();
         _http = parent?._http
             ?? opts.HttpClient
@@ -29,7 +30,8 @@ public sealed partial class LlmClient
     {
         if (harness == null) return this;
         var hs = _harnesses.Append(harness).ToArray();
-        return new LlmClient(ApplyHarness(_opts, harness), hs, this);
+        // the host's own hooks: those the client had before any harness chained its own on
+        return new LlmClient(ApplyHarness(_opts, harness), hs, this, _harnesses.Count == 0 ? _opts.Hooks : _hostHooks);
     }
 
     /// <summary>Closes every harness layered on this client (idempotent harnesses make this idempotent). It does
@@ -49,10 +51,58 @@ public sealed partial class LlmClient
     {
         foreach (var h in _harnesses)
         {
-            var o = h.Tools(tk);
+            var o = h is IRunTools rt ? rt.ToolsForRun(tk) : h.Tools(tk);
             if (o != null) tk = o;
         }
         return tk;
+    }
+
+    private static int _runSeq;
+
+    /// <summary>
+    /// Runs one run / ask / stream: sets the ambient <see cref="RunInfo"/> (hooks and tools of the run reach it through
+    /// <see cref="RunInfo.Current"/>) and, with a harness layered on, hands the body a token that is cancelled when the
+    /// run returns (after every <see cref="IRunEnder"/> was called, synchronously), even if the caller's never ends.
+    /// </summary>
+    private async Task<T> InRunAsync<T>(string? conversationId, CancellationToken external, Func<CancellationToken, Task<T>> body)
+    {
+        var info = new RunInfo(
+            $"run-{DateTime.UtcNow.Ticks}-{Interlocked.Increment(ref _runSeq)}",
+            conversationId ?? "",
+            _opts.Style == "anthropic" ? "anthropic" : "openai",
+            _hostHooks);
+        RunInfo.Set(info);
+        if (_harnesses.Count == 0)
+        {
+            try { return await body(external).ConfigureAwait(false); }
+            finally { RunInfo.Set(null); }
+        }
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(external);
+        try { return await body(cts.Token).ConfigureAwait(false); }
+        finally
+        {
+            foreach (var h in _harnesses)
+                if (h is IRunEnder re)
+                {
+                    try { re.EndRun(info); }
+                    catch { /* a failing harness must not mask the run's own outcome */ }
+                }
+            try { cts.Cancel(); } catch { /* callbacks that throw */ }
+            RunInfo.Set(null);
+        }
+    }
+
+    /// <summary>Whether a §1B part has a wire form in <paramref name="style"/> ("openai" | "anthropic"), so a harness can
+    /// replace an unsupported kind with text instead of failing the call (SPEC §8D.1).</summary>
+    public static bool PartSupported(string? style, ContentPart part)
+    {
+        var s = ContentEmit.StyleOf(style);
+        try
+        {
+            var block = ContentEmit.Encode(part, s); // not validated: the transcript may hold a remote part with no mimeType (as Go does)
+            return block != null && block["type"] is string t && ContentEmit.IsAllowedBlock(s, t);
+        }
+        catch (ContentPart.InvalidPartException) { return false; }
     }
 
     /// <summary>Merges <paramref name="h"/> into a COPY of <paramref name="opts"/> without overwriting anything the host set.</summary>
@@ -67,6 +117,12 @@ public sealed partial class LlmClient
             if (ov.DisableCompaction) o.CompactOnOverflow = null;
             if (ov.DisableStopRecovery) o.StopRecovery = false;
             if ((o.MaxTurns ?? 0) == 0 && ov.MaxTurns > 0) o.MaxTurns = ov.MaxTurns;
+            if (ov.OnRejected != null)
+            {
+                var prev = o.HarnessOnRejected;
+                var mine = ov.OnRejected;
+                o.HarnessOnRejected = prev == null ? mine : ev => prev(ev) ?? mine(ev);
+            }
             if (ov.OnMetric != null)
             {
                 var host = o.OnMetric;
@@ -109,6 +165,7 @@ public sealed partial class LlmClient
                     if (ov.Messages != null) { merged = merged with { Messages = ov.Messages }; ev = ev with { Messages = ov.Messages }; }
                     if (ov.Tools != null) { merged = merged with { Tools = ov.Tools }; ev = ev with { Tools = ov.Tools }; }
                     if (!string.IsNullOrEmpty(ov.Model)) { merged = merged with { Model = ov.Model }; ev = ev with { Model = ov.Model! }; }
+                    if (ov.Send != null) merged = merged with { Send = ov.Send };
                 }
                 return merged;
             };

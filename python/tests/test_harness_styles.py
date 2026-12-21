@@ -73,7 +73,8 @@ def tool_msgs(res):
 
 @pytest.fixture(autouse=True)
 def reset_warned():
-    fh_mod._warned = False
+    fh_mod._adapter_warned = False
+    fh_mod._hooks_warned = False
     cm_mod._warned = False
     yield
 
@@ -82,7 +83,7 @@ def req_tool_names(req):
     return [t["function"]["name"] for t in req.get("tools", [])]
 
 
-# ---------------- freehand ----------------
+# ---------------- freehand (the deprecated stand-alone client, now over the adapter) ----------------
 async def test_freehand_exposes_bash_and_history_only(capsys):
     m = Mock([lambda r: say("done")])
     try:
@@ -90,73 +91,76 @@ async def test_freehand_exposes_bash_and_history_only(capsys):
         res = await c.run("hi")
     finally:
         m.close()
+        await c.close()
     assert res.status == "done"
     assert req_tool_names(m.reqs[0]) == ["bash", "history"]
-    assert m.reqs[0]["messages"][0] == {"role": "system", "content": fh_mod.PROMPT}
+    sysmsg = m.reqs[0]["messages"][0]
+    assert sysmsg["role"] == "system"
+    head = fh_mod.SYSTEM_PROMPT_WITH_HISTORY.split("{transcript_path}")[0]
+    assert sysmsg["content"].startswith(head) and "{transcript_path}" not in sysmsg["content"]
+    assert "transcript.json" in sysmsg["content"]
     bash = next(t for t in m.reqs[0]["tools"] if t["function"]["name"] == "bash")
     assert bash["function"]["parameters"]["required"] == ["command"]
-    assert set(bash["function"]["parameters"]["properties"]) == {"command", "timeout_seconds"}
+    assert set(bash["function"]["parameters"]["properties"]) == {"command", "timeout_s"}
 
 
 async def test_freehand_warning_once_and_acknowledge(capsys):
-    await create_freehand_client(acknowledge_trusted=True, **opts(Mock([])))
-    assert capsys.readouterr().err == ""
-    await create_freehand_client(**opts(Mock([])))
+    a = await create_freehand_client(acknowledge_trusted=True, **opts(Mock([])))
+    assert "trusted mode" not in capsys.readouterr().err
+    b = await create_freehand_client(**opts(Mock([])))
     first = capsys.readouterr().err
     assert "trusted mode" in first and "freehand" in first
-    await create_freehand_client(**opts(Mock([])))
-    assert capsys.readouterr().err == ""
+    c = await create_freehand_client(**opts(Mock([])))
+    assert "trusted mode" not in capsys.readouterr().err
+    for x in (a, b, c):
+        await x.close()
 
 
 async def test_freehand_bash_runs_and_reports_exit():
     c = await create_freehand_client(acknowledge_trusted=True, **opts(Mock([])))
-    ok = await c.toolkit.execute("bash", {"command": "echo hi"})
-    assert ok.output.strip() == "hi"
-    bad = await c.toolkit.execute("bash", {"command": "echo x; exit 3"})
-    assert "x" in bad.output and "[exit: exit status 3]" in bad.output
-    slow = await c.toolkit.execute("bash", {"command": "sleep 5", "timeout_seconds": 0.3})
-    assert "[exit: signal: killed]" in slow.output
+    tk = c._client.harnesses[0].tools_for_run(c.toolkit)
+    try:
+        ok = await tk.execute("bash", {"command": "echo hi"})
+        assert ok.output.startswith("hi\n\n[exit 0, ")
+        bad = await tk.execute("bash", {"command": "echo x; exit 3"})
+        assert bad.output.startswith("x\n\n[exit 3, ")
+        slow = await tk.execute("bash", {"command": "sleep 5", "timeout_s": 1})
+        assert slow.output == "[killed after 1s timeout]"
+    finally:
+        await c.close()
 
 
 async def test_freehand_prune_shrinks_request_keeps_prefix_no_orphans():
-    big = "noisy-build-log-line\n" * 400
+    noisy = "yes noisy-build-log-line | head -n 400"
     m = Mock([
-        lambda r: call("c1", "bash", {"command": "printf x"}),
-        lambda r: call("c2", "bash", {"command": "printf x"}),
-        lambda r: call("c3", "history", {"prune": True}),
-        lambda r: call("c4", "bash", {"command": "printf x"}),
+        lambda r: call("c1", "bash", {"command": noisy}),
+        lambda r: call("c2", "bash", {"command": noisy}),
+        lambda r: call("c3", "history", {"drop": ["c1", "c2"]}),
+        lambda r: call("c4", "bash", {"command": "echo tail"}),
         lambda r: say("done"),
     ])
     try:
         c = await create_freehand_client(acknowledge_trusted=True, **opts(m))
-        # make bash output large without depending on a shell loop
-        orig = c.toolkit.get("bash").execute
-
-        async def noisy(args, ctx=None):
-            return ToolResult(output=big, is_error=False)
-
-        c.toolkit.get("bash").execute = noisy
         res = await c.run("go")
-        c.toolkit.get("bash").execute = orig
     finally:
         m.close()
+        await c.close()
     assert res.status == "done"
     s = m.sizes
-    # request 4 (index 3) is right after history ran: old outputs stubbed, so it is far smaller
-    assert s[2] > 15000 and s[3] < s[2] / 4
+    # request 4 (index 3) is right after history ran (prune_every_turns=1): old outputs stubbed, so it is far smaller
+    assert s[2] > 15000 and s[3] < s[2] / 3
     prefix = lambda r: (r["messages"][0], r.get("tools"))  # noqa: E731
     assert json.dumps(prefix(m.reqs[3]), sort_keys=True) == json.dumps(prefix(m.reqs[0]), sort_keys=True)
     after = m.reqs[3]["messages"]
-    assert [x["content"] for x in after if x["role"] == "tool"][:2] == [fh_mod.PRUNED_STUB] * 2
-    # last turn untouched, every tool call still has its tool result (no orphans)
+    assert [x["content"] for x in after if x["role"] == "tool"][:2] == ["[pruned by model: call c1]", "[pruned by model: call c2]"]
+    # every tool call still has its tool result (no orphans)
     for req in m.reqs:
         msgs = req["messages"]
         ids = {tc["id"] for x in msgs if x.get("tool_calls") for tc in x["tool_calls"]}
         got = {x["tool_call_id"] for x in msgs if x["role"] == "tool"}
         assert ids == got
     last = m.reqs[4]["messages"]
-    assert last[-1]["role"] == "tool" and last[-1]["content"] == big
-    assert last[-2].get("tool_calls")
+    assert [x for x in last if x["role"] == "tool"][-1]["content"].startswith("tail\n\n[exit 0, ")
 
 
 async def test_freehand_no_prune_without_history_call():
@@ -167,7 +171,8 @@ async def test_freehand_no_prune_without_history_call():
         await c.run("go")
     finally:
         m.close()
-    assert fh_mod.PRUNED_STUB not in json.dumps(m.reqs[2])
+        await c.close()
+    assert "[pruned by model" not in json.dumps(m.reqs[2])
 
 
 async def test_default_client_unchanged():

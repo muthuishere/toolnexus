@@ -328,8 +328,16 @@ A harness is the style seam (SPEC §8D): it plugs a model-facing style onto YOUR
 system prompt instead of replacing them. `attach` (= `client/with-harness`) layers one onto a client; a client
 with no harness is unchanged. Two styles ship, both opt-in:
 
-- **Freehand** (`toolnexus.harness.freehand`) adds `bash` and a `history` tool to your toolkit. `bash` is a
-  normal tool, so your `:before-tool`/`:after-tool` hooks and permission rules see it; its prompt is appended to yours.
+- **Freehand** (`toolnexus.harness.freehand`): the model sees ONE tool, `bash`. Your other tools stay reachable from
+  the shell as `tn-tool list [PREFIX] | help NAME | call NAME '<json>'` over named pipes in a private 0700
+  directory (no network listener). `bash` and each bridged call pass your `:before-tool`/`:after-tool` hooks (the
+  bridged id is `<bash call id>.<n>`); by default a run uses the hooks of the client running it and `:hooks`
+  overrides them. The context is `transcript.json` in a state directory (`:state-dir`): the model may edit it with
+  bash (adopted, refused with a note, or rolled back on a provider 400/422), and a meter note follows every model
+  call (`:cost` takes the usage map and returns a number or `nil`; `:context-window`; `:no-meter true` turns it off).
+  Opt-ins: `:keep-history-tool true` adds `history`, `:model-tools [..]` keeps named host tools as model tools,
+  `:exclude-env ["*KEY*"]` hides variables from bash. **BREAKING from 0.32:** `:keep-tools true` restores the 0.32
+  surface (every host tool, `bash` and `history`, no bridge, no transcript file). Its prompt is appended to yours.
 - **Codemode** (`toolnexus.harness.codemode`) shows the model only `REPL` and `Poll`. Every tool in your toolkit
   becomes `ops.<name>(args)` inside scripts, which `print(...)` their output. Scripts run in one long-lived
   `node` or `bun` child per session (`:runtime` `"node"`, `"bun"` or `"auto"`); with neither installed,
@@ -349,7 +357,7 @@ warning to stderr unless `:acknowledge-trusted true`.
             :system-prompt "Be brief."
             :hooks {:before-tool (fn [ev] (println (:name ev)) nil)}}))
 
-(def fh (freehand/attach host {:acknowledge-trusted true}))
+(def fh (freehand/attach host {:acknowledge-trusted true :state-dir "./state"}))
 (client/run fh "say hi from the shell" {:toolkit tk})   ; your hook sees "bash"; your prompt stays
 
 (def cm (codemode/attach host {:acknowledge-trusted true}))
@@ -362,7 +370,7 @@ Runnable and hermetic (an injected `:http-client` plays the model, no key, no ne
 on PATH): [`examples/src/examples/harness_styles.cljc`](examples/src/examples/harness_styles.cljc), run with
 `cd examples/clj && clojure -M -m examples.harness-styles`. Site: <https://muthuishere.github.io/toolnexus/harness-styles/>.
 
-Limits: the default freehand shell is `bash -lc` and Windows is unrun (pass `:shell` yourself); node and bun are
+Limits: the default freehand shell is `bash -lc` and Windows is unrun (pass `:shell` yourself; where the bridge cannot start the run falls back to the `:keep-tools` surface); no port has a Gemini loop for freehand; node and bun are
 not sandboxes. The older stand-alone `freehand/create-client` and `codemode/create-client` (scripts use
 `tools.<name>` and `log`) are deprecated and kept for one release.
 

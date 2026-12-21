@@ -1,0 +1,957 @@
+{
+  "file": "meter.json",
+  "description": "The meter line after each model call (default surface), and the 0.32 KeepTools meter.",
+  "cases": [
+    {
+      "name": "openai: first turn, window, cost",
+      "op": "session_lines",
+      "input": {
+        "context": {
+          "bridgedTools": 0,
+          "date": "2026-03-04",
+          "gitRoot": "/repo",
+          "os": "linux",
+          "servers": [],
+          "shell": "bash",
+          "skills": []
+        },
+        "options": {
+          "contextWindow": 128000,
+          "cost": true
+        },
+        "project": "lines",
+        "steps": [
+          {
+            "cost": 0.5,
+            "do": "usage",
+            "elapsedMs": 30000,
+            "usage": {
+              "cacheRead": 1000,
+              "cacheWrite": 0,
+              "completion": 56,
+              "prompt": 1234
+            }
+          }
+        ],
+        "style": "openai"
+      },
+      "expected": [
+        "[harness] turn 1 | context 1,234 / 128,000 tokens | total in 1,234 (cached 1,000) out 56 | $0.50 | 0.5 min elapsed"
+      ]
+    },
+    {
+      "name": "openai: totals accumulate over turns",
+      "op": "session_lines",
+      "input": {
+        "context": {
+          "bridgedTools": 0,
+          "date": "2026-03-04",
+          "gitRoot": "/repo",
+          "os": "linux",
+          "servers": [],
+          "shell": "bash",
+          "skills": []
+        },
+        "options": {
+          "contextWindow": 200000,
+          "cost": true
+        },
+        "project": "lines",
+        "steps": [
+          {
+            "cost": 0.01,
+            "do": "usage",
+            "elapsedMs": 10000,
+            "usage": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "completion": 100,
+              "prompt": 1000
+            }
+          },
+          {
+            "cost": 0.02,
+            "do": "usage",
+            "elapsedMs": 90000,
+            "usage": {
+              "cacheRead": 1000,
+              "cacheWrite": 0,
+              "completion": 200,
+              "prompt": 2500
+            }
+          },
+          {
+            "cost": 0.0333,
+            "do": "usage",
+            "elapsedMs": 250000,
+            "usage": {
+              "cacheRead": 2500,
+              "cacheWrite": 0,
+              "completion": 300,
+              "prompt": 4000
+            }
+          }
+        ],
+        "style": "openai"
+      },
+      "expected": [
+        "[harness] turn 1 | context 1,000 / 200,000 tokens | total in 1,000 (cached 0) out 100 | $0.01 | 0.2 min elapsed",
+        "[harness] turn 2 | context 2,500 / 200,000 tokens | total in 3,500 (cached 1,000) out 300 | $0.03 | 1.5 min elapsed",
+        "[harness] turn 3 | context 4,000 / 200,000 tokens | total in 7,500 (cached 3,500) out 600 | $0.06 | 4.2 min elapsed"
+      ]
+    },
+    {
+      "name": "openai: cache write tokens count toward the context",
+      "op": "session_lines",
+      "input": {
+        "context": {
+          "bridgedTools": 0,
+          "date": "2026-03-04",
+          "gitRoot": "/repo",
+          "os": "linux",
+          "servers": [],
+          "shell": "bash",
+          "skills": []
+        },
+        "options": {
+          "cost": true
+        },
+        "project": "lines",
+        "steps": [
+          {
+            "cost": 0.1,
+            "do": "usage",
+            "elapsedMs": 6000,
+            "usage": {
+              "cacheRead": 200,
+              "cacheWrite": 300,
+              "completion": 10,
+              "prompt": 1000
+            }
+          }
+        ],
+        "style": "openai"
+      },
+      "expected": [
+        "[harness] turn 1 | context 1,300 tokens | total in 1,300 (cached 200) out 10 | $0.10 | 0.1 min elapsed"
+      ]
+    },
+    {
+      "name": "anthropic: input excludes the cache, context adds read and write",
+      "op": "session_lines",
+      "input": {
+        "context": {
+          "bridgedTools": 0,
+          "date": "2026-03-04",
+          "gitRoot": "/repo",
+          "os": "linux",
+          "servers": [],
+          "shell": "bash",
+          "skills": []
+        },
+        "options": {
+          "contextWindow": 200000,
+          "cost": true
+        },
+        "project": "lines",
+        "steps": [
+          {
+            "cost": 0.5,
+            "do": "usage",
+            "elapsedMs": 15000,
+            "usage": {
+              "cacheRead": 3000,
+              "cacheWrite": 500,
+              "completion": 90,
+              "prompt": 12
+            }
+          }
+        ],
+        "style": "anthropic"
+      },
+      "expected": [
+        "[harness] turn 1 | context 3,512 / 200,000 tokens | total in 3,512 (cached 3,000) out 90 | $0.50 | 0.2 min elapsed"
+      ]
+    },
+    {
+      "name": "anthropic: totals accumulate",
+      "op": "session_lines",
+      "input": {
+        "context": {
+          "bridgedTools": 0,
+          "date": "2026-03-04",
+          "gitRoot": "/repo",
+          "os": "linux",
+          "servers": [],
+          "shell": "bash",
+          "skills": []
+        },
+        "options": {
+          "contextWindow": 200000,
+          "cost": true
+        },
+        "project": "lines",
+        "steps": [
+          {
+            "cost": 0.5,
+            "do": "usage",
+            "elapsedMs": 15000,
+            "usage": {
+              "cacheRead": 3000,
+              "cacheWrite": 500,
+              "completion": 90,
+              "prompt": 12
+            }
+          },
+          {
+            "cost": 0.25,
+            "do": "usage",
+            "elapsedMs": 45000,
+            "usage": {
+              "cacheRead": 3512,
+              "cacheWrite": 0,
+              "completion": 40,
+              "prompt": 20
+            }
+          }
+        ],
+        "style": "anthropic"
+      },
+      "expected": [
+        "[harness] turn 1 | context 3,512 / 200,000 tokens | total in 3,512 (cached 3,000) out 90 | $0.50 | 0.2 min elapsed",
+        "[harness] turn 2 | context 3,532 / 200,000 tokens | total in 7,044 (cached 6,512) out 130 | $0.75 | 0.8 min elapsed"
+      ]
+    },
+    {
+      "name": "no context window: the / W part is omitted",
+      "op": "session_lines",
+      "input": {
+        "context": {
+          "bridgedTools": 0,
+          "date": "2026-03-04",
+          "gitRoot": "/repo",
+          "os": "linux",
+          "servers": [],
+          "shell": "bash",
+          "skills": []
+        },
+        "options": {
+          "cost": true
+        },
+        "project": "lines",
+        "steps": [
+          {
+            "cost": 0.01,
+            "do": "usage",
+            "elapsedMs": 6000,
+            "usage": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "completion": 5,
+              "prompt": 500
+            }
+          }
+        ],
+        "style": "openai"
+      },
+      "expected": [
+        "[harness] turn 1 | context 500 tokens | total in 500 (cached 0) out 5 | $0.01 | 0.1 min elapsed"
+      ]
+    },
+    {
+      "name": "no Cost option: the cost is omitted, never shown as zero",
+      "op": "session_lines",
+      "input": {
+        "context": {
+          "bridgedTools": 0,
+          "date": "2026-03-04",
+          "gitRoot": "/repo",
+          "os": "linux",
+          "servers": [],
+          "shell": "bash",
+          "skills": []
+        },
+        "options": {
+          "contextWindow": 1000
+        },
+        "project": "lines",
+        "steps": [
+          {
+            "do": "usage",
+            "elapsedMs": 6000,
+            "usage": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "completion": 5,
+              "prompt": 500
+            }
+          }
+        ],
+        "style": "openai"
+      },
+      "expected": [
+        "[harness] turn 1 | context 500 / 1,000 tokens | total in 500 (cached 0) out 5 | 0.1 min elapsed"
+      ]
+    },
+    {
+      "name": "Cost answers not-ok on turn 2: omitted from then on",
+      "op": "session_lines",
+      "input": {
+        "context": {
+          "bridgedTools": 0,
+          "date": "2026-03-04",
+          "gitRoot": "/repo",
+          "os": "linux",
+          "servers": [],
+          "shell": "bash",
+          "skills": []
+        },
+        "options": {
+          "cost": true
+        },
+        "project": "lines",
+        "steps": [
+          {
+            "cost": 0.01,
+            "do": "usage",
+            "elapsedMs": 6000,
+            "usage": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "completion": 5,
+              "prompt": 500
+            }
+          },
+          {
+            "do": "usage",
+            "elapsedMs": 12000,
+            "usage": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "completion": 5,
+              "prompt": 600
+            }
+          },
+          {
+            "cost": 0.01,
+            "do": "usage",
+            "elapsedMs": 18000,
+            "usage": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "completion": 5,
+              "prompt": 700
+            }
+          }
+        ],
+        "style": "openai"
+      },
+      "expected": [
+        "[harness] turn 1 | context 500 tokens | total in 500 (cached 0) out 5 | $0.01 | 0.1 min elapsed",
+        "[harness] turn 2 | context 600 tokens | total in 1,100 (cached 0) out 10 | 0.2 min elapsed",
+        "[harness] turn 3 | context 700 tokens | total in 1,800 (cached 0) out 15 | 0.3 min elapsed"
+      ]
+    },
+    {
+      "name": "a call with no usage reports no line but counts as a turn",
+      "op": "session_lines",
+      "input": {
+        "context": {
+          "bridgedTools": 0,
+          "date": "2026-03-04",
+          "gitRoot": "/repo",
+          "os": "linux",
+          "servers": [],
+          "shell": "bash",
+          "skills": []
+        },
+        "options": {
+          "cost": true
+        },
+        "project": "lines",
+        "steps": [
+          {
+            "cost": 0.01,
+            "do": "usage",
+            "elapsedMs": 1000,
+            "usage": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "completion": 0,
+              "prompt": 0
+            }
+          },
+          {
+            "cost": 0.01,
+            "do": "usage",
+            "elapsedMs": 6000,
+            "usage": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "completion": 5,
+              "prompt": 500
+            }
+          }
+        ],
+        "style": "openai"
+      },
+      "expected": [
+        "",
+        "[harness] turn 2 | context 500 tokens | total in 500 (cached 0) out 5 | $0.01 | 0.1 min elapsed"
+      ]
+    },
+    {
+      "name": "thousands separators",
+      "op": "session_lines",
+      "input": {
+        "context": {
+          "bridgedTools": 0,
+          "date": "2026-03-04",
+          "gitRoot": "/repo",
+          "os": "linux",
+          "servers": [],
+          "shell": "bash",
+          "skills": []
+        },
+        "options": {
+          "contextWindow": 1000000,
+          "cost": true
+        },
+        "project": "lines",
+        "steps": [
+          {
+            "cost": 1,
+            "do": "usage",
+            "elapsedMs": 6000,
+            "usage": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "completion": 1,
+              "prompt": 999
+            }
+          },
+          {
+            "cost": 1,
+            "do": "usage",
+            "elapsedMs": 12000,
+            "usage": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "completion": 1,
+              "prompt": 1000
+            }
+          },
+          {
+            "cost": 1,
+            "do": "usage",
+            "elapsedMs": 18000,
+            "usage": {
+              "cacheRead": 999999,
+              "cacheWrite": 0,
+              "completion": 1000000,
+              "prompt": 1234567
+            }
+          }
+        ],
+        "style": "openai"
+      },
+      "expected": [
+        "[harness] turn 1 | context 999 / 1,000,000 tokens | total in 999 (cached 0) out 1 | $1.00 | 0.1 min elapsed",
+        "[harness] turn 2 | context 1,000 / 1,000,000 tokens | total in 1,999 (cached 0) out 2 | $2.00 | 0.2 min elapsed",
+        "[harness] turn 3 | context 1,234,567 / 1,000,000 tokens | total in 1,236,566 (cached 999,999) out 1,000,002 | $3.00 | 0.3 min elapsed"
+      ]
+    },
+    {
+      "name": "context 0 with output only",
+      "op": "session_lines",
+      "input": {
+        "context": {
+          "bridgedTools": 0,
+          "date": "2026-03-04",
+          "gitRoot": "/repo",
+          "os": "linux",
+          "servers": [],
+          "shell": "bash",
+          "skills": []
+        },
+        "options": {
+          "cost": true
+        },
+        "project": "lines",
+        "steps": [
+          {
+            "cost": 0,
+            "do": "usage",
+            "elapsedMs": 6000,
+            "usage": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "completion": 7,
+              "prompt": 0
+            }
+          }
+        ],
+        "style": "openai"
+      },
+      "expected": [
+        "[harness] turn 1 | context 0 tokens | total in 0 (cached 0) out 7 | $0.00 | 0.1 min elapsed"
+      ]
+    },
+    {
+      "name": "cost rounding: exact tie $0.125 rounds to even",
+      "op": "session_lines",
+      "input": {
+        "context": {
+          "bridgedTools": 0,
+          "date": "2026-03-04",
+          "gitRoot": "/repo",
+          "os": "linux",
+          "servers": [],
+          "shell": "bash",
+          "skills": []
+        },
+        "options": {
+          "cost": true
+        },
+        "project": "lines",
+        "steps": [
+          {
+            "cost": 0.125,
+            "do": "usage",
+            "elapsedMs": 6000,
+            "usage": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "completion": 1,
+              "prompt": 1
+            }
+          }
+        ],
+        "style": "openai"
+      },
+      "expected": [
+        "[harness] turn 1 | context 1 tokens | total in 1 (cached 0) out 1 | $0.12 | 0.1 min elapsed"
+      ]
+    },
+    {
+      "name": "cost rounding: $0.375 and sums",
+      "op": "session_lines",
+      "input": {
+        "context": {
+          "bridgedTools": 0,
+          "date": "2026-03-04",
+          "gitRoot": "/repo",
+          "os": "linux",
+          "servers": [],
+          "shell": "bash",
+          "skills": []
+        },
+        "options": {
+          "cost": true
+        },
+        "project": "lines",
+        "steps": [
+          {
+            "cost": 0.375,
+            "do": "usage",
+            "elapsedMs": 6000,
+            "usage": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "completion": 1,
+              "prompt": 1
+            }
+          },
+          {
+            "cost": 0.005,
+            "do": "usage",
+            "elapsedMs": 12000,
+            "usage": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "completion": 1,
+              "prompt": 1
+            }
+          }
+        ],
+        "style": "openai"
+      },
+      "expected": [
+        "[harness] turn 1 | context 1 tokens | total in 1 (cached 0) out 1 | $0.38 | 0.1 min elapsed",
+        "[harness] turn 2 | context 1 tokens | total in 2 (cached 0) out 2 | $0.38 | 0.2 min elapsed"
+      ]
+    },
+    {
+      "name": "cost rounding: $0.005 and $0.015",
+      "op": "session_lines",
+      "input": {
+        "context": {
+          "bridgedTools": 0,
+          "date": "2026-03-04",
+          "gitRoot": "/repo",
+          "os": "linux",
+          "servers": [],
+          "shell": "bash",
+          "skills": []
+        },
+        "options": {
+          "cost": true
+        },
+        "project": "lines",
+        "steps": [
+          {
+            "cost": 0.005,
+            "do": "usage",
+            "elapsedMs": 6000,
+            "usage": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "completion": 1,
+              "prompt": 1
+            }
+          }
+        ],
+        "style": "openai"
+      },
+      "expected": [
+        "[harness] turn 1 | context 1 tokens | total in 1 (cached 0) out 1 | $0.01 | 0.1 min elapsed"
+      ]
+    },
+    {
+      "name": "cost zero",
+      "op": "session_lines",
+      "input": {
+        "context": {
+          "bridgedTools": 0,
+          "date": "2026-03-04",
+          "gitRoot": "/repo",
+          "os": "linux",
+          "servers": [],
+          "shell": "bash",
+          "skills": []
+        },
+        "options": {
+          "cost": true
+        },
+        "project": "lines",
+        "steps": [
+          {
+            "cost": 0,
+            "do": "usage",
+            "elapsedMs": 6000,
+            "usage": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "completion": 1,
+              "prompt": 1
+            }
+          }
+        ],
+        "style": "openai"
+      },
+      "expected": [
+        "[harness] turn 1 | context 1 tokens | total in 1 (cached 0) out 1 | $0.00 | 0.1 min elapsed"
+      ]
+    },
+    {
+      "name": "elapsed minutes: 0.25 is an exact tie",
+      "op": "session_lines",
+      "input": {
+        "context": {
+          "bridgedTools": 0,
+          "date": "2026-03-04",
+          "gitRoot": "/repo",
+          "os": "linux",
+          "servers": [],
+          "shell": "bash",
+          "skills": []
+        },
+        "options": {
+          "cost": true
+        },
+        "project": "lines",
+        "steps": [
+          {
+            "cost": 0.01,
+            "do": "usage",
+            "elapsedMs": 15000,
+            "usage": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "completion": 1,
+              "prompt": 1
+            }
+          }
+        ],
+        "style": "openai"
+      },
+      "expected": [
+        "[harness] turn 1 | context 1 tokens | total in 1 (cached 0) out 1 | $0.01 | 0.2 min elapsed"
+      ]
+    },
+    {
+      "name": "elapsed minutes: 0.75 is an exact tie",
+      "op": "session_lines",
+      "input": {
+        "context": {
+          "bridgedTools": 0,
+          "date": "2026-03-04",
+          "gitRoot": "/repo",
+          "os": "linux",
+          "servers": [],
+          "shell": "bash",
+          "skills": []
+        },
+        "options": {
+          "cost": true
+        },
+        "project": "lines",
+        "steps": [
+          {
+            "cost": 0.01,
+            "do": "usage",
+            "elapsedMs": 45000,
+            "usage": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "completion": 1,
+              "prompt": 1
+            }
+          }
+        ],
+        "style": "openai"
+      },
+      "expected": [
+        "[harness] turn 1 | context 1 tokens | total in 1 (cached 0) out 1 | $0.01 | 0.8 min elapsed"
+      ]
+    },
+    {
+      "name": "elapsed minutes: 2.5 and 61.5",
+      "op": "session_lines",
+      "input": {
+        "context": {
+          "bridgedTools": 0,
+          "date": "2026-03-04",
+          "gitRoot": "/repo",
+          "os": "linux",
+          "servers": [],
+          "shell": "bash",
+          "skills": []
+        },
+        "options": {
+          "cost": true
+        },
+        "project": "lines",
+        "steps": [
+          {
+            "cost": 0.01,
+            "do": "usage",
+            "elapsedMs": 150000,
+            "usage": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "completion": 1,
+              "prompt": 1
+            }
+          },
+          {
+            "cost": 0.01,
+            "do": "usage",
+            "elapsedMs": 3690000,
+            "usage": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "completion": 1,
+              "prompt": 1
+            }
+          }
+        ],
+        "style": "openai"
+      },
+      "expected": [
+        "[harness] turn 1 | context 1 tokens | total in 1 (cached 0) out 1 | $0.01 | 2.5 min elapsed",
+        "[harness] turn 2 | context 1 tokens | total in 2 (cached 0) out 2 | $0.02 | 61.5 min elapsed"
+      ]
+    },
+    {
+      "name": "elapsed under a tenth of a minute",
+      "op": "session_lines",
+      "input": {
+        "context": {
+          "bridgedTools": 0,
+          "date": "2026-03-04",
+          "gitRoot": "/repo",
+          "os": "linux",
+          "servers": [],
+          "shell": "bash",
+          "skills": []
+        },
+        "options": {
+          "cost": true
+        },
+        "project": "lines",
+        "steps": [
+          {
+            "cost": 0.01,
+            "do": "usage",
+            "elapsedMs": 2000,
+            "usage": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "completion": 1,
+              "prompt": 1
+            }
+          }
+        ],
+        "style": "openai"
+      },
+      "expected": [
+        "[harness] turn 1 | context 1 tokens | total in 1 (cached 0) out 1 | $0.01 | 0.0 min elapsed"
+      ]
+    },
+    {
+      "name": "NoMeter: no line",
+      "op": "session_lines",
+      "input": {
+        "context": {
+          "bridgedTools": 0,
+          "date": "2026-03-04",
+          "gitRoot": "/repo",
+          "os": "linux",
+          "servers": [],
+          "shell": "bash",
+          "skills": []
+        },
+        "options": {
+          "cost": true,
+          "noMeter": true
+        },
+        "project": "lines",
+        "steps": [
+          {
+            "cost": 0.01,
+            "do": "usage",
+            "elapsedMs": 2000,
+            "usage": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "completion": 1,
+              "prompt": 1
+            }
+          }
+        ],
+        "style": "openai"
+      },
+      "expected": [
+        ""
+      ]
+    },
+    {
+      "name": "keeptools: no cache data",
+      "op": "keeptools_line",
+      "input": {
+        "cost": 0.0123456,
+        "event": {
+          "completion": 20,
+          "prompt": 1500
+        }
+      },
+      "expected": "[meter] context 1.5k tokens | cache hit n/a | cost $0.0123"
+    },
+    {
+      "name": "keeptools: cache hit share rounds to a whole percent",
+      "op": "keeptools_line",
+      "input": {
+        "cost": 0.5,
+        "event": {
+          "cacheHitShare": 0.8,
+          "cacheRead": 800,
+          "completion": 20,
+          "prompt": 1000
+        }
+      },
+      "expected": "[meter] context 1k tokens | cache hit 80% | cost $0.5000"
+    },
+    {
+      "name": "keeptools: cache write only gives 0%",
+      "op": "keeptools_line",
+      "input": {
+        "cost": 1,
+        "event": {
+          "cacheWrite": 500,
+          "completion": 20,
+          "prompt": 500
+        }
+      },
+      "expected": "[meter] context 1k tokens | cache hit 0% | cost $1.0000"
+    },
+    {
+      "name": "keeptools: context from the hit share",
+      "op": "keeptools_line",
+      "input": {
+        "costUnknown": true,
+        "event": {
+          "cacheHitShare": 0.9756,
+          "cacheRead": 4000,
+          "cacheWrite": 0,
+          "completion": 20,
+          "prompt": 100
+        }
+      },
+      "expected": "[meter] context 4.1k tokens | cache hit 98% | cost n/a"
+    },
+    {
+      "name": "keeptools: no Cost function",
+      "op": "keeptools_line",
+      "input": {
+        "event": {
+          "completion": 20,
+          "prompt": 12345
+        }
+      },
+      "expected": "[meter] context 12.3k tokens | cache hit n/a | cost n/a"
+    },
+    {
+      "name": "keeptools: exactly 1000 tokens",
+      "op": "keeptools_line",
+      "input": {
+        "cost": 0,
+        "event": {
+          "completion": 20,
+          "prompt": 1000
+        }
+      },
+      "expected": "[meter] context 1k tokens | cache hit n/a | cost $0.0000"
+    },
+    {
+      "name": "keeptools: 1500 tokens",
+      "op": "keeptools_line",
+      "input": {
+        "cost": 0,
+        "event": {
+          "completion": 20,
+          "prompt": 1500
+        }
+      },
+      "expected": "[meter] context 1.5k tokens | cache hit n/a | cost $0.0000"
+    },
+    {
+      "name": "keeptools: 999 tokens",
+      "op": "keeptools_line",
+      "input": {
+        "cost": 0,
+        "event": {
+          "completion": 20,
+          "prompt": 999
+        }
+      },
+      "expected": "[meter] context 999 tokens | cache hit n/a | cost $0.0000"
+    },
+    {
+      "name": "keeptools: no call yet gives no line",
+      "op": "keeptools_line",
+      "input": {},
+      "expected": ""
+    }
+  ]
+}

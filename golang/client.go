@@ -42,9 +42,11 @@ type ClientOptions struct {
 	// HarnessName/HarnessConfig select a registered harness by name for CreateClientE.
 	HarnessName   string
 	HarnessConfig any
-	BaseURL       string
-	Style         ClientStyle
-	Model         string
+	// onRejected is the harnesses' ClientOverrides.OnRejected, merged by applyHarness.
+	onRejected func(ctx context.Context, ev RejectedEvent) (*LLMOverride, error)
+	BaseURL    string
+	Style      ClientStyle
+	Model      string
 	// APIKey; if empty, read from APIKeyEnv, else from the ONE env var that
 	// belongs to the BaseURL host: https://api.openai.com → OPENAI_API_KEY,
 	// https://api.anthropic.com → ANTHROPIC_API_KEY, https://openrouter.ai →
@@ -410,6 +412,9 @@ type AfterLLMEvent struct {
 	Response map[string]any
 	Model    string
 	Turn     int
+	// Usage is this call's token usage (not the run's sum), as the "llm" metric
+	// reports it; zero when the provider reported none.
+	Usage Usage
 }
 
 // BeforeToolEvent is passed to Hooks.BeforeTool.
@@ -447,6 +452,12 @@ type LLMOverride struct {
 	// the AfterLLM event). Empty ⇒ the configured model, verbatim (SPEC §8
 	// "Right-size routing"; an opt-in ModelRouterClassifier sets it).
 	Model string
+	// Send, when non-nil, is the message list sent for THIS call only: the working
+	// transcript (RunResult.Messages, the conversation store, later BeforeLLM
+	// events) keeps its messages. A harness that owns what the model sees (freehand's
+	// transcript file) uses it so the host's record stays unedited. A later hook's
+	// Send replaces an earlier one's; a reactive overflow compaction drops it.
+	Send []any
 }
 
 // ToolOverride is returned by Hooks.BeforeTool / Hooks.AfterTool. In BeforeTool,
@@ -666,11 +677,15 @@ type Client struct {
 	registry *metricsRegistry
 	// harnesses are the layered harness adapters (harness.go); empty => no harness.
 	harnesses []Harness
+	// hostHooks are the host's own hooks, before any harness's were chained on;
+	// each run carries them in RunInfo.HostHooks.
+	hostHooks *Hooks
 }
 
 // CreateClient builds a Client.
 func CreateClient(opts ClientOptions) *Client {
 	var harnesses []Harness
+	hostHooks := opts.Hooks
 	if opts.Harness != nil {
 		harnesses = []Harness{opts.Harness}
 		opts = applyHarness(opts, opts.Harness)
@@ -683,8 +698,14 @@ func CreateClient(opts ClientOptions) *Client {
 	if httpClient == nil {
 		httpClient = http.DefaultClient
 	}
-	return &Client{opts: opts, http: httpClient, store: store, registry: newMetricsRegistry(), harnesses: harnesses}
+	return &Client{opts: opts, http: httpClient, store: store, registry: newMetricsRegistry(), harnesses: harnesses, hostHooks: hostHooks}
 }
+
+// Hooks returns the hooks this client runs around every tool and model call
+// (the host's, chained with those of any harness already layered on it); nil
+// when none are set. A harness that runs tool calls on the model's behalf uses
+// them to gate those calls like the loop's own.
+func (c *Client) Hooks() *Hooks { return c.opts.Hooks }
 
 // Metrics renders the cumulative metrics as Prometheus text exposition format
 // (§8). Always valid — empty-but-valid (only # HELP/# TYPE lines) before any
@@ -881,6 +902,9 @@ func hostOf(baseURL string) string {
 }
 
 func (c *Client) system(tk *Toolkit) string {
+	if fn := tk.systemPromptFn(); fn != nil {
+		return fn(c.opts.SystemPrompt)
+	}
 	parts := []string{}
 	if c.opts.SystemPrompt != "" {
 		parts = append(parts, c.opts.SystemPrompt)
@@ -1025,6 +1049,8 @@ func (c *Client) runAny(ctx context.Context, prompt any, tk *Toolkit, history []
 	ctx, cancel := c.withDeadline(ctx)
 	defer cancel()
 	ctx, _ = withAgentFiles(ctx)
+	ctx, endRun := c.startRun(ctx)
+	defer endRun()
 	var res RunResult
 	var err error
 	if c.opts.Style == StyleAnthropic {
@@ -1086,7 +1112,7 @@ func (c *Client) AskStream(ctx context.Context, prompt string, tk *Toolkit, id s
 		return RunResult{}, err
 	}
 	sink := &partialTranscript{}
-	res, err := c.RunWithHistory(withPartialSink(ctx, sink), prompt, tk, history)
+	res, err := c.RunWithHistory(withPartialSink(withConversationID(ctx, id), sink), prompt, tk, history)
 	res.ConversationID = id
 	if err != nil {
 		c.savePartial(id, history, prompt, tk, sink) // an interrupted turn is still saved; the error wins
@@ -1384,7 +1410,7 @@ func (c *Client) postJSONModels(ctx context.Context, endpoint string, headers ma
 // ---- OpenAI-style: POST {baseURL}/chat/completions ----
 
 func (c *Client) runOpenAI(ctx context.Context, prompt any, tk *Toolkit, history []any) (res RunResult, err error) {
-	tk = c.withHarnessTools(tk)
+	tk = c.withHarnessTools(ctx, tk)
 	key, err := c.resolveKey()
 	if err != nil {
 		return RunResult{}, err
@@ -1427,6 +1453,8 @@ func (c *Client) runOpenAI(ctx context.Context, prompt any, tk *Toolkit, history
 	for turn := 0; turn < c.maxTurns(); turn++ {
 		turns++
 		turnModel := c.opts.Model
+		var send []any       // LLMOverride.Send: this call's messages, not kept
+		rejectAsked := false // ClientOverrides.OnRejected: once per turn
 		if c.opts.Hooks != nil && c.opts.Hooks.BeforeLLM != nil {
 			ov, err := c.opts.Hooks.BeforeLLM(ctx, BeforeLLMEvent{Messages: messages, Tools: tools, Model: c.opts.Model, Turn: turn})
 			if err != nil {
@@ -1442,12 +1470,15 @@ func (c *Client) runOpenAI(ctx context.Context, prompt any, tk *Toolkit, history
 				if ov.Model != "" {
 					turnModel = ov.Model
 				}
+				if ov.Send != nil {
+					send = ov.Send
+				}
 			}
 		}
 		var raw []byte
 		var t0 time.Time
 		for { // one pass per attempt; only a reactive compaction (§7F.1) loops
-			wire, err := c.emitMessages(messages)
+			wire, err := c.emitMessages(sendOr(send, messages))
 			if err != nil {
 				return RunResult{}, err
 			}
@@ -1471,11 +1502,17 @@ func (c *Client) runOpenAI(ctx context.Context, prompt any, tk *Toolkit, history
 				break
 			}
 			c.emitLLM(turnModel, "error", t0, 0, 0)
+			if ov, again, herr := c.harnessRejected(ctx, err, &rejectAsked, sendOr(send, messages), turn); herr != nil {
+				return RunResult{}, herr
+			} else if again {
+				messages, send = applyRejected(ov, messages, send)
+				continue
+			}
 			compacted, retry, rerr := c.reactOverflow(ctx, &overflow, err, messages, tools, turnModel, turn)
 			if !retry {
 				return RunResult{}, rerr
 			}
-			messages = compacted
+			messages, send = compacted, nil
 		}
 		var data struct {
 			Choices []struct {
@@ -1505,7 +1542,7 @@ func (c *Client) runOpenAI(ctx context.Context, prompt any, tk *Toolkit, history
 		c.emitLLM(turnModel, "ok", t0, p, cp, cu.CacheReadTokens, cu.CacheWriteTokens)
 		addUsage(&usage, data.Usage, string(StyleOpenAI))
 		if c.opts.Hooks != nil && c.opts.Hooks.AfterLLM != nil {
-			if err := c.opts.Hooks.AfterLLM(ctx, AfterLLMEvent{Response: decodeResponse(raw), Model: turnModel, Turn: turn}); err != nil {
+			if err := c.opts.Hooks.AfterLLM(ctx, AfterLLMEvent{Response: decodeResponse(raw), Model: turnModel, Turn: turn, Usage: cu}); err != nil {
 				return RunResult{}, err
 			}
 		}
@@ -1718,7 +1755,7 @@ func (c *Client) resolvePending(ctx context.Context, tk *Toolkit, name string, a
 // ---- Anthropic-style: POST {baseURL}/messages ----
 
 func (c *Client) runAnthropic(ctx context.Context, prompt any, tk *Toolkit, history []any) (res RunResult, err error) {
-	tk = c.withHarnessTools(tk)
+	tk = c.withHarnessTools(ctx, tk)
 	key, err := c.resolveKey()
 	if err != nil {
 		return RunResult{}, err
@@ -1764,6 +1801,8 @@ func (c *Client) runAnthropic(ctx context.Context, prompt any, tk *Toolkit, hist
 	for turn := 0; turn < c.maxTurns(); turn++ {
 		turns++
 		turnModel := c.opts.Model
+		var send []any       // LLMOverride.Send: this call's messages, not kept
+		rejectAsked := false // ClientOverrides.OnRejected: once per turn
 		if c.opts.Hooks != nil && c.opts.Hooks.BeforeLLM != nil {
 			ov, err := c.opts.Hooks.BeforeLLM(ctx, BeforeLLMEvent{Messages: messages, Tools: tools, Model: c.opts.Model, Turn: turn})
 			if err != nil {
@@ -1779,12 +1818,15 @@ func (c *Client) runAnthropic(ctx context.Context, prompt any, tk *Toolkit, hist
 				if ov.Model != "" {
 					turnModel = ov.Model
 				}
+				if ov.Send != nil {
+					send = ov.Send
+				}
 			}
 		}
 		var raw []byte
 		var t0 time.Time
 		for { // one pass per attempt; only a reactive compaction (§7F.1) loops
-			wire, err := c.emitMessages(messages)
+			wire, err := c.emitMessages(sendOr(send, messages))
 			if err != nil {
 				return RunResult{}, err
 			}
@@ -1811,11 +1853,17 @@ func (c *Client) runAnthropic(ctx context.Context, prompt any, tk *Toolkit, hist
 				break
 			}
 			c.emitLLM(turnModel, "error", t0, 0, 0)
+			if ov, again, herr := c.harnessRejected(ctx, err, &rejectAsked, sendOr(send, messages), turn); herr != nil {
+				return RunResult{}, herr
+			} else if again {
+				messages, send = applyRejected(ov, messages, send)
+				continue
+			}
 			compacted, retry, rerr := c.reactOverflow(ctx, &overflow, err, messages, tools, turnModel, turn)
 			if !retry {
 				return RunResult{}, rerr
 			}
-			messages = compacted
+			messages, send = compacted, nil
 		}
 		var data struct {
 			Content []struct {
@@ -1838,7 +1886,7 @@ func (c *Client) runAnthropic(ctx context.Context, prompt any, tk *Toolkit, hist
 		c.emitLLM(turnModel, "ok", t0, p, cp, cu.CacheReadTokens, cu.CacheWriteTokens)
 		addUsage(&usage, data.Usage, string(StyleAnthropic))
 		if c.opts.Hooks != nil && c.opts.Hooks.AfterLLM != nil {
-			if err := c.opts.Hooks.AfterLLM(ctx, AfterLLMEvent{Response: decodeResponse(raw), Model: turnModel, Turn: turn}); err != nil {
+			if err := c.opts.Hooks.AfterLLM(ctx, AfterLLMEvent{Response: decodeResponse(raw), Model: turnModel, Turn: turn, Usage: cu}); err != nil {
 				return RunResult{}, err
 			}
 		}
@@ -2049,6 +2097,8 @@ func (c *Client) StreamWithID(ctx context.Context, prompt string, tk *Toolkit, i
 		sideOpen := true
 		defer func() { sideMu.Lock(); sideOpen = false; sideMu.Unlock() }()
 		dctx, _ = withAgentFiles(dctx)
+		dctx, endRun := c.startRun(withConversationID(dctx, id))
+		defer endRun()
 		dctx = withStreamSide(dctx, func(ev StreamEvent) {
 			sideMu.Lock()
 			defer sideMu.Unlock()
@@ -2104,7 +2154,7 @@ func (c *Client) StreamWithID(ctx context.Context, prompt string, tk *Toolkit, i
 // ---- Streaming: OpenAI-style ----
 
 func (c *Client) streamOpenAI(ctx context.Context, prompt any, tk *Toolkit, history []any, ch chan<- StreamEvent) (err error) {
-	tk = c.withHarnessTools(tk)
+	tk = c.withHarnessTools(ctx, tk)
 	key, err := c.resolveKey()
 	if err != nil {
 		return err
@@ -2146,6 +2196,8 @@ func (c *Client) streamOpenAI(ctx context.Context, prompt any, tk *Toolkit, hist
 	for turn := 0; turn < c.maxTurns(); turn++ {
 		turns++
 		turnModel := c.opts.Model
+		var send []any       // LLMOverride.Send: this call's messages, not kept
+		rejectAsked := false // ClientOverrides.OnRejected: once per turn
 		if c.opts.Hooks != nil && c.opts.Hooks.BeforeLLM != nil {
 			ov, err := c.opts.Hooks.BeforeLLM(ctx, BeforeLLMEvent{Messages: messages, Tools: tools, Model: c.opts.Model, Turn: turn})
 			if err != nil {
@@ -2161,12 +2213,15 @@ func (c *Client) streamOpenAI(ctx context.Context, prompt any, tk *Toolkit, hist
 				if ov.Model != "" {
 					turnModel = ov.Model
 				}
+				if ov.Send != nil {
+					send = ov.Send
+				}
 			}
 		}
 		var resp *http.Response
 		var t0 time.Time
 		for { // one pass per attempt; only a reactive compaction (§7F.1) loops
-			wire, err := c.emitMessages(messages)
+			wire, err := c.emitMessages(sendOr(send, messages))
 			if err != nil {
 				return err
 			}
@@ -2204,11 +2259,18 @@ func (c *Client) streamOpenAI(ctx context.Context, prompt any, tk *Toolkit, hist
 			ra := resp.Header.Get("Retry-After")
 			resp.Body.Close()
 			c.emitLLM(turnModel, "error", t0, 0, 0)
-			compacted, retry, rerr := c.reactOverflow(ctx, &overflow, newProviderError(resp.StatusCode, out, ra), messages, tools, turnModel, turn)
+			perr := newProviderError(resp.StatusCode, out, ra)
+			if ov, again, herr := c.harnessRejected(ctx, perr, &rejectAsked, sendOr(send, messages), turn); herr != nil {
+				return herr
+			} else if again {
+				messages, send = applyRejected(ov, messages, send)
+				continue
+			}
+			compacted, retry, rerr := c.reactOverflow(ctx, &overflow, perr, messages, tools, turnModel, turn)
 			if !retry {
 				return rerr
 			}
-			messages = compacted
+			messages, send = compacted, nil
 		}
 		beforeP, beforeC := usage.PromptTokens, usage.CompletionTokens
 		beforeCR, beforeCW := usage.CacheReadTokens, usage.CacheWriteTokens
@@ -2282,7 +2344,7 @@ func (c *Client) streamOpenAI(ctx context.Context, prompt any, tk *Toolkit, hist
 		}
 		c.emitLLM(turnModel, "ok", t0, usage.PromptTokens-beforeP, usage.CompletionTokens-beforeC, usage.CacheReadTokens-beforeCR, usage.CacheWriteTokens-beforeCW)
 		if c.opts.Hooks != nil && c.opts.Hooks.AfterLLM != nil {
-			if err := c.opts.Hooks.AfterLLM(ctx, AfterLLMEvent{Response: map[string]any{"streamed": true}, Model: turnModel, Turn: turn}); err != nil {
+			if err := c.opts.Hooks.AfterLLM(ctx, AfterLLMEvent{Response: map[string]any{"streamed": true}, Model: turnModel, Turn: turn, Usage: streamUsage(usage, beforeP, beforeC, beforeCR, beforeCW)}); err != nil {
 				return err
 			}
 		}
@@ -2440,7 +2502,7 @@ func lastText(messages []any) string {
 // ---- Streaming: Anthropic-style ----
 
 func (c *Client) streamAnthropic(ctx context.Context, prompt any, tk *Toolkit, history []any, ch chan<- StreamEvent) (err error) {
-	tk = c.withHarnessTools(tk)
+	tk = c.withHarnessTools(ctx, tk)
 	key, err := c.resolveKey()
 	if err != nil {
 		return err
@@ -2485,6 +2547,8 @@ func (c *Client) streamAnthropic(ctx context.Context, prompt any, tk *Toolkit, h
 	for turn := 0; turn < c.maxTurns(); turn++ {
 		turns++
 		turnModel := c.opts.Model
+		var send []any       // LLMOverride.Send: this call's messages, not kept
+		rejectAsked := false // ClientOverrides.OnRejected: once per turn
 		if c.opts.Hooks != nil && c.opts.Hooks.BeforeLLM != nil {
 			ov, err := c.opts.Hooks.BeforeLLM(ctx, BeforeLLMEvent{Messages: messages, Tools: tools, Model: c.opts.Model, Turn: turn})
 			if err != nil {
@@ -2500,12 +2564,15 @@ func (c *Client) streamAnthropic(ctx context.Context, prompt any, tk *Toolkit, h
 				if ov.Model != "" {
 					turnModel = ov.Model
 				}
+				if ov.Send != nil {
+					send = ov.Send
+				}
 			}
 		}
 		var resp *http.Response
 		var t0 time.Time
 		for { // one pass per attempt; only a reactive compaction (§7F.1) loops
-			wire, err := c.emitMessages(messages)
+			wire, err := c.emitMessages(sendOr(send, messages))
 			if err != nil {
 				return err
 			}
@@ -2545,11 +2612,18 @@ func (c *Client) streamAnthropic(ctx context.Context, prompt any, tk *Toolkit, h
 			ra := resp.Header.Get("Retry-After")
 			resp.Body.Close()
 			c.emitLLM(turnModel, "error", t0, 0, 0)
-			compacted, retry, rerr := c.reactOverflow(ctx, &overflow, newProviderError(resp.StatusCode, out, ra), messages, tools, turnModel, turn)
+			perr := newProviderError(resp.StatusCode, out, ra)
+			if ov, again, herr := c.harnessRejected(ctx, perr, &rejectAsked, sendOr(send, messages), turn); herr != nil {
+				return herr
+			} else if again {
+				messages, send = applyRejected(ov, messages, send)
+				continue
+			}
+			compacted, retry, rerr := c.reactOverflow(ctx, &overflow, perr, messages, tools, turnModel, turn)
 			if !retry {
 				return rerr
 			}
-			messages = compacted
+			messages, send = compacted, nil
 		}
 		beforeP, beforeC := usage.PromptTokens, usage.CompletionTokens
 		beforeCR, beforeCW := usage.CacheReadTokens, usage.CacheWriteTokens
@@ -2620,7 +2694,7 @@ func (c *Client) streamAnthropic(ctx context.Context, prompt any, tk *Toolkit, h
 		}
 		c.emitLLM(turnModel, "ok", t0, usage.PromptTokens-beforeP, usage.CompletionTokens-beforeC, usage.CacheReadTokens-beforeCR, usage.CacheWriteTokens-beforeCW)
 		if c.opts.Hooks != nil && c.opts.Hooks.AfterLLM != nil {
-			if err := c.opts.Hooks.AfterLLM(ctx, AfterLLMEvent{Response: map[string]any{"streamed": true}, Model: turnModel, Turn: turn}); err != nil {
+			if err := c.opts.Hooks.AfterLLM(ctx, AfterLLMEvent{Response: map[string]any{"streamed": true}, Model: turnModel, Turn: turn, Usage: streamUsage(usage, beforeP, beforeC, beforeCR, beforeCW)}); err != nil {
 				return err
 			}
 		}

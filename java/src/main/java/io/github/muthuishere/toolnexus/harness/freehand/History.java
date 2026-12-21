@@ -82,7 +82,7 @@ public final class History {
                         if (pr) pruneAll = true;
                     }
                     Map<String, Object> h = new LinkedHashMap<>();
-                    h.put("drop", ids);
+                    h.put("drop", ids.isEmpty() ? null : ids); // Go: a nil slice encodes as null
                     h.put("pruneAll", pr);
                     return ToolResult.ok("ok: " + ids.size() + " tool result(s) queued to be stubbed", Map.of("history", h));
                 });

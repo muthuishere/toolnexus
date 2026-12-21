@@ -3,6 +3,7 @@
   <!-- OPT-IN client styles (FreehandClient, CodeModeClient). A separate assembly built only on the
        public Toolnexus API: core is untouched, and a consumer who never references this pulls in nothing. -->
   <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>

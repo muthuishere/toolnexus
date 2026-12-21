@@ -42,7 +42,7 @@ pub struct History {
     inner: Arc<Inner>,
 }
 
-fn stub_text(id: &str) -> String {
+pub(crate) fn stub_text(id: &str) -> String {
     format!("[pruned by model: call {id}]")
 }
 
@@ -99,7 +99,7 @@ impl History {
                         }
                     }
                     let mut md = Map::new();
-                    md.insert("history".into(), json!({"drop": ids, "pruneAll": prune}));
+                    md.insert("history".into(), json!({"drop": if ids.is_empty() { Value::Null } else { json!(ids) }, "pruneAll": prune}));
                     ToolResult::ok(format!(
                         "ok: {} tool result(s) queued to be stubbed",
                         ids.len()

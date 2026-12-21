@@ -4,9 +4,11 @@
 //!
 //!     cargo run --example harness_styles     (codemode needs node or bun on PATH)
 //!
-//! 1. Freehand: layered onto a host client with `Client::with_harness`; the model gets
-//!    `bash` + `history`, the host's system prompt is kept and the host's before_tool hook
-//!    still sees `bash`.
+//! 1. Freehand: layered onto a host client with `Client::with_harness`; the model gets ONE
+//!    tool, `bash`, and reaches every other host tool from it with `tn-tool call NAME
+//!    '<json>'`. The host's system prompt is kept and the host's before_tool hook sees
+//!    `bash` and each bridged call (id `<bash call id>.<n>`). The model's context is the
+//!    file transcript.json in the state directory.
 //! 2. Codemode: the model sees only REPL + Poll; scripts call the toolkit as
 //!    `ops.<name>(args)` and print results. With `inner_hooks` the host hook also sees
 //!    each inner ops call, with the REPL call as its parent.
@@ -30,7 +32,10 @@ type Bodies = Arc<Mutex<Vec<Value>>>;
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // 1. Freehand on the host's own client, toolkit and hooks.
     let (url, bodies) = mock(vec![
-        call("bash", json!({"command": "echo hi"})),
+        call(
+            "bash",
+            json!({"command": "echo hi; tn-tool call add '{\"a\":2,\"b\":3}'"}),
+        ),
         text("the shell said hi"),
     ])
     .await?;
@@ -55,8 +60,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..Default::default()
         },
     )?;
+    let host_add = define_tool(
+        "add",
+        "Add two numbers",
+        Some(
+            json!({"type":"object","properties":{"a":{"type":"number"},"b":{"type":"number"}},"required":["a","b"]}),
+        ),
+        |a: Value, _| async move {
+            Ok::<_, String>(
+                (a["a"].as_f64().unwrap_or(0.0) + a["b"].as_f64().unwrap_or(0.0)).to_string(),
+            )
+        },
+    );
     let host_tk = create_toolkit(ToolkitOptions {
         builtins: Some(BuiltinsConfig::off()),
+        extra_tools: vec![host_add],
         ..Default::default()
     })
     .await?;
@@ -67,16 +85,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(
         r.tool_calls
             .iter()
-            .any(|c| c.name == "bash" && c.output.contains("hi")),
+            .any(|c| c.name == "bash" && c.output.contains("hi") && c.output.contains('5')),
         "bash result did not contain hi: {:?}",
         r.tool_calls
     );
     assert_eq!(
         *host_saw.lock().unwrap(),
-        ["bash"],
-        "host hook must see bash"
+        ["bash", "add"],
+        "host hook must see bash and the bridged add"
     );
     let first = bodies.lock().unwrap()[0].to_string();
+    let tools = bodies.lock().unwrap()[0]["tools"].as_array().unwrap().len();
+    assert_eq!(tools, 1, "the model is offered exactly one tool");
     assert!(
         first.contains("You are the host agent."),
         "the host system prompt was lost"

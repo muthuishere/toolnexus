@@ -23,6 +23,7 @@ public sealed class Toolkit : IAsyncDisposable
 
     /// <summary>MCP serve profile read from a top-level <c>mcpServer</c> config block (ServeAsync falls back to this).</summary>
     private readonly MCPServeConfig? _mcpServerConfig;
+    private Func<string, string>? _systemPrompt;
 
     public sealed class Options
     {
@@ -298,6 +299,7 @@ public sealed class Toolkit : IAsyncDisposable
         _skill = src._skill;
         _a2aConfig = src._a2aConfig;
         _mcpServerConfig = src._mcpServerConfig;
+        _systemPrompt = src._systemPrompt;
     }
 
     /// <summary>
@@ -433,6 +435,23 @@ public sealed class Toolkit : IAsyncDisposable
 
     /// <summary>Markdown skill catalog for the system prompt.</summary>
     public string SkillsPrompt() => _skill?.Prompt() ?? "";
+
+    /// <summary>The skills the toolkit's skill source loaded, sorted by name in code-point order; empty without a skill source.</summary>
+    public IReadOnlyList<SkillSource.SkillInfo> Skills()
+        => _skill == null ? Array.Empty<SkillSource.SkillInfo>() : _skill.Skills.Values.OrderBy(s => s.Name, CodePointComparer.Instance).ToList();
+
+    /// <summary>
+    /// Makes the client build the system prompt of a run over this toolkit as <c>fn(system)</c>, where system is the
+    /// client's SystemPrompt (after any harness Prompt), instead of joining SystemPrompt and <see cref="SkillsPrompt"/>.
+    /// Meant for a harness's tools result (a fresh toolkit); null restores the default. Returns this.
+    /// </summary>
+    public Toolkit SetSystemPrompt(Func<string, string>? fn)
+    {
+        lock (_gate) _systemPrompt = fn;
+        return this;
+    }
+
+    internal Func<string, string>? SystemPromptFn { get { lock (_gate) return _systemPrompt; } }
 
     /// <summary>server -&gt; "connected" | "failed" | "disabled".</summary>
     public IReadOnlyDictionary<string, string> McpStatus()

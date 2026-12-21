@@ -99,13 +99,17 @@ public class HarnessStylesTests
         var c = await FreehandClient.CreateAsync(new FreehandClient.Options { Client = Opts(m), AcknowledgeTrusted = true });
         var res = await c.RunAsync("hi");
         Assert.Equal("done", res.Status);
-        Assert.Equal(new[] { "bash", "history" }, c.Toolkit.Tools().Select(t => t.Name).OrderBy(x => x).ToArray());
+        Assert.Empty(c.Toolkit.Tools()); // bash and history are added per run by the harness, not registered on the host toolkit
         var req = m.Requests[0];
         Assert.Equal(new[] { "bash", "history" }, ToolNames(req).OrderBy(x => x).ToArray());
-        Assert.Equal(FreehandClient.Prompt, req["messages"]![0]!["content"]!.GetValue<string>());
+        // the pinned prompt with the transcript path in place of the placeholder
+        var sys = req["messages"]![0]!["content"]!.GetValue<string>();
+        var ph = FreehandClient.Prompt.IndexOf(FreehandHarness.TranscriptPlaceholder, StringComparison.Ordinal);
+        Assert.StartsWith(FreehandClient.Prompt[..ph], sys);
+        Assert.Contains("transcript.json", sys);
         var bash = req["tools"]!.AsArray().First(t => t!["function"]!["name"]!.GetValue<string>() == "bash")!["function"]!["parameters"]!;
         Assert.Equal("command", bash["required"]![0]!.GetValue<string>());
-        Assert.NotNull(bash["properties"]!["timeout_seconds"]);
+        Assert.NotNull(bash["properties"]!["timeout_s"]);
     }
 
     [Fact]
@@ -121,21 +125,28 @@ public class HarnessStylesTests
 
         FreehandClient.ResetWarningForTests();
         var quiet = await CaptureStderr(async () => { await FreehandClient.CreateAsync(new FreehandClient.Options { Client = Opts(m), AcknowledgeTrusted = true }); });
-        Assert.Equal("", quiet);
+        Assert.DoesNotContain("trusted mode", quiet); // the hooks notice is separate and printed once per process
     }
 
     [Fact]
     public async Task Freehand_BashRunsAndReportsExit()
     {
-        using var m = new Mock(_ => Say("done"));
+        // 0.32 pinned "[exit: exit status N]" and "[exit: signal: killed]" on a bare toolkit call; the bash tool now lives
+        // in the harness (added per run) and ends with "[exit RC, S.Ss]" / "[killed after Ts timeout]" (SPEC §8D).
+        using var m = new Mock(
+            _ => Call("c1", "bash", new { command = "echo hello" }),
+            _ => Call("c2", "bash", new { command = "echo oops >&2; exit 3" }),
+            _ => Call("c3", "bash", new { command = "sleep 30", timeout_s = 1 }),
+            _ => Say("done"));
         var c = await FreehandClient.CreateAsync(new FreehandClient.Options { Client = Opts(m), AcknowledgeTrusted = true });
-        var ok = await c.Toolkit.ExecuteAsync("bash", new Dictionary<string, object?> { ["command"] = "echo hello" });
-        Assert.Equal("hello\n", ok.Output);
-        var bad = await c.Toolkit.ExecuteAsync("bash", new Dictionary<string, object?> { ["command"] = "echo oops >&2; exit 3" });
-        Assert.Contains("oops", bad.Output);
-        Assert.Contains("[exit: exit status 3]", bad.Output);
-        var slow = await c.Toolkit.ExecuteAsync("bash", new Dictionary<string, object?> { ["command"] = "sleep 30", ["timeout_seconds"] = 0.5 });
-        Assert.Contains("[exit: signal: killed]", slow.Output);
+        var res = await c.RunAsync("go");
+        Assert.Equal("done", res.Status);
+        string ToolContent(int req, string id)
+            => m.Requests[req]["messages"]!.AsArray().Single(x => x!["role"]!.GetValue<string>() == "tool" && x["tool_call_id"]!.GetValue<string>() == id)!["content"]!.GetValue<string>();
+        Assert.Matches(@"^hello\n\n\[exit 0, \d+\.\ds\]$", ToolContent(1, "c1"));
+        Assert.Matches(@"^oops\n\n\[exit 3, \d+\.\ds\]$", ToolContent(2, "c2"));
+        Assert.Equal("[killed after 1s timeout]", ToolContent(3, "c3"));
+        c.Close();
     }
 
     [Fact]
@@ -145,7 +156,7 @@ public class HarnessStylesTests
         using var m = new Mock(
             _ => Call("c1", "bash", new { command = "printf 'noisy-build-log-line\\n%.0s' $(seq 1 400)" }),
             _ => Call("c2", "bash", new { command = "printf 'noisy-build-log-line\\n%.0s' $(seq 1 400)" }),
-            _ => Call("c3", "history", new { prune = true }),
+            _ => Call("c3", "history", new { drop = new[] { "c1", "c2" } }),
             _ => Call("c4", "bash", new { command = "echo ok" }),
             _ => Say("done"));
         var c = await FreehandClient.CreateAsync(new FreehandClient.Options { Client = Opts(m), AcknowledgeTrusted = true });
@@ -168,9 +179,9 @@ public class HarnessStylesTests
         var msgs = m.Requests[3]["messages"]!.AsArray();
         var tools = msgs.Where(x => x!["role"]!.GetValue<string>() == "tool").ToList();
         Assert.Equal(3, tools.Count);
-        Assert.Equal(FreehandClient.PrunedStub, tools[0]!["content"]!.GetValue<string>());
-        Assert.Equal(FreehandClient.PrunedStub, tools[1]!["content"]!.GetValue<string>());
-        Assert.Equal("ok: older tool output will be stubbed", tools[2]!["content"]!.GetValue<string>());
+        Assert.Equal(History.StubText("c1"), tools[0]!["content"]!.GetValue<string>());
+        Assert.Equal(History.StubText("c2"), tools[1]!["content"]!.GetValue<string>());
+        Assert.StartsWith("ok: 2 tool result(s) queued", tools[2]!["content"]!.GetValue<string>());
 
         // never orphans: every tool_call id has exactly one tool message and vice versa, in every request.
         foreach (var r in m.Requests)
@@ -182,7 +193,7 @@ public class HarnessStylesTests
         }
 
         // before the history call nothing is stubbed.
-        Assert.DoesNotContain(FreehandClient.PrunedStub, m.Requests[2].ToJsonString());
+        Assert.DoesNotContain("[pruned by model", m.Requests[2].ToJsonString());
         Assert.Contains("noisy-build-log-line", m.Requests[2].ToJsonString());
     }
 

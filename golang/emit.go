@@ -43,6 +43,13 @@ func audioFormat(mime string) string {
 	return strings.TrimPrefix(mime, "audio/")
 }
 
+// PartSupported reports whether style can carry p natively (no placeholder), so a
+// harness can choose its own text for a part the style has no shape for.
+func PartSupported(style ClientStyle, p ContentPart) bool {
+	_, err := encodePart(style, p)
+	return err == nil
+}
+
 // encodePart maps one §1B part to the style's block, or reports an
 // *UnsupportedPartError when the style defines no shape for it.
 func encodePart(style ClientStyle, p ContentPart) (map[string]any, error) {

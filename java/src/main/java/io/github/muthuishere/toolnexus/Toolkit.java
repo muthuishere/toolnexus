@@ -20,6 +20,7 @@ public final class Toolkit implements AutoCloseable {
     /** MCP serve profile read from a top-level {@code mcpServer} (singular) config block. */
     private final McpServe.MCPServeConfig mcpServerConfig; // may be null
     private final Map<String, Tool> byName = new LinkedHashMap<>();
+    private volatile java.util.function.Function<String, String> systemPrompt;
     /** Guards {@link #byName}: {@link #register} may run while a turn reads the tool list
      * (SPEC §4C). A tool registered mid-turn is offered from the next LLM call on. */
     private final java.util.concurrent.locks.ReadWriteLock lock =
@@ -154,6 +155,7 @@ public final class Toolkit implements AutoCloseable {
     /** Instance form of {@link #mapTools(Toolkit, java.util.function.Function)}. */
     public Toolkit mapTools(java.util.function.Function<Tool, Tool> fn) {
         Toolkit out = new Toolkit(mcp, skill, a2aConfig, mcpServerConfig);
+        out.systemPrompt = systemPrompt;
         lock.readLock().lock();
         try {
             for (Tool t : byName.values()) {
@@ -418,6 +420,44 @@ public final class Toolkit implements AutoCloseable {
 
     public ToolResult execute(String name, Map<String, Object> args) {
         return execute(name, args, null);
+    }
+
+    /**
+     * SPEC 8D.1: the skills this toolkit's skill source loaded, sorted by name (code-point order); empty
+     * when it has no skill source.
+     */
+    public List<SkillSource.SkillInfo> skills() {
+        if (skill == null) return List.of();
+        List<SkillSource.SkillInfo> out = new ArrayList<>(skill.skills().values());
+        out.sort(java.util.Comparator.comparing(i -> i.name, Toolkit::compareCodePoints));
+        return out;
+    }
+
+    private static int compareCodePoints(String a, String b) {
+        int i = 0, j = 0;
+        while (i < a.length() && j < b.length()) {
+            int x = a.codePointAt(i), y = b.codePointAt(j);
+            if (x != y) return Integer.compare(x, y);
+            i += Character.charCount(x);
+            j += Character.charCount(y);
+        }
+        return Integer.compare(a.length() - i, b.length() - j);
+    }
+
+    /** The system-prompt builder a harness set with {@link #setSystemPrompt}, or null. */
+    java.util.function.Function<String, String> systemPromptFn() {
+        return systemPrompt;
+    }
+
+    /**
+     * SPEC 8D.1: makes the client build the system prompt of a run over this toolkit as {@code fn(system)},
+     * where {@code system} is the client's system prompt (after any harness prompt), instead of joining it
+     * with the skills catalog. Meant for a harness's tools result (a fresh toolkit). Null restores the
+     * default. Returns this.
+     */
+    public Toolkit setSystemPrompt(java.util.function.Function<String, String> fn) {
+        this.systemPrompt = fn;
+        return this;
     }
 
     /** Markdown skill catalog for the system prompt. */

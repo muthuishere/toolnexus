@@ -4,7 +4,8 @@
  */
 import { type Tool, type ToolContext, type ToolResult, type McpStatus } from "./types.js"
 import { loadMcp, type McpSource } from "./mcp.js"
-import { loadSkills, type SkillDef, type SkillSource } from "./skill.js"
+import { loadSkills, type SkillDef, type SkillInfo, type SkillSource } from "./skill.js"
+import { compareCodePoints } from "./order.js"
 import { selectBuiltins, type BuiltinsConfig } from "./builtin.js"
 import { agentTools, parseAgentsConfig, type Agent } from "./a2a.js"
 import { startA2AServer, type A2AConfig, type OnTask, type ServeHandle } from "./serve.js"
@@ -57,6 +58,8 @@ export interface ToolkitOptions {
 
 export class Toolkit {
   private byName = new Map<string, Tool>()
+  /** Set by a harness (see `setSystemPrompt`): builds the run's system prompt in place of the default join. */
+  private systemPrompt: ((system: string) => string) | undefined
   private constructor(
     private readonly mcp: McpSource | undefined,
     private readonly skill: SkillSource | undefined,
@@ -189,7 +192,29 @@ export class Toolkit {
       if (!kept) continue
       out.byName.set(kept.name, kept)
     }
+    out.systemPrompt = this.systemPrompt
     return out
+  }
+
+  /** The skills the toolkit's skill source loaded, sorted by name in code-point order; empty without a skill source. */
+  skills(): SkillInfo[] {
+    return this.skill ? Object.values(this.skill.skills).sort((a, b) => compareCodePoints(a.name, b.name)) : []
+  }
+
+  /**
+   * Makes the client build the system prompt of a run over this toolkit as `fn(system)`, where `system` is the
+   * client's `systemPrompt` (after any harness prompt), instead of joining it with `skillsPrompt()`. It is meant
+   * for a harness's `tools` result (a fresh toolkit), so the prompt can depend on the run; undefined restores
+   * the default. Returns this toolkit.
+   */
+  setSystemPrompt(fn: ((system: string) => string) | undefined): this {
+    this.systemPrompt = fn
+    return this
+  }
+
+  /** @internal the function `setSystemPrompt` set. */
+  systemPromptFn(): ((system: string) => string) | undefined {
+    return this.systemPrompt
   }
 
   get(name: string): Tool | undefined {

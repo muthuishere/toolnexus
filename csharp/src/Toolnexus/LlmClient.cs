@@ -118,10 +118,13 @@ public sealed partial class LlmClient
 
     /// <summary>Harnesses layered on this client (opt-in seam, SPEC §8D.1); empty ⇒ the default loop, unchanged.</summary>
     private readonly IReadOnlyList<IHarness> _harnesses = Array.Empty<IHarness>();
+    /// <summary>The host's own hooks, before any harness's were chained on; each run carries them in <see cref="RunInfo.HostHooks"/>.</summary>
+    private readonly Hooks? _hostHooks;
 
     private LlmClient(Options opts)
     {
         _opts = opts;
+        _hostHooks = opts.Hooks;
         _store = opts.Store ?? new InMemoryConversationStore();
         _http = opts.HttpClient
             ?? (opts.HttpHandler != null
@@ -135,7 +138,7 @@ public sealed partial class LlmClient
         var h = opts.Harness;
         if (h == null && !string.IsNullOrEmpty(opts.HarnessName))
             h = HarnessRegistry.Lookup(opts.HarnessName!, opts.HarnessConfig);
-        return h == null ? new(opts) : new(ApplyHarness(opts, h), new[] { h }, null);
+        return h == null ? new(opts) : new(ApplyHarness(opts, h), new[] { h }, null, opts.Hooks);
     }
 
     /// <summary>
@@ -405,6 +408,9 @@ public sealed partial class LlmClient
         /// toolkit the loop runs. Null ⇒ byte-identical to a client built before the seam existed.</summary>
         public IHarness? Harness { get; set; }
 
+        /// <summary>The harnesses' merged <see cref="ClientOverrides.OnRejected"/> (set by <c>ApplyHarness</c>).</summary>
+        internal Func<RejectedEvent, LLMOverride?>? HarnessOnRejected;
+
         /// <summary>Selects a registered harness by name (<see cref="HarnessRegistry"/>); an unknown name makes
         /// <see cref="Create"/> throw <see cref="UnknownHarnessException"/>. Ignored when <see cref="Harness"/> is set.</summary>
         public string? HarnessName { get; set; }
@@ -665,8 +671,9 @@ public sealed partial class LlmClient
     /// transmitted for THIS turn only (request body and the AfterLLM event); null or empty ⇒ the
     /// configured model, verbatim (SPEC §8 "Right-size routing"; an opt-in
     /// <see cref="ModelRouterClassifier"/> sets it).</summary>
-    public sealed record LLMOverride(List<object?>? Messages = null, List<Dictionary<string, object?>>? Tools = null, string? Model = null);
-    public sealed record AfterLLMEvent(Dictionary<string, object?> Response, string Model, int Turn);
+    public sealed record LLMOverride(List<object?>? Messages = null, List<Dictionary<string, object?>>? Tools = null, string? Model = null, List<object?>? Send = null);
+    /// <summary><paramref name="Usage"/> is THIS call's token usage (not the run's sum); null when a caller-built event carries none.</summary>
+    public sealed record AfterLLMEvent(Dictionary<string, object?> Response, string Model, int Turn, Usage? Usage = null);
     /// <summary>A <see cref="Hooks.BeforeTool"/> event. <paramref name="Hints"/> are the called tool's
     /// <see cref="ITool.Hints"/> (null = unknown, or no such tool), for permission gates (SPEC §4C).
     /// For a ToolTiers <c>call_tool</c> call, Name/Args/Hints are the REAL tool's.</summary>
@@ -1019,9 +1026,9 @@ public sealed partial class LlmClient
     {
         AgentFiles.Value = new List<RunFile>(); // async method: scoped to this run, never leaks to the caller
         var deadline = new Deadline(_opts.TimeoutMs);
-        return _opts.Style == "anthropic"
-            ? await RunAnthropicAsync(prompt, toolkit, history, deadline, cancellationToken).ConfigureAwait(false)
-            : await RunOpenAIAsync(prompt, toolkit, history, deadline, cancellationToken).ConfigureAwait(false);
+        return await InRunAsync(null, cancellationToken, ct => _opts.Style == "anthropic"
+            ? RunAnthropicAsync(prompt, toolkit, history, deadline, ct)
+            : RunOpenAIAsync(prompt, toolkit, history, deadline, ct)).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1183,22 +1190,25 @@ public sealed partial class LlmClient
         AgentFiles.Value = new List<RunFile>();
         var history = await _store.GetAsync(id).ConfigureAwait(false) ?? new List<object?>();
         var intr = new Interrupt();
-        RunResult result;
-        try
+        return await InRunAsync(id, cancellationToken, async ct =>
         {
-            var deadline = new Deadline(_opts.TimeoutMs);
-            result = _opts.Style == "anthropic"
-                ? await RunAnthropicAsync(prompt, toolkit, history, deadline, cancellationToken, intr).ConfigureAwait(false)
-                : await RunOpenAIAsync(prompt, toolkit, history, deadline, cancellationToken, intr).ConfigureAwait(false);
-        }
-        catch
-        {
-            await SaveInterruptedAsync(id, intr, history, prompt, toolkit).ConfigureAwait(false);
-            throw;
-        }
-        await _store.SaveAsync(id, result.Messages).ConfigureAwait(false);
-        result.ConversationId = id; // §8E
-        return result;
+            RunResult result;
+            try
+            {
+                var deadline = new Deadline(_opts.TimeoutMs);
+                result = _opts.Style == "anthropic"
+                    ? await RunAnthropicAsync(prompt, toolkit, history, deadline, ct, intr).ConfigureAwait(false)
+                    : await RunOpenAIAsync(prompt, toolkit, history, deadline, ct, intr).ConfigureAwait(false);
+            }
+            catch
+            {
+                await SaveInterruptedAsync(id, intr, history, prompt, toolkit).ConfigureAwait(false);
+                throw;
+            }
+            await _store.SaveAsync(id, result.Messages).ConfigureAwait(false);
+            result.ConversationId = id; // §8E
+            return result;
+        }).ConfigureAwait(false);
     }
 
     public Conversation NewConversation(Toolkit? toolkit) => new(this, toolkit);
@@ -1243,20 +1253,23 @@ public sealed partial class LlmClient
         var deadline = new Deadline(_opts.TimeoutMs);
         var history = id != null ? (await _store.GetAsync(id).ConfigureAwait(false) ?? new List<object?>()) : null;
         var intr = id != null ? new Interrupt() : null;
-        RunResult result;
-        try
+        return await InRunAsync(id, cancellationToken, async ct =>
         {
-            result = _opts.Style == "anthropic"
-                ? await StreamAnthropicAsync(prompt, toolkit, onEvent, history, deadline, cancellationToken, intr).ConfigureAwait(false)
-                : await StreamOpenAIAsync(prompt, toolkit, onEvent, history, deadline, cancellationToken, intr).ConfigureAwait(false);
-        }
-        catch when (id != null)
-        {
-            await SaveInterruptedAsync(id, intr!, history!, prompt, toolkit).ConfigureAwait(false);
-            throw;
-        }
-        if (id != null) { await _store.SaveAsync(id, result.Messages).ConfigureAwait(false); result.ConversationId = id; } // §8E
-        return result;
+            RunResult result;
+            try
+            {
+                result = _opts.Style == "anthropic"
+                    ? await StreamAnthropicAsync(prompt, toolkit, onEvent, history, deadline, ct, intr).ConfigureAwait(false)
+                    : await StreamOpenAIAsync(prompt, toolkit, onEvent, history, deadline, ct, intr).ConfigureAwait(false);
+            }
+            catch when (id != null)
+            {
+                await SaveInterruptedAsync(id, intr!, history!, prompt, toolkit).ConfigureAwait(false);
+                throw;
+            }
+            if (id != null) { await _store.SaveAsync(id, result.Messages).ConfigureAwait(false); result.ConversationId = id; } // §8E
+            return result;
+        }).ConfigureAwait(false);
     }
 
     // ---------------------------------------------------------------- interrupted turns (SPEC §7 memory)
@@ -1357,6 +1370,7 @@ public sealed partial class LlmClient
 
     private string System(Toolkit? toolkit)
     {
+        if (toolkit?.SystemPromptFn is { } spf) return spf(_opts.SystemPrompt ?? ""); // a harness builds this run's system prompt
         var parts = new List<string>();
         if (!string.IsNullOrEmpty(_opts.SystemPrompt)) parts.Add(_opts.SystemPrompt!);
         // D1/#86: a toolkit-less completion is legal. The §0.10 system message is the ONE site
@@ -1392,7 +1406,14 @@ public sealed partial class LlmClient
     /// <summary>Seed the transcript's user turn from either prompt form (§7 <c>run</c>).</summary>
     private void AddUser(List<object?> messages, object prompt)
     {
-        if (prompt is IReadOnlyList<ContentPart> parts) messages.Add(Msg("user", parts));
+        if (prompt is IReadOnlyList<ContentPart> parts)
+        {
+            // With a harness layered on, the parts stay §1B parts in the working messages (as in Go) so the harness
+            // sees them whole; WireMessages encodes them for the request. Without one: encoded here, as ever.
+            if (_harnesses.Count > 0 && !ContentEmit.AllText(parts))
+                messages.Add(new Dictionary<string, object?> { ["role"] = "user", ["content"] = parts.ToList() });
+            else messages.Add(Msg("user", parts));
+        }
         else messages.Add(Msg("user", prompt as string ?? prompt?.ToString() ?? ""));
     }
 
@@ -1595,16 +1616,16 @@ public sealed partial class LlmClient
             for (var turn = 0; turn < MaxTurns(); turn++)
             {
                 turns++;
-                var turnModel = ApplyBeforeLLM(ref messages, ref tools, turn);
+                var turnModel = ApplyBeforeLLM(ref messages, ref tools, turn, out var send);
+                var rejectAsked = false; // ClientOverrides.OnRejected: once per turn
                 lastModel = turnModel;
-
                 Dictionary<string, object?> data;
                 while (true)
                 {
                     var body = new Dictionary<string, object?>
                     {
                         ["model"] = turnModel,
-                        ["messages"] = relocated.Wire(messages),
+                        ["messages"] = WireMessages(messages, relocated, send),
                     };
                     // §8 Gap 5: omit tools/tool_choice when the effective tool list is empty.
                     if (tools.Count > 0)
@@ -1621,14 +1642,21 @@ public sealed partial class LlmClient
                     }
                     catch (ProviderException pe)
                     {
+                        if (HarnessRejected(pe, ref rejectAsked, send ?? messages, turn) is { } again)
+                        {
+                            if (again.Messages != null) messages = again.Messages;
+                            if (again.Send != null) send = again.Send;
+                            continue; // a harness answered the rejection: same turn, its messages
+                        }
                         if (!ReactToOverflow(overflow, pe, ref messages, tools, turnModel, turn)) throw;
+                        send = null;
                         continue; // §7F.1: same turn, compacted transcript
                     }
                     overflow.OkSince++;
                     break;
                 }
                 AddUsage(usage, data.Get("usage") as IDictionary<string, object?>, "openai");
-                _opts.Hooks?.AfterLLM?.Invoke(new AfterLLMEvent(data, turnModel, turn));
+                _opts.Hooks?.AfterLLM?.Invoke(new AfterLLMEvent(data, turnModel, turn, CallUsage(data, "openai")));
 
                 var choices = data.Get("choices") as List<object?> ?? new List<object?>();
                 var message = (IDictionary<string, object?>)((IDictionary<string, object?>)choices[0]!)["message"]!;
@@ -1745,9 +1773,9 @@ public sealed partial class LlmClient
             for (var turn = 0; turn < MaxTurns(); turn++)
             {
                 turns++;
-                var turnModel = ApplyBeforeLLM(ref messages, ref tools, turn);
+                var turnModel = ApplyBeforeLLM(ref messages, ref tools, turn, out var send);
+                var rejectAsked = false; // ClientOverrides.OnRejected: once per turn
                 lastModel = turnModel;
-
                 Dictionary<string, object?> data;
                 while (true)
                 {
@@ -1755,7 +1783,7 @@ public sealed partial class LlmClient
                     {
                         ["model"] = turnModel,
                         ["max_tokens"] = 4096,
-                        ["messages"] = messages,
+                        ["messages"] = WireMessages(messages, null, send),
                     };
                     if (system.Length > 0) body["system"] = system;
                     // §8 Gap 5: omit tools when the effective tool list is empty.
@@ -1769,14 +1797,21 @@ public sealed partial class LlmClient
                     }
                     catch (ProviderException pe)
                     {
+                        if (HarnessRejected(pe, ref rejectAsked, send ?? messages, turn) is { } again)
+                        {
+                            if (again.Messages != null) messages = again.Messages;
+                            if (again.Send != null) send = again.Send;
+                            continue; // a harness answered the rejection: same turn, its messages
+                        }
                         if (!ReactToOverflow(overflow, pe, ref messages, tools, turnModel, turn)) throw;
+                        send = null;
                         continue; // §7F.1: same turn, compacted transcript
                     }
                     overflow.OkSince++;
                     break;
                 }
                 AddUsage(usage, data.Get("usage") as IDictionary<string, object?>, "anthropic");
-                _opts.Hooks?.AfterLLM?.Invoke(new AfterLLMEvent(data, turnModel, turn));
+                _opts.Hooks?.AfterLLM?.Invoke(new AfterLLMEvent(data, turnModel, turn, CallUsage(data, "anthropic")));
 
                 var content = data.Get("content") as List<object?> ?? new List<object?>();
                 // §8.x: Anthropic rejects empty text blocks in history; an all-empty reply is not stored
@@ -1882,11 +1917,61 @@ public sealed partial class LlmClient
     /// <summary>Runs BeforeLLM and returns the model for THIS turn: the override's non-empty
     /// <c>Model</c>, else the configured model verbatim.</summary>
     private string ApplyBeforeLLM(ref List<object?> messages, ref List<Dictionary<string, object?>> tools, int turn)
+        => ApplyBeforeLLM(ref messages, ref tools, turn, out _);
+
+    /// <summary>The messages of one request: a harness's <c>Send</c> (this call only), else the working transcript
+    /// (with the §8A relocations). With a harness layered on, parts it left in the messages are emitted here.</summary>
+    private List<object?> WireMessages(List<object?> messages, Relocated? relocated, List<object?>? send)
     {
+        var m = send ?? (relocated != null ? relocated.Wire(messages) : messages);
+        return _harnesses.Count > 0 ? HarnessEmit.Messages(m, _opts.Style, (parts, attached) => EncodeParts(parts.Select(WithMimeType), attached ? ContentEmit.Provenance.Attached : ContentEmit.Provenance.Derived)) : m;
+    }
+
+    /// <summary>A harness may keep a remote part with no mimeType (a model added it by URL); §1B requires one, so a guess from the
+    /// URL's extension (else a generic type) stands in at encode time. The provider ignores it for URL parts.</summary>
+    private static ContentPart WithMimeType(ContentPart p)
+    {
+        if (p.Type == "text" || !string.IsNullOrEmpty(p.MimeType) || string.IsNullOrEmpty(p.Url) || !string.IsNullOrEmpty(p.Data)) return p;
+        var path = p.Url!.Split('?', '#')[0];
+        var guess = ContentPart.MediaFor(path)?.MimeType ?? (p.Type == "image" ? "image/*" : "application/octet-stream");
+        return p with { MimeType = guess };
+    }
+
+    /// <summary>ClientOverrides.OnRejected: offered a provider error at most once per turn, never an overflow.
+    /// Returns the override to retry with, or null.</summary>
+    private LLMOverride? HarnessRejected(ProviderException pe, ref bool asked, List<object?> sent, int turn)
+    {
+        if (_opts.HarnessOnRejected == null || asked) return null;
+        if (IsContextOverflow(pe.Status, pe.Body)) return null;
+        asked = true;
+        var ov = _opts.HarnessOnRejected(new RejectedEvent(turn, pe.Status, pe.Body, sent));
+        return ov == null || (ov.Messages == null && ov.Send == null) ? null : ov;
+    }
+
+    private static Usage CallUsage(IDictionary<string, object?>? data, string style)
+    {
+        var u = new Usage();
+        AddUsage(u, data?.Get("usage") as IDictionary<string, object?>, style);
+        return u;
+    }
+
+    private static Usage StreamCallUsage(Usage u, long p, long c, long cr, long cw)
+    {
+        var o = new Usage { PromptTokens = u.PromptTokens - p, CompletionTokens = u.CompletionTokens - c, CacheReadTokens = u.CacheReadTokens - cr, CacheWriteTokens = u.CacheWriteTokens - cw };
+        o.TotalTokens = o.PromptTokens + o.CompletionTokens;
+        return o;
+    }
+
+    /// <summary>As above; <paramref name="send"/> is the override's <c>Send</c>: the messages sent for THIS call only,
+    /// never kept in the working transcript (SPEC §8D.1).</summary>
+    private string ApplyBeforeLLM(ref List<object?> messages, ref List<Dictionary<string, object?>> tools, int turn, out List<object?>? send)
+    {
+        send = null;
         if (_opts.Hooks?.BeforeLLM == null) return _opts.Model;
         var ov = _opts.Hooks.BeforeLLM(new BeforeLLMEvent(messages, tools, _opts.Model, turn));
         if (ov?.Messages != null) messages = ov.Messages;
         if (ov?.Tools != null) tools = ov.Tools;
+        if (ov?.Send != null) send = ov.Send;
         return string.IsNullOrEmpty(ov?.Model) ? _opts.Model : ov!.Model!;
     }
 
@@ -1924,14 +2009,15 @@ public sealed partial class LlmClient
             for (var turn = 0; turn < MaxTurns(); turn++)
             {
                 turns++;
-                var turnModel = ApplyBeforeLLM(ref messages, ref tools, turn);
+                var turnModel = ApplyBeforeLLM(ref messages, ref tools, turn, out var send);
+                var rejectAsked = false; // ClientOverrides.OnRejected: once per turn
                 lastModel = turnModel;
                 Dictionary<string, object?> BuildBody()
                 {
                     var b0 = new Dictionary<string, object?>
                     {
                         ["model"] = turnModel,
-                        ["messages"] = relocated.Wire(messages),
+                        ["messages"] = WireMessages(messages, relocated, send),
                         ["stream"] = true,
                         ["stream_options"] = new Dictionary<string, object?> { ["include_usage"] = true },
                     };
@@ -2006,14 +2092,23 @@ public sealed partial class LlmClient
                     {
                         // §7F.1: an overflow is an HTTP error before any event of this turn —
                         // nothing was emitted; compact and re-send the same turn.
+                        if (HarnessRejected(pe, ref rejectAsked, send ?? messages, turn) is { } again)
+                        {
+                            if (again.Messages != null) messages = again.Messages;
+                            if (again.Send != null) send = again.Send;
+                            body = BuildBody();
+                            t0 = NowMs();
+                            continue; // a harness answered the rejection: same turn, its messages
+                        }
                         if (!ReactToOverflow(overflow, pe, ref messages, tools, turnModel, turn)) throw;
+                        send = null;
                         body = BuildBody();
                         t0 = NowMs();
                     }
                 }
                 overflow.OkSince++;
                 Emit(MetricEvent.Llm(turnModel, "ok", NowMs() - t0, usage.PromptTokens - beforeP, usage.CompletionTokens - beforeC, usage.CacheReadTokens - beforeCR, usage.CacheWriteTokens - beforeCW, _opts.Style));
-                _opts.Hooks?.AfterLLM?.Invoke(new AfterLLMEvent(new Dictionary<string, object?> { ["streamed"] = true }, turnModel, turn));
+                _opts.Hooks?.AfterLLM?.Invoke(new AfterLLMEvent(new Dictionary<string, object?> { ["streamed"] = true }, turnModel, turn, StreamCallUsage(usage, beforeP, beforeC, beforeCR, beforeCW)));
 
                 var (nudgeS, dropS) = rec.Decide(turn == MaxTurns() - 1, order.Count > 0,
                     order.Any(i => StopRecoveryState.MalformedArgs(acc[i][2])), finish == "length", content.ToString());
@@ -2143,7 +2238,8 @@ public sealed partial class LlmClient
             for (var turn = 0; turn < MaxTurns(); turn++)
             {
                 turns++;
-                var turnModel = ApplyBeforeLLM(ref messages, ref tools, turn);
+                var turnModel = ApplyBeforeLLM(ref messages, ref tools, turn, out var send);
+                var rejectAsked = false; // ClientOverrides.OnRejected: once per turn
                 lastModel = turnModel;
                 Dictionary<string, object?> BuildBody()
                 {
@@ -2151,7 +2247,7 @@ public sealed partial class LlmClient
                     {
                         ["model"] = turnModel,
                         ["max_tokens"] = 4096,
-                        ["messages"] = messages,
+                        ["messages"] = WireMessages(messages, null, send),
                         ["stream"] = true,
                     };
                     if (system.Length > 0) b0["system"] = system;
@@ -2237,14 +2333,23 @@ public sealed partial class LlmClient
                     {
                         // §7F.1: an overflow is an HTTP error before any event of this turn —
                         // nothing was emitted; compact and re-send the same turn.
+                        if (HarnessRejected(pe, ref rejectAsked, send ?? messages, turn) is { } again)
+                        {
+                            if (again.Messages != null) messages = again.Messages;
+                            if (again.Send != null) send = again.Send;
+                            body = BuildBody();
+                            t0 = NowMs();
+                            continue; // a harness answered the rejection: same turn, its messages
+                        }
                         if (!ReactToOverflow(overflow, pe, ref messages, tools, turnModel, turn)) throw;
+                        send = null;
                         body = BuildBody();
                         t0 = NowMs();
                     }
                 }
                 overflow.OkSince++;
                 Emit(MetricEvent.Llm(turnModel, "ok", NowMs() - t0, usage.PromptTokens - beforeP, usage.CompletionTokens - beforeC, usage.CacheReadTokens - beforeCR, usage.CacheWriteTokens - beforeCW, _opts.Style));
-                _opts.Hooks?.AfterLLM?.Invoke(new AfterLLMEvent(new Dictionary<string, object?> { ["streamed"] = true }, turnModel, turn));
+                _opts.Hooks?.AfterLLM?.Invoke(new AfterLLMEvent(new Dictionary<string, object?> { ["streamed"] = true }, turnModel, turn, StreamCallUsage(usage, beforeP, beforeC, beforeCR, beforeCW)));
 
                 var contentBlocks = new List<object?>();
                 var uses = new List<Dictionary<string, object?>>();

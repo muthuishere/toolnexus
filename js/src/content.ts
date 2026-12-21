@@ -331,6 +331,12 @@ export function encodePart(part: ContentPart, style: PartStyle): Record<string, 
   }
 }
 
+/** Whether `style` can carry `part` natively (no placeholder), so a harness can choose its own text for a part
+ * the style has no shape for (SPEC §8D.1). */
+export function partSupported(style: PartStyle, part: ContentPart): boolean {
+  return encodePart(part, style) !== undefined
+}
+
 /** Context for {@link encodeParts}: which wire, who asked for the part, and the override. */
 export interface EncodeOptions {
   style: PartStyle

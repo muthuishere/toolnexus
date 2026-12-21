@@ -498,6 +498,17 @@ def encode_part(p: Any, style: ContentStyle) -> dict[str, Any]:
     return block
 
 
+def part_supported(style: ContentStyle, p: Any) -> bool:
+    """§8D.1: whether the style can carry part `p` natively (a wire form exists), so a
+    harness can choose its own text for a part the style has no shape for instead of
+    failing the call."""
+    try:
+        encode_part(p, style)
+    except (UnsupportedPartError, ContentPartError):
+        return False
+    return True
+
+
 def describe_part(p: Any) -> str:
     """§8A: ``<type> (<mimeType>, <bytes> bytes)`` — a part described in text rather
     than emitted as its provider block. Byte-identical across all seven ports. A part

@@ -13,8 +13,28 @@
 ;;   :prompt           (fn [base-prompt])  -> string    (base is "" when the host set none)
 ;;   :hooks            (fn [])             -> hooks map or nil, chained AFTER the host's
 ;;   :client-overrides (fn [])             -> {:disable-compaction :disable-stop-recovery
-;;                                             :max-turns :on-metric} or nil
+;;                                             :max-turns :on-metric :on-rejected} or nil
 ;;   :close            (fn [])             releases what it holds; MUST be idempotent
+;;
+;; Optional keys (SPEC §8D.1, the freehand transcript needs them; each is inert
+;; when no harness sets it, so a plain client stays byte-identical):
+;;
+;;   :tools-for-run    (fn [run base-toolkit]) -> toolkit   called by the loop in place
+;;                     of :tools, with the run's info map (see `run-info` below)
+;;   :end-run          (fn [run])   called synchronously, before the run returns to its
+;;                     caller (the run's :ended atom is already true)
+;;
+;; The run info is a plain map {:id :conversation-id :style :host-hooks :ended}. The
+;; loop puts it under :run on every hook event and on the ToolContext of a tool built
+;; with :context? true: :id is unique per run, :conversation-id is the ask/run id when
+;; there is one, :host-hooks are the host's OWN hooks before any harness's were
+;; chained on (nil when none; a harness that runs tool calls for the model gates them
+;; with these), and :ended is an atom that holds true once the run has returned.
+;;
+;; :on-rejected (a client override) is (fn [{:turn :status :body :messages :run}]) ->
+;; nil | {:messages? :send?}: offered a provider error that is not a context
+;; overflow, at most once per turn, before reactive compaction; a map with :messages
+;; or :send retries the call with it. Harnesses chain: the first non-nil answer wins.
 ;;
 ;; Use it with `with-harness` on a client, or pass `:harness` (or `:harness-name` +
 ;; `:harness-config`) to `toolnexus.client/create-client` /
@@ -29,13 +49,15 @@
   1)
 
 (defn harness
-  "Build a harness map from the closures you have; the rest default to nothing (identity tools and prompt, no hooks, no overrides, no-op close)."
-  [{:keys [tools prompt hooks client-overrides close]}]
-  {:tools            (or tools identity)
-   :prompt           (or prompt identity)
-   :hooks            (or hooks (constantly nil))
-   :client-overrides (or client-overrides (constantly nil))
-   :close            (or close (constantly nil))})
+  "Build a harness map from the closures you have; the rest default to nothing (identity tools and prompt, no hooks, no overrides, no-op close). :tools-for-run and :end-run are optional and stay absent unless given."
+  [{:keys [tools prompt hooks client-overrides close tools-for-run end-run]}]
+  (cond-> {:tools            (or tools identity)
+           :prompt           (or prompt identity)
+           :hooks            (or hooks (constantly nil))
+           :client-overrides (or client-overrides (constantly nil))
+           :close            (or close (constantly nil))}
+    tools-for-run (assoc :tools-for-run tools-for-run)
+    end-run       (assoc :end-run end-run)))
 
 ;; ---------------------------------------------------------------------------
 ;; registry
@@ -109,6 +131,8 @@
                                   [ev merged]
                                   (let [pick (cond-> {}
                                                (some? (:messages ov)) (assoc :messages (:messages ov))
+                                               ;; :send is this call's messages only, never kept (a later hook wins)
+                                               (some? (:send ov))     (assoc :send (:send ov))
                                                (some? (:tools ov))    (assoc :tools (:tools ov))
                                                (non-empty-string? (:model ov)) (assoc :model (:model ov)))]
                                     [(merge ev pick) (merge (or merged {}) pick)]))))
@@ -161,7 +185,13 @@
     (assoc :max-turns (:max-turns ov) ::max-turns-host true)
     (:on-metric ov)
     (assoc :on-metric (let [host (:on-metric client) mine (:on-metric ov)]
-                        (fn [ev] (when host (host ev)) (mine ev))))))
+                        (fn [ev] (when host (host ev)) (mine ev))))
+    ;; layered harnesses are asked in order; the first non-nil answer wins
+    (:on-rejected ov)
+    (assoc :on-rejected (let [prev (:on-rejected client) mine (:on-rejected ov)]
+                          (if prev
+                            (fn [ev] (or (prev ev) (mine ev)))
+                            mine)))))
 
 (defn with-harness
   "A client that runs `h` over this one: same transport, store and metrics, host
@@ -175,6 +205,9 @@
           p0    (or (:system-prompt client) "")
           p1    ((:prompt h) p0)]
       (-> client
+          ;; the host's OWN hooks, remembered before the first harness chains on (SPEC
+          ;; §8D.1 RunInfo.HostHooks); later layers keep the first value
+          (cond-> (empty? (:harnesses client)) (assoc ::host-hooks (:hooks client)))
           (cond-> hooks (assoc :hooks hooks))
           (cond-> (not (and (nil? (:system-prompt client)) (= "" p1))) (assoc :system-prompt p1))
           (apply-overrides ((:client-overrides h)))
@@ -183,11 +216,23 @@
 (defn apply-tools
   "The toolkit the loop runs for this turn: `toolkit` passed through every
   harness layered on `client`, in order. With no harness it is `toolkit`
-  unchanged (and may be nil)."
-  [client toolkit]
-  (if-let [hs (seq (:harnesses client))]
-    (reduce (fn [tk h] (or ((:tools h) tk) tk)) toolkit hs)
-    toolkit))
+  unchanged (and may be nil). With a `run` info map (SPEC §8D.1) a harness that
+  has :tools-for-run is called with it, in place of :tools."
+  ([client toolkit] (apply-tools client toolkit nil))
+  ([client toolkit run]
+   (if-let [hs (seq (:harnesses client))]
+     (reduce (fn [tk h] (or (if-let [f (:tools-for-run h)] (f run tk) ((:tools h) tk)) tk)) toolkit hs)
+     toolkit)))
+
+(defn end-run!
+  "SPEC §8D.1 EndRun: tell every harness with :end-run that the run described by
+  `run` has returned. Synchronous, in order; a throw from one is swallowed so it can
+  never replace the run's own result or error."
+  [client run]
+  (doseq [h (:harnesses client)]
+    (when-let [f (:end-run h)]
+      (try (f run) (catch Throwable _ nil))))
+  nil)
 
 (defn close!
   "Close every harness layered on this client (idempotent harnesses make this

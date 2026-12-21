@@ -12,10 +12,12 @@ name through :func:`lookup_harness`).
 """
 from __future__ import annotations
 
+import contextvars
 import importlib
 import inspect
+import threading
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Callable, Optional, Protocol, runtime_checkable
 
 from .toolkit import Toolkit
@@ -38,6 +40,53 @@ class ClientOverrides:
     max_turns: int = 0
     # Chained after the host's on_metric (host first).
     on_metric: Optional[Callable[[dict[str, Any]], Any]] = None
+    # Offered a request the provider refused with a status that is not a context overflow
+    # (e.g. 400 or 422), at most once per turn, before reactive compaction. `fn(RejectedEvent)`
+    # (sync or async) returns None to let the error stand, or a dict with `messages` and/or
+    # `send` to retry the call once with it. Layered harnesses are asked in order; the first
+    # override wins. Freehand uses it to roll back an edited transcript the provider rejected.
+    on_rejected: Optional[Callable[["RejectedEvent"], Any]] = None
+
+
+@dataclass
+class RejectedEvent:
+    """Passed to :attr:`ClientOverrides.on_rejected`."""
+
+    turn: int
+    #: The provider's HTTP status and (redacted) body, as on `ProviderError`.
+    status: int
+    body: str
+    #: What the refused request carried (the `send` list when one was set).
+    messages: list[Any]
+
+
+@dataclass
+class RunInfo:
+    """Identifies the run a hook, tool or harness call belongs to. The client sets it for the
+    duration of every run / ask / stream (read it with :func:`run_info`), so a harness can
+    keep per-run state when one client serves several runs at once."""
+
+    #: Unique per run in this process.
+    id: str
+    #: The ask / stream id; empty for `run`.
+    conversation_id: str = ""
+    #: The client's provider style.
+    style: str = "openai"
+    #: The host's own hooks on the client running this run, before any harness's hooks were
+    #: chained on (None when none). A harness that runs tool calls on the model's behalf
+    #: (freehand's tn-tool) gates them with these, so they are per run and per client, however
+    #: the harness was layered.
+    host_hooks: Any = None
+    #: Set when the run (or stream) has returned: the "run context ended" signal of §8D.1.
+    ended: threading.Event = field(default_factory=threading.Event, repr=False, compare=False)
+
+
+_RUN_INFO: "contextvars.ContextVar[Optional[RunInfo]]" = contextvars.ContextVar("toolnexus_run_info", default=None)
+
+
+def run_info() -> Optional[RunInfo]:
+    """The :class:`RunInfo` of the run the calling hook / tool belongs to (None outside a run)."""
+    return _RUN_INFO.get()
 
 
 @runtime_checkable
@@ -60,6 +109,13 @@ class Harness(Protocol):
 
     def close(self) -> Any:
         """Release what the harness holds. MUST be idempotent. May be async."""
+
+    # Optional (SPEC 8D.1), looked up by name when present:
+    #
+    #   tools_for_run(base) -> Optional[Toolkit]  - like tools(), called once per run with
+    #       run_info() set, so a harness can open per-run state; preferred over tools().
+    #   end_run(info: RunInfo) -> None            - called synchronously when the run (or stream)
+    #       returns, before control goes back to the caller; the run's info.ended is set after it.
 
 
 @dataclass
@@ -180,6 +236,9 @@ def chain_hooks(*hooks: Any) -> Any:
                 for k in ("messages", "tools"):
                     if _field(ov, k) is not None:
                         merged[k] = ev[k] = _field(ov, k)
+                # `send`: the messages for THIS call only (never kept); a later hook wins.
+                if _field(ov, "send") is not None:
+                    merged["send"] = _field(ov, "send")
                 if _field(ov, "model"):
                     merged["model"] = ev["model"] = _field(ov, "model")
             return merged

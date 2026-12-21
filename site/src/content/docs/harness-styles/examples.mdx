@@ -3,6 +3,8 @@ title: "Harness styles in practice: three real-world scenarios"
 description: "A refund desk with standard tools, a log triage with freehand, a support digest with codemode. Each example is a runnable Go file with its recorded output."
 ---
 
+import { Aside } from '@astrojs/starlight/components';
+
 Three small, realistic jobs, one per style. All three are in one runnable file,
 `golang/examples/harnessguide/main.go`, and every code block and output block on this page is that file and its real stdout
 (`golang/examples/harnessguide/expected-output.txt`). To choose between the styles first, read the [decision guide](/toolnexus/harness-styles/guide/).
@@ -94,15 +96,20 @@ Recorded output:
 What to notice: the 250 refund never reached the tool. The denial text became the tool result and the model chose 100 on the next
 turn. Four requests, three tool calls. This per-call gate is the strongest reason to stay on standard tools for writes.
 
-## 2. Freehand: triage a log with the shell, then prune
+## 2. Freehand: triage a log with the shell
 
-Freehand adds `bash` and `history` to your client and toolkit. Bash is an ordinary tool, so your hooks still see every command. The
-model can also tell the client which stale tool results to replace with stubs; here it drops three results on turn 5.
+Freehand gives the model one tool, `bash`, on top of your client and toolkit. Bash is an ordinary tool, so your hooks still see every command. The
+reworked freehand also keeps the context in `transcript.json`, which the model may edit to drop stale results.
+
+<Aside type="note" title="This example uses the history tool">
+The scripted model below drops stale results with `history` on turn 5, so the example sets `KeepHistoryTool: true`. On the default surface the model
+would edit `transcript.json` instead; see [Freehand](/toolnexus/harness-styles/freehand/).
+</Aside>
 
 ```go
 // ---- 2. Freehand: triage a log with the shell, then prune what is stale -----
 //
-// Freehand layers bash and history onto YOUR client. Bash is a normal tool, so the host's
+// Freehand layers bash (and, with KeepHistoryTool, history) onto YOUR client. Bash is a normal tool, so the host's
 // hook still sees every command; here it refuses anything that deletes.
 
 func logTriage(ctx context.Context) {
@@ -152,7 +159,7 @@ func logTriage(ctx context.Context) {
 		return reply{text: "Top failing endpoint: /api/checkout. Report written to report.md."}
 	}, "You are an on-call engineer's assistant.", hooks)
 	defer stop()
-	fh, err := freehand.Attach(client, freehand.Options{Dir: dir, PruneEveryTurns: 1, AcknowledgeTrusted: true})
+	fh, err := freehand.Attach(client, freehand.Options{Dir: dir, KeepHistoryTool: true, PruneEveryTurns: 1, AcknowledgeTrusted: true})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -180,11 +187,11 @@ Recorded output:
   gate: DENY bash "rm app.log"
   gate: allow bash "printf 'checkout and login are failing; see app.log\\n' > report.md && ..."
   answer: Top failing endpoint: /api/checkout. Report written to report.md.
-  request bytes per turn: [1279 1537 1839 25705 25956 2912]
+  request bytes per turn: [2762 3036 3354 27236 27487 4414]
 ```
 
-What to notice: the request grows to about 25 KB once `cat app.log` lands in the transcript, and drops to under 3 KB on the turn after the three
-stale results are stubbed. The delete was refused by the hook and the file survived. Two limits to keep in mind. The hook is a string
+What to notice: the first request is about 2.2 KB (one tool and the fixed prompt). It grows to about 26 KB once `cat app.log` lands in the transcript and
+stays there, because nothing is dropped in this run (see the note above). The delete was refused by the hook and the file survived. Two limits to keep in mind. The hook is a string
 match on a shell command, which is a speed bump and not a sandbox (a shell has many ways to delete a file). And each `bash` call is its
 own process, so the model carries state in files, not in shell variables or the working directory.
 

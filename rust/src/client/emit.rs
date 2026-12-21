@@ -131,6 +131,12 @@ pub(crate) fn encode_part(style: Style, p: &ContentPart) -> Result<Value, String
     Ok(block)
 }
 
+/// Whether `style` can carry `p` natively (no placeholder), so a harness can choose its
+/// own text for a part the style has no shape for (SPEC §8D.1).
+pub fn part_supported(style: Style, p: &ContentPart) -> bool {
+    encode_part(style, p).is_ok()
+}
+
 pub(crate) fn placeholder(p: &ContentPart) -> Value {
     json!({"type": "text", "text": format!("[unsupported {} part ({}, {} bytes)]", p.kind, p.mime_type, part_bytes(p))})
 }

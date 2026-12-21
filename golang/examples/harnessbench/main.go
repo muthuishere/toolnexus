@@ -136,6 +136,9 @@ func toolResults(m msgs) []map[string]any {
 	return out
 }
 
+// shq single-quotes s for a POSIX shell.
+func shq(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+
 func lastResult(m msgs) string {
 	r := toolResults(m)
 	if len(r) == 0 {
@@ -415,12 +418,30 @@ print(JSON.stringify(by));`, n)
 		}
 		return reply{text: "counts: " + lastResult(m)}
 	}
+	loopCmd := fmt.Sprintf(`for i in $(seq 0 %d); do tn-tool call get_ticket "{\"id\":\"T-$(printf %%04d $i)\"}"; echo; done`, n-1)
+	loopArgs, _ := json.Marshal(map[string]any{"command": loopCmd})
+	bashLoop := func(k int, m msgs) reply {
+		if k == 1 {
+			return reply{calls: []call{{"bash", string(loopArgs)}}}
+		}
+		c := map[string]int{}
+		for _, line := range strings.Split(lastResult(m), "\n") {
+			var t struct{ Status string }
+			if json.Unmarshal([]byte(line), &t) == nil && t.Status != "" {
+				c[t.Status]++
+			}
+		}
+		b, _ := json.Marshal(c)
+		return reply{text: "counts: " + string(b)}
+	}
 	for _, s := range []spec{
 		{id: "standard-parallel", label: "standard, all calls in one turn", style: stStandard, plan: parallel},
 		{id: "standard-sequential", label: "standard, one call per turn", style: stStandard, plan: sequential,
 			note: "worst case for standard tools: the model does not batch independent calls"},
-		{id: "freehand-parallel", label: "freehand (default), same plan as standard-parallel", style: stFreehand, plan: parallel,
-			note: "freehand adds bash and history to the toolkit; get_ticket is still a normal tool"},
+		{id: "freehand-keeptools-parallel", label: "freehand KeepTools (0.32 surface), same plan as standard-parallel", style: stFreehand, fh: freehand.Options{KeepTools: true}, plan: parallel,
+			note: "KeepTools keeps every tool beside bash and history, so get_ticket is still a normal tool"},
+		{id: "freehand-bash-loop", label: "freehand (default), one bash loop over tn-tool call", style: stFreehand, plan: bashLoop,
+			note: "the default sends only bash; get_ticket is reached through tn-tool"},
 		{id: "codemode", label: "codemode, one REPL script with Promise.all", style: stCodemode, plan: code},
 	} {
 		s.tk, s.prompt, s.verify = ticketTk, prompt, verify
@@ -535,6 +556,37 @@ func scenarioChain(dir string) Scenario {
 		}
 		return ids
 	}
+	// edit variants: the default surface has no history tool; the model edits
+	// transcript.json instead, in the same bash command as the next cat.
+	transcriptRe := regexp.MustCompile(`(/\S+/transcript\.json)`)
+	const dropPy = `import json,sys
+p=sys.argv[1]; d=json.load(open(p))
+for it in d["items"]:
+    if it.get("role")!="tool": continue
+    for pt in it.get("parts") or []:
+        if "next: " in pt.get("text",""):
+            pt["text"]="[dropped: chunk already read]"
+json.dump(d,open(p,"w"))`
+	editPlan := func(editOn func(k int) bool) plan {
+		return func(k int, m msgs) reply {
+			next := "data/chunk_0.txt"
+			if k > 1 {
+				p, ok := step(m)
+				if !ok {
+					return finalFrom(m)
+				}
+				next = p
+			}
+			cmd := "cat " + next
+			if editOn(k) {
+				sys, _ := m[0]["content"].(string)
+				tp := transcriptRe.FindString(sys)
+				cmd = fmt.Sprintf("python3 -c %s %s && cat %s", shq(dropPy), shq(tp), next)
+			}
+			a, _ := json.Marshal(map[string]any{"command": cmd})
+			return reply{calls: []call{{"bash", string(a)}}}
+		}
+	}
 	script := `let path = "data/chunk_0.txt", code = null;
 while (path && path !== "none") {
   const text = await ops.read({path});
@@ -572,10 +624,12 @@ print(fc ? "final-code: " + fc[1] : "next: " + text.match(/next: (\S+)/)[1]);`, 
 	for _, s := range []spec{
 		{id: "standard-read", label: "standard, builtin read, one file per turn", style: stStandard, plan: stdRead},
 		{id: "freehand-no-prune", label: "freehand (default), bash cat, never calls history", style: stFreehand, plan: bashPlan(func(int) []string { return nil })},
-		{id: "freehand-prune-once-every1", label: "freehand, drop 4 results on turn 5, PruneEveryTurns=1", style: stFreehand, fh: freehand.Options{PruneEveryTurns: 1}, plan: bashPlan(dropOnce),
+		{id: "freehand-edit-once", label: "freehand (default), edit transcript.json on turn 5 to drop the 4 chunks read", style: stFreehand, plan: editPlan(func(k int) bool { return k == 5 })},
+		{id: "freehand-edit-rolling", label: "freehand (default), edit transcript.json every turn to drop chunks already read", style: stFreehand, plan: editPlan(func(k int) bool { return k >= 2 })},
+		{id: "freehand-prune-once-every1", label: "freehand KeepHistoryTool, drop 4 results on turn 5, PruneEveryTurns=1", style: stFreehand, fh: freehand.Options{KeepHistoryTool: true, PruneEveryTurns: 1}, plan: bashPlan(dropOnce),
 			note: "the history call rides in the same assistant turn as the next bash call, so it costs no extra request here"},
-		{id: "freehand-prune-once-default", label: "freehand, drop 4 results on turn 5, default PruneEveryTurns (4)", style: stFreehand, plan: bashPlan(dropOnce)},
-		{id: "freehand-prune-rolling", label: "freehand, drop every older result each turn, PruneEveryTurns=1", style: stFreehand, fh: freehand.Options{PruneEveryTurns: 1}, plan: bashPlan(dropRolling)},
+		{id: "freehand-prune-once-default", label: "freehand KeepHistoryTool, drop 4 results on turn 5, default PruneEveryTurns (4)", style: stFreehand, fh: freehand.Options{KeepHistoryTool: true}, plan: bashPlan(dropOnce)},
+		{id: "freehand-prune-rolling", label: "freehand KeepHistoryTool, drop every older result each turn, PruneEveryTurns=1", style: stFreehand, fh: freehand.Options{KeepHistoryTool: true, PruneEveryTurns: 1}, plan: bashPlan(dropRolling)},
 		{id: "codemode-loop", label: "codemode, one script follows the whole chain", style: stCodemode, plan: codeLoop},
 		{id: "codemode-stepwise", label: "codemode, one REPL per file, prints one line", style: stCodemode, plan: codeStep,
 			note: "the model writes no loop; each file is its own REPL call whose output is one line"},

@@ -294,19 +294,19 @@ uses is test tooling (`tests/_mcp_dev_auth.py`), not part of the package.
 
 A harness plugs a style onto YOUR client (SPEC §8D.1): `client.with_harness(h)` returns a client with the style layered on, and your toolkit, hooks and system prompt keep working. The harness prompt is appended to yours, its hooks chain after yours, and your `max_turns` always wins. Both are opt-in; without a harness the client is unchanged.
 
-- **freehand** adds `bash` and `history` (the model can drop stale tool output) to your toolkit. `bash` is a normal tool, so your `before_tool` / `after_tool` hooks and permission rules see it.
+- **freehand** shows the model ONE tool, `bash`. Every other tool of your toolkit (MCP, custom, skills, ...) stays reachable from the shell as `tn-tool list [PREFIX] | help NAME | call NAME '<json>'` over named pipes in a private 0700 directory (no network listener); each bridged call passes your `before_tool` / `after_tool` hooks (id `<bash call id>.<n>`), as does `bash` itself. By default a run uses the hooks of the client running it; `hooks` overrides them. The model's context is the file `transcript.json` in a state directory (`state_dir`): it may edit it with bash (an edit is adopted, refused with a note, or rolled back on a provider 400/422), and a meter note follows every model call (set `cost` and `context_window`; `no_meter=True` turns it off). Opt-ins: `keep_history_tool=True` adds the `history` tool, `model_tools=[...]` keeps named host tools as model tools, `exclude_env=["*KEY*"]` hides variables from bash. **BREAKING from 0.32:** `keep_tools=True` restores the 0.32 surface (every host tool, bash and history, no bridge, no transcript file).
 - **codemode** shows the model only `REPL` and `Poll`. Scripts call your toolkit's tools as `ops.<name>(args)` and `print(...)` (the older `tools.<name>` / `log` spelling belongs to the stand-alone `create_code_mode_client`, not the seam). Scripts run in a long-lived node or bun child, one per session; a missing runtime raises `RuntimeUnavailableError` at construction.
 
 ```python
 from toolnexus import create_client, create_toolkit
-from toolnexus.harness.freehand import Freehand, FreehandOptions
+from toolnexus.harness.freehand import FreehandOptions, attach
 from toolnexus.harness.codemode import Codemode, CodemodeOptions
 
-# freehand on your client: host system_prompt and hooks stay
-client = create_client(base_url=url, style="openai", model=model, api_key=key,
-                       system_prompt="HOST PROMPT",
-                       hooks={"before_tool": lambda ev: print(ev["name"])},
-                       ).with_harness(Freehand(FreehandOptions(acknowledge_trusted=True)))
+# freehand on your client: host system_prompt and hooks stay; the model sees only bash
+host = create_client(base_url=url, style="openai", model=model, api_key=key,
+                     system_prompt="HOST PROMPT",
+                     hooks={"before_tool": lambda ev: print(ev["name"])})
+client = attach(host, FreehandOptions(acknowledge_trusted=True, state_dir="./state"))  # = host.with_harness(Freehand(options))
 await client.run("say hi from the shell", toolkit)
 
 # codemode: the model writes  print(await ops.add({a:2,b:3}))  inside REPL
@@ -318,7 +318,7 @@ await cm.close()
 
 **Trusted mode.** Both styles drop guard layers on purpose and print one warning to stderr per process unless `acknowledge_trusted=True`. Calls made inside a codemode script do not pass `before_tool` / `after_tool` unless you set `inner_hooks` (and give the adapter the same `hooks`); the outer `REPL` call is gated like any tool. Scripts run with the engine's full authority (node and bun are not sandboxes). Each engine child is also recorded in the process ledger so a dead host's children can be swept.
 
-**Not done / limits.** Windows is unrun (freehand's default shell is `bash -lc`; set `shell` yourself). Run it: [`examples/harness_styles.py`](examples/harness_styles.py) (hermetic, in-process mock model). More: <https://muthuishere.github.io/toolnexus/harness-styles/>.
+**Not done / limits.** Windows is unrun (freehand's default shell is `bash -lc`; set `shell` yourself, and the tn-tool bridge needs POSIX named pipes, so on Windows freehand falls back to the `keep_tools` surface). Python has no Gemini client style, so freehand has no Gemini transcript conversion here (no port has a Gemini loop for freehand). The old stand-alone `create_freehand_client` is deprecated: it is a thin wrapper over the adapter with `keep_history_tool` (its working-directory argument is `cwd`; `FreehandOptions` calls it `dir`). Run it: [`examples/harness_styles.py`](examples/harness_styles.py) (hermetic, in-process mock model). More: <https://muthuishere.github.io/toolnexus/harness-styles/>.
 
 ## Agents via ACP
 

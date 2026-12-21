@@ -337,9 +337,17 @@ Two opt-in styles change what the model sees, and they plug onto **your** client
 system prompt instead of replacing them (SPEC §8D). A harness is the seam; `client.with_harness(h)`
 (or `ClientOptions::harness`) layers one on.
 
-- **Freehand** (`FreehandHarness`): the model gets `bash` plus a `history` tool it uses to prune its own
-  stale tool output. `bash` is an ordinary toolkit tool, so your `before_tool` hook still sees it; the
-  freehand prompt is appended to your system prompt.
+- **Freehand** (`FreehandHarness`): the model gets ONE tool, `bash`. Your other tools stay reachable from the
+  shell as `tn-tool list [PREFIX] | help NAME | call NAME '<json>'` over named pipes in a private 0700 directory
+  (no network listener). `bash` and each bridged call pass your `before_tool`/`after_tool` hooks (the bridged id
+  is `<bash call id>.<n>`); by default a run uses the hooks of the client running it and `hooks` overrides them.
+  The context is `transcript.json` in a state directory (`state_dir`): the model may edit it with bash (adopted,
+  refused with a note, or rolled back on a provider 400/422), and a meter note follows every model call (`cost`
+  returns `Option<f64>`, `None` for unknown; `context_window`; `no_meter` turns it off). Opt-ins:
+  `keep_history_tool` adds `history`, `model_tools` keeps named host tools as model tools, `exclude_env`
+  (for example `"*KEY*"`) hides variables from bash. **BREAKING from 0.32:** `keep_tools: true` restores the
+  0.32 surface (every host tool, `bash` and `history`, no bridge, no transcript file). The freehand prompt is
+  appended to your system prompt.
 - **Codemode** (`CodemodeHarness`): the model sees only `REPL` and `Poll`. Scripts call every toolkit tool
   as `ops.<name>(args)` and `print(...)` the result. Scripts run in one long-lived `node` or `bun` child
   per session, so one of them must be on PATH; without one, `CodemodeHarness::new` fails with
@@ -352,7 +360,7 @@ stderr unless you set `acknowledge_trusted`.
 ```rust
 // freehand on your own client
 let fc = FreehandHarness::attach(&host, FreehandHarnessOptions {
-    acknowledge_trusted: true, ..Default::default() })?;
+    acknowledge_trusted: true, state_dir: Some("./state".into()), ..Default::default() })?;
 let r = fc.run("say hi using the shell", &host_tk).await?;
 
 // codemode: the model sees REPL + Poll; scripts call ops.add({a:2,b:3})
@@ -368,8 +376,8 @@ A runnable, hermetic example (in-process mock server, no key, no network) is
 `cargo run --example harness_styles`. More on the
 [harness styles page](https://muthuishere.github.io/toolnexus/harness-styles/).
 
-Not done: Windows is unrun (freehand's default shell is `bash -lc`; set `shell` yourself). The older
-stand-alone `FreehandClient` and `CodeModeClient` wrappers are kept but doc-deprecated.
+Not done: Windows is unrun (freehand's default shell is `bash -lc`; set `shell` yourself; where the bridge cannot start the run falls back to the `keep_tools` surface). No port has a Gemini loop for freehand. The older
+stand-alone `FreehandClient` (a wrapper over the adapter with `keep_history_tool`) and `CodeModeClient` wrappers are kept but doc-deprecated.
 
 ## Cargo features
 

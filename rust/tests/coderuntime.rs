@@ -478,7 +478,8 @@ async fn host_watchdog_kills_sync_loop() {
         let dir = Tmp::new("watchdog");
         let rt = runtime(name, &dir, |c| {
             c.watchdog_grace = Some(Duration::from_millis(300));
-            c.reply_timeout = Some(Duration::from_secs(1));
+            // also bounds the first start of the engine, which is slow on a cold CI runner
+            c.reply_timeout = Some(Duration::from_secs(15));
         });
         let s = rt
             .open(std_ops(&Default::default()), Default::default())

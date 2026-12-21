@@ -1,0 +1,6792 @@
+{
+  "file": "tn_tool.json",
+  "description": "tn-tool: the sh script, request dispatch on the host side (status, output, exit code, stream), and the script's own early exits.",
+  "cases": [
+    {
+      "name": "the tn-tool script, byte for byte",
+      "op": "script",
+      "input": {},
+      "expected": "#!/bin/sh\n# tn-tool: call a host tool from the shell. Written by toolnexus freehand; do not edit.\nLC_ALL=C\nexport LC_ALL\nusage() {\n\tprintf '%s\\n' 'tn-tool: usage: tn-tool list [PREFIX] | help NAME | call NAME [JSON]' >&2\n\texit 2\n}\ndir=${TOOLNEXUS_BRIDGE:-}\nif [ -z \"$dir\" ] || [ ! -p \"$dir/req\" ]; then\n\tprintf '%s\\n' 'tn-tool: no tool bridge in this shell' >&2\n\texit 2\nfi\nparent=${TOOLNEXUS_CALL_ID:-}\ncase $parent in *[\\\"\\\\]*) parent= ;; esac\nrun=${TOOLNEXUS_RUN:-}\ncase $run in *[!0-9a-f]*) run= ;; esac\nop=${1:-}\nname=\ncase $op in\nlist) [ $# -le 2 ] || usage; name=${2:-} ;;\nhelp) [ $# -eq 2 ] || usage; name=$2 ;;\ncall) { [ $# -eq 2 ] || [ $# -eq 3 ]; } || usage; name=$2 ;;\n*) usage ;;\nesac\nif [ \"$op\" != list ] || [ -n \"$name\" ]; then\n\tcase $name in\n\t'' | *[!A-Za-z0-9_.:-]*)\n\t\tprintf 'tn-tool: unknown tool %s\\n' \"$name\" >&2\n\t\texit 2\n\t\t;;\n\tesac\nfi\nreq='{\"op\":\"'$op'\",\"parent\":\"'$parent'\",\"run\":\"'$run'\"'\nreq=$req',\"name\":\"'$name'\"'\nif [ \"$op\" = call ]; then\n\targs=${3:-}\n\t[ -n \"$args\" ] || args='{}'\n\treq=$req',\"args\":'$args\nfi\nreq=$req'}'\nr=$dir/r.$$.1\nq=\ntrap 'rm -f \"$r\" ${q:+\"$q\"}' EXIT\ntrap 'exit 130' INT\ntrap 'exit 143' TERM\nrm -f \"$r\"\nmkfifo -m 600 \"$r\" || exit 2\nb=$(printf '%s' \"$req\" | base64) || exit 2\nnl='\n'\noifs=$IFS\nIFS=$nl\nset -f\nset -- $b\nIFS=\nb=\"$*\"\nIFS=$oifs\nset +f\nline=\"$r\t$b\"\n# lengths are bytes (LC_ALL=C); a line of at most 512 bytes, newline included,\n# is one atomic write on every PIPE_BUF (macOS 512, Linux 4096)\nif [ ${#line} -gt 511 ]; then\n\tq=$dir/q.$$.1\n\t(umask 077 && printf '%s' \"$req\" >\"$q\") || exit 2\n\tline=\"$r\t@$q\"\nfi\nprintf '%s\\n' \"$line\" >\"$dir/req\" || exit 2\nexec 3<\"$r\"\nst=\nIFS= read -r st <&3\ncase $st in\nok) cat <&3; code=0 ;;\nerr) cat <&3; code=1 ;;\n'exit '*) cat <&3 >&2; code=${st#exit } ;;\n*) printf '%s\\n' 'tn-tool: no reply from the host' >&2; code=2 ;;\nesac\nexec 3<&-\nexit \"$code\"\n"
+    },
+    {
+      "name": "usage line",
+      "op": "usage",
+      "input": {},
+      "expected": "tn-tool: usage: tn-tool list [PREFIX] | help NAME | call NAME [JSON]"
+    },
+    {
+      "name": "list_desc empty",
+      "op": "list_desc",
+      "input": {
+        "description": ""
+      },
+      "expected": ""
+    },
+    {
+      "name": "list_desc short",
+      "op": "list_desc",
+      "input": {
+        "description": "Read a file."
+      },
+      "expected": "Read a file."
+    },
+    {
+      "name": "list_desc first line only",
+      "op": "list_desc",
+      "input": {
+        "description": "Line one\nLine two"
+      },
+      "expected": "Line one"
+    },
+    {
+      "name": "list_desc trimmed",
+      "op": "list_desc",
+      "input": {
+        "description": "   padded   \nx"
+      },
+      "expected": "padded"
+    },
+    {
+      "name": "list_desc leading blank line",
+      "op": "list_desc",
+      "input": {
+        "description": "\nsecond"
+      },
+      "expected": ""
+    },
+    {
+      "name": "list_desc exactly 120 code points",
+      "op": "list_desc",
+      "input": {
+        "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "name": "list_desc 121 code points",
+      "op": "list_desc",
+      "input": {
+        "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…"
+    },
+    {
+      "name": "list_desc multibyte 121 code points",
+      "op": "list_desc",
+      "input": {
+        "description": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé日"
+      },
+      "expected": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé…"
+    },
+    {
+      "name": "list_desc astral 121 code points",
+      "op": "list_desc",
+      "input": {
+        "description": "🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂"
+      },
+      "expected": "🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂…"
+    },
+    {
+      "name": "list all, sorted by code point",
+      "op": "dispatch",
+      "input": {
+        "parent": "bash-call-1",
+        "request": {
+          "name": "",
+          "op": "list"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 0,
+        "output": "Zed - Upper case sorts before lower case\nalpha - Alpha tool\nbad - Panics\nbeta_err - Fails\nfiles_exact - aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nfiles_list - éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé…\nfiles_read_file - Read a file.\nid - Returns its call id\nimg - Returns text and an image\nimg_nl - Text ends in a newline, two parts\nimg_only - Parts without text\nnoschema - \npend - Needs a human\n",
+        "status": "ok",
+        "stream": "stdout"
+      }
+    },
+    {
+      "name": "list with a prefix",
+      "op": "dispatch",
+      "input": {
+        "parent": "bash-call-1",
+        "request": {
+          "name": "files_",
+          "op": "list"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 0,
+        "output": "files_exact - aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nfiles_list - éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé…\nfiles_read_file - Read a file.\n",
+        "status": "ok",
+        "stream": "stdout"
+      }
+    },
+    {
+      "name": "list with a prefix matching nothing",
+      "op": "dispatch",
+      "note": "ok with empty output, exit 0",
+      "input": {
+        "parent": "bash-call-1",
+        "request": {
+          "name": "zzz",
+          "op": "list"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 0,
+        "output": "",
+        "status": "ok",
+        "stream": "stdout"
+      }
+    },
+    {
+      "name": "list prefix is case sensitive",
+      "op": "dispatch",
+      "input": {
+        "parent": "bash-call-1",
+        "request": {
+          "name": "z",
+          "op": "list"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 0,
+        "output": "",
+        "status": "ok",
+        "stream": "stdout"
+      }
+    },
+    {
+      "name": "list prefix Z",
+      "op": "dispatch",
+      "input": {
+        "parent": "bash-call-1",
+        "request": {
+          "name": "Z",
+          "op": "list"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 0,
+        "output": "Zed - Upper case sorts before lower case\n",
+        "status": "ok",
+        "stream": "stdout"
+      }
+    },
+    {
+      "name": "help prints name, description and compact sorted schema",
+      "op": "dispatch",
+      "note": "html characters are not escaped",
+      "input": {
+        "parent": "bash-call-1",
+        "request": {
+          "name": "alpha",
+          "op": "help"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 0,
+        "output": "alpha\nAlpha tool\nSecond line is not listed\n{\"properties\":{\"q\":{\"description\":\"a <b> & c\",\"type\":\"string\"}},\"required\":[\"q\"],\"type\":\"object\"}\n",
+        "status": "ok",
+        "stream": "stdout"
+      }
+    },
+    {
+      "name": "help without a schema prints {}",
+      "op": "dispatch",
+      "input": {
+        "parent": "bash-call-1",
+        "request": {
+          "name": "noschema",
+          "op": "help"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 0,
+        "output": "noschema\n\n{}\n",
+        "status": "ok",
+        "stream": "stdout"
+      }
+    },
+    {
+      "name": "help with a multi-line description",
+      "op": "dispatch",
+      "input": {
+        "parent": "bash-call-1",
+        "request": {
+          "name": "files_list",
+          "op": "help"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 0,
+        "output": "files_list\nééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail\n{}\n",
+        "status": "ok",
+        "stream": "stdout"
+      }
+    },
+    {
+      "name": "help unknown tool",
+      "op": "dispatch",
+      "input": {
+        "parent": "bash-call-1",
+        "request": {
+          "name": "nope",
+          "op": "help"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 2,
+        "output": "tn-tool: unknown tool nope\n",
+        "status": "exit 2",
+        "stream": "stderr"
+      }
+    },
+    {
+      "name": "call ok",
+      "op": "dispatch",
+      "input": {
+        "parent": "bash-call-1",
+        "request": {
+          "args": "{\"q\":\"x\"}",
+          "name": "alpha",
+          "op": "call"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 0,
+        "output": "alpha-ok",
+        "status": "ok",
+        "stream": "stdout"
+      }
+    },
+    {
+      "name": "call without args runs with {}",
+      "op": "dispatch",
+      "note": "args are echoed as compact sorted-key JSON",
+      "input": {
+        "parent": "bash-call-1",
+        "request": {
+          "name": "files_read_file",
+          "op": "call"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 0,
+        "output": "{}",
+        "status": "ok",
+        "stream": "stdout"
+      }
+    },
+    {
+      "name": "call with args, echoed with sorted keys",
+      "op": "dispatch",
+      "input": {
+        "parent": "bash-call-1",
+        "request": {
+          "args": "{\"path\":\"a.txt\",\"n\":\"1\",\"b\":{\"z\":\"1\",\"a\":\"2\"}}",
+          "name": "files_read_file",
+          "op": "call"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 0,
+        "output": "{\"b\":{\"a\":\"2\",\"z\":\"1\"},\"n\":\"1\",\"path\":\"a.txt\"}",
+        "status": "ok",
+        "stream": "stdout"
+      }
+    },
+    {
+      "name": "call error result",
+      "op": "dispatch",
+      "note": "status err: stdout, exit 1",
+      "input": {
+        "parent": "bash-call-1",
+        "request": {
+          "args": "{}",
+          "name": "beta_err",
+          "op": "call"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 1,
+        "output": "boom",
+        "status": "err",
+        "stream": "stdout"
+      }
+    },
+    {
+      "name": "call unknown tool",
+      "op": "dispatch",
+      "input": {
+        "parent": "bash-call-1",
+        "request": {
+          "args": "{}",
+          "name": "nope",
+          "op": "call"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 2,
+        "output": "tn-tool: unknown tool nope\n",
+        "status": "exit 2",
+        "stream": "stderr"
+      }
+    },
+    {
+      "name": "call invalid JSON arguments",
+      "op": "dispatch",
+      "note": "the reason text is implementation defined: compare the prefix tn-tool: invalid JSON arguments:  and the final newline",
+      "input": {
+        "parent": "bash-call-1",
+        "request": {
+          "args": "{bad",
+          "name": "alpha",
+          "op": "call"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 2,
+        "output": "tn-tool: invalid JSON arguments: <DETAIL>\n",
+        "status": "exit 2",
+        "stream": "stderr"
+      }
+    },
+    {
+      "name": "call arguments that are an array",
+      "op": "dispatch",
+      "input": {
+        "parent": "bash-call-1",
+        "request": {
+          "args": "[1]",
+          "name": "alpha",
+          "op": "call"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 2,
+        "output": "tn-tool: invalid JSON arguments: not a JSON object\n",
+        "status": "exit 2",
+        "stream": "stderr"
+      }
+    },
+    {
+      "name": "call arguments null",
+      "op": "dispatch",
+      "input": {
+        "parent": "bash-call-1",
+        "request": {
+          "args": "null",
+          "name": "alpha",
+          "op": "call"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 2,
+        "output": "tn-tool: invalid JSON arguments: not a JSON object\n",
+        "status": "exit 2",
+        "stream": "stderr"
+      }
+    },
+    {
+      "name": "call arguments a string",
+      "op": "dispatch",
+      "input": {
+        "parent": "bash-call-1",
+        "request": {
+          "args": "\"x\"",
+          "name": "alpha",
+          "op": "call"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 2,
+        "output": "tn-tool: invalid JSON arguments: not a JSON object\n",
+        "status": "exit 2",
+        "stream": "stderr"
+      }
+    },
+    {
+      "name": "call suspension",
+      "op": "dispatch",
+      "input": {
+        "parent": "bash-call-1",
+        "request": {
+          "args": "{}",
+          "name": "pend",
+          "op": "call"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 1,
+        "output": "tn-tool: pend needs host input and cannot run from bash\n",
+        "status": "exit 1",
+        "stream": "stderr"
+      }
+    },
+    {
+      "name": "call panicking tool",
+      "op": "dispatch",
+      "input": {
+        "parent": "bash-call-1",
+        "request": {
+          "args": "{}",
+          "name": "bad",
+          "op": "call"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 1,
+        "output": "tool bad panicked: boom",
+        "status": "err",
+        "stream": "stdout"
+      }
+    },
+    {
+      "name": "call id is parent.n",
+      "op": "dispatch",
+      "input": {
+        "parent": "p9",
+        "request": {
+          "args": "{}",
+          "name": "id",
+          "op": "call"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 0,
+        "output": "p9.1",
+        "status": "ok",
+        "stream": "stdout"
+      }
+    },
+    {
+      "name": "BeforeTool sees name, id, parent and args",
+      "op": "dispatch",
+      "input": {
+        "hooks": {
+          "beforeTool": {
+            "describe": true
+          }
+        },
+        "parent": "bash-call-7",
+        "request": {
+          "args": "{\"q\":\"1\"}",
+          "name": "alpha",
+          "op": "call"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 0,
+        "output": "BeforeTool name=alpha id=bash-call-7.1 parent=bash-call-7 args={\"q\":\"1\"}",
+        "status": "ok",
+        "stream": "stdout"
+      }
+    },
+    {
+      "name": "BeforeTool denies with a result",
+      "op": "dispatch",
+      "input": {
+        "hooks": {
+          "beforeTool": {
+            "result": {
+              "isError": true,
+              "output": "denied by policy"
+            }
+          }
+        },
+        "parent": "bash-call-1",
+        "request": {
+          "args": "{}",
+          "name": "alpha",
+          "op": "call"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 1,
+        "output": "denied by policy",
+        "status": "err",
+        "stream": "stdout"
+      }
+    },
+    {
+      "name": "BeforeTool answers with a non-error result",
+      "op": "dispatch",
+      "input": {
+        "hooks": {
+          "beforeTool": {
+            "result": {
+              "output": "cached"
+            }
+          }
+        },
+        "parent": "bash-call-1",
+        "request": {
+          "args": "{}",
+          "name": "alpha",
+          "op": "call"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 0,
+        "output": "cached",
+        "status": "ok",
+        "stream": "stdout"
+      }
+    },
+    {
+      "name": "BeforeTool rewrites the args",
+      "op": "dispatch",
+      "input": {
+        "hooks": {
+          "beforeTool": {
+            "args": {
+              "path": "rewritten"
+            }
+          }
+        },
+        "parent": "bash-call-1",
+        "request": {
+          "args": "{\"path\":\"a\"}",
+          "name": "files_read_file",
+          "op": "call"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 0,
+        "output": "{\"path\":\"rewritten\"}",
+        "status": "ok",
+        "stream": "stdout"
+      }
+    },
+    {
+      "name": "BeforeTool error is non-fatal",
+      "op": "dispatch",
+      "input": {
+        "hooks": {
+          "beforeTool": {
+            "error": "no way"
+          }
+        },
+        "parent": "bash-call-1",
+        "request": {
+          "args": "{}",
+          "name": "alpha",
+          "op": "call"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 1,
+        "output": "tn-tool: hook error: no way\n",
+        "status": "exit 1",
+        "stream": "stderr"
+      }
+    },
+    {
+      "name": "AfterTool error is non-fatal",
+      "op": "dispatch",
+      "input": {
+        "hooks": {
+          "afterTool": {
+            "error": "audit down"
+          }
+        },
+        "parent": "bash-call-1",
+        "request": {
+          "args": "{}",
+          "name": "alpha",
+          "op": "call"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 1,
+        "output": "tn-tool: hook error: audit down\n",
+        "status": "exit 1",
+        "stream": "stderr"
+      }
+    },
+    {
+      "name": "AfterTool replaces the output",
+      "op": "dispatch",
+      "input": {
+        "hooks": {
+          "afterTool": {
+            "output": "redacted"
+          }
+        },
+        "parent": "bash-call-1",
+        "request": {
+          "args": "{}",
+          "name": "alpha",
+          "op": "call"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 0,
+        "output": "redacted",
+        "status": "ok",
+        "stream": "stdout"
+      }
+    },
+    {
+      "name": "a suspension skips AfterTool",
+      "op": "dispatch",
+      "input": {
+        "hooks": {
+          "afterTool": {
+            "error": "never reached"
+          }
+        },
+        "parent": "bash-call-1",
+        "request": {
+          "args": "{}",
+          "name": "pend",
+          "op": "call"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 1,
+        "output": "tn-tool: pend needs host input and cannot run from bash\n",
+        "status": "exit 1",
+        "stream": "stderr"
+      }
+    },
+    {
+      "name": "non-text parts are saved and announced after the text",
+      "op": "dispatch",
+      "note": "{STATE} is the run's state directory; the blob name is the sha256 hex of the bytes plus the extension of the mime type",
+      "input": {
+        "parent": "bash-call-1",
+        "request": {
+          "args": "{}",
+          "name": "img",
+          "op": "call"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 0,
+        "output": "caption\n[image saved: {STATE}/blobs/3c6ed5fc41c950bf0db531eb22f945467fb8d999f80d82ba27dcc9fd90add54d.png image/png 14 bytes; add it to transcript.json to view it]\n",
+        "status": "ok",
+        "stream": "stdout"
+      }
+    },
+    {
+      "name": "announcement follows text that already ends in a newline",
+      "op": "dispatch",
+      "input": {
+        "parent": "bash-call-1",
+        "request": {
+          "args": "{}",
+          "name": "img_nl",
+          "op": "call"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 0,
+        "output": "caption\n[image saved: {STATE}/blobs/3c6ed5fc41c950bf0db531eb22f945467fb8d999f80d82ba27dcc9fd90add54d.png image/png 14 bytes; add it to transcript.json to view it]\n[audio saved: {STATE}/blobs/466dd61c5174cf1e25dd16cb8414f31bd47d362fca18cf78bed812d2a499042c.wav audio/wav 8 bytes; add it to transcript.json to view it]\n",
+        "status": "ok",
+        "stream": "stdout"
+      }
+    },
+    {
+      "name": "parts without text",
+      "op": "dispatch",
+      "input": {
+        "parent": "bash-call-1",
+        "request": {
+          "args": "{}",
+          "name": "img_only",
+          "op": "call"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 0,
+        "output": "[image saved: {STATE}/blobs/2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881.png image/png 1 bytes; add it to transcript.json to view it]\n",
+        "status": "ok",
+        "stream": "stdout"
+      }
+    },
+    {
+      "name": "bridge closed, call",
+      "op": "dispatch",
+      "note": "status err, exit 1, text tn-tool: bridge closed",
+      "input": {
+        "bridgeClosed": true,
+        "parent": "bash-call-1",
+        "request": {
+          "args": "{}",
+          "name": "alpha",
+          "op": "call"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 1,
+        "output": "tn-tool: bridge closed\n",
+        "status": "err",
+        "stream": "stdout"
+      }
+    },
+    {
+      "name": "bridge closed, list",
+      "op": "dispatch",
+      "input": {
+        "bridgeClosed": true,
+        "parent": "bash-call-1",
+        "request": {
+          "name": "",
+          "op": "list"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 1,
+        "output": "tn-tool: bridge closed\n",
+        "status": "err",
+        "stream": "stdout"
+      }
+    },
+    {
+      "name": "run token not registered",
+      "op": "dispatch",
+      "input": {
+        "parent": "bash-call-1",
+        "request": {
+          "name": "",
+          "op": "list",
+          "run": "ffff"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 2,
+        "output": "tn-tool: no tool bridge in this shell\n",
+        "status": "exit 2",
+        "stream": "stderr"
+      }
+    },
+    {
+      "name": "unknown op",
+      "op": "dispatch",
+      "input": {
+        "parent": "bash-call-1",
+        "request": {
+          "name": "",
+          "op": "frob"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 2,
+        "output": "tn-tool: usage: tn-tool list [PREFIX] | help NAME | call NAME [JSON]\n",
+        "status": "exit 2",
+        "stream": "stderr"
+      }
+    },
+    {
+      "name": "request that is not JSON",
+      "op": "dispatch",
+      "input": {
+        "bodyRaw": "not json",
+        "parent": "bash-call-1",
+        "request": {
+          "name": "",
+          "op": "list"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 2,
+        "output": "tn-tool: usage: tn-tool list [PREFIX] | help NAME | call NAME [JSON]\n",
+        "status": "exit 2",
+        "stream": "stderr"
+      }
+    },
+    {
+      "name": "request with an empty body object",
+      "op": "dispatch",
+      "note": "no run token: unregistered",
+      "input": {
+        "bodyRaw": "{}",
+        "parent": "bash-call-1",
+        "request": {
+          "name": "",
+          "op": "list"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 2,
+        "output": "tn-tool: no tool bridge in this shell\n",
+        "status": "exit 2",
+        "stream": "stderr"
+      }
+    },
+    {
+      "name": "call name with a dot, colon and dash resolves like any name",
+      "op": "dispatch",
+      "input": {
+        "parent": "bash-call-1",
+        "request": {
+          "args": "{}",
+          "name": "a.b:c-d",
+          "op": "call"
+        },
+        "tools": [
+          {
+            "description": "Alpha tool\nSecond line is not listed",
+            "inputSchema": {
+              "properties": {
+                "q": {
+                  "description": "a <b> & c",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q"
+              ],
+              "type": "object"
+            },
+            "name": "alpha",
+            "result": {
+              "output": "alpha-ok"
+            }
+          },
+          {
+            "description": "  Fails  ",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "beta_err",
+            "result": {
+              "isError": true,
+              "output": "boom"
+            }
+          },
+          {
+            "description": "Read a file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "files_read_file",
+            "result": {
+              "echoArgs": true
+            },
+            "source": "mcp"
+          },
+          {
+            "description": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé tail",
+            "name": "files_list",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "files_exact",
+            "result": {
+              "output": "x"
+            }
+          },
+          {
+            "description": "",
+            "name": "noschema",
+            "result": {
+              "output": ""
+            }
+          },
+          {
+            "description": "Upper case sorts before lower case",
+            "name": "Zed",
+            "result": {
+              "output": "z"
+            }
+          },
+          {
+            "description": "Needs a human",
+            "name": "pend",
+            "result": {
+              "pending": true
+            }
+          },
+          {
+            "description": "Panics",
+            "name": "bad",
+            "result": {
+              "panic": true
+            }
+          },
+          {
+            "description": "Returns its call id",
+            "name": "id",
+            "result": {
+              "echoCallId": true
+            }
+          },
+          {
+            "description": "Returns text and an image",
+            "name": "img",
+            "result": {
+              "output": "caption",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Text ends in a newline, two parts",
+            "name": "img_nl",
+            "result": {
+              "output": "caption\n",
+              "parts": [
+                {
+                  "dataBase64": "ZmFrZS1wbmctYnl0ZXM=",
+                  "mimeType": "image/png",
+                  "name": "p.png",
+                  "type": "image"
+                },
+                {
+                  "dataBase64": "ZmFrZS13YXY=",
+                  "mimeType": "audio/wav",
+                  "name": "a.wav",
+                  "type": "audio"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Parts without text",
+            "name": "img_only",
+            "result": {
+              "output": "",
+              "parts": [
+                {
+                  "dataBase64": "eA==",
+                  "mimeType": "image/png",
+                  "type": "image"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "exitCode": 2,
+        "output": "tn-tool: unknown tool a.b:c-d\n",
+        "status": "exit 2",
+        "stream": "stderr"
+      }
+    },
+    {
+      "name": "script: no bridge in the environment",
+      "op": "script_run",
+      "note": "script level: never reaches the host. stderr, exit 2",
+      "input": {
+        "args": [
+          "list"
+        ],
+        "bridge": "none"
+      },
+      "expected": {
+        "exitCode": 2,
+        "stderr": "tn-tool: no tool bridge in this shell\n",
+        "stdout": ""
+      }
+    },
+    {
+      "name": "script: bridge dir without a request pipe",
+      "op": "script_run",
+      "input": {
+        "args": [
+          "list"
+        ],
+        "bridge": "nofifo"
+      },
+      "expected": {
+        "exitCode": 2,
+        "stderr": "tn-tool: no tool bridge in this shell\n",
+        "stdout": ""
+      }
+    },
+    {
+      "name": "script: no arguments",
+      "op": "script_run",
+      "input": {
+        "args": [],
+        "bridge": "fifo"
+      },
+      "expected": {
+        "exitCode": 2,
+        "stderr": "tn-tool: usage: tn-tool list [PREFIX] | help NAME | call NAME [JSON]\n",
+        "stdout": ""
+      }
+    },
+    {
+      "name": "script: unknown subcommand",
+      "op": "script_run",
+      "input": {
+        "args": [
+          "frob"
+        ],
+        "bridge": "fifo"
+      },
+      "expected": {
+        "exitCode": 2,
+        "stderr": "tn-tool: usage: tn-tool list [PREFIX] | help NAME | call NAME [JSON]\n",
+        "stdout": ""
+      }
+    },
+    {
+      "name": "script: list with two prefixes",
+      "op": "script_run",
+      "input": {
+        "args": [
+          "list",
+          "a",
+          "b"
+        ],
+        "bridge": "fifo"
+      },
+      "expected": {
+        "exitCode": 2,
+        "stderr": "tn-tool: usage: tn-tool list [PREFIX] | help NAME | call NAME [JSON]\n",
+        "stdout": ""
+      }
+    },
+    {
+      "name": "script: help without a name",
+      "op": "script_run",
+      "input": {
+        "args": [
+          "help"
+        ],
+        "bridge": "fifo"
+      },
+      "expected": {
+        "exitCode": 2,
+        "stderr": "tn-tool: usage: tn-tool list [PREFIX] | help NAME | call NAME [JSON]\n",
+        "stdout": ""
+      }
+    },
+    {
+      "name": "script: help with two names",
+      "op": "script_run",
+      "input": {
+        "args": [
+          "help",
+          "a",
+          "b"
+        ],
+        "bridge": "fifo"
+      },
+      "expected": {
+        "exitCode": 2,
+        "stderr": "tn-tool: usage: tn-tool list [PREFIX] | help NAME | call NAME [JSON]\n",
+        "stdout": ""
+      }
+    },
+    {
+      "name": "script: call without a name",
+      "op": "script_run",
+      "input": {
+        "args": [
+          "call"
+        ],
+        "bridge": "fifo"
+      },
+      "expected": {
+        "exitCode": 2,
+        "stderr": "tn-tool: usage: tn-tool list [PREFIX] | help NAME | call NAME [JSON]\n",
+        "stdout": ""
+      }
+    },
+    {
+      "name": "script: call with too many arguments",
+      "op": "script_run",
+      "input": {
+        "args": [
+          "call",
+          "a",
+          "{}",
+          "x"
+        ],
+        "bridge": "fifo"
+      },
+      "expected": {
+        "exitCode": 2,
+        "stderr": "tn-tool: usage: tn-tool list [PREFIX] | help NAME | call NAME [JSON]\n",
+        "stdout": ""
+      }
+    },
+    {
+      "name": "script: tool name with a space",
+      "op": "script_run",
+      "input": {
+        "args": [
+          "call",
+          "a b",
+          "{}"
+        ],
+        "bridge": "fifo"
+      },
+      "expected": {
+        "exitCode": 2,
+        "stderr": "tn-tool: unknown tool a b\n",
+        "stdout": ""
+      }
+    },
+    {
+      "name": "script: tool name with a slash",
+      "op": "script_run",
+      "input": {
+        "args": [
+          "help",
+          "a/b"
+        ],
+        "bridge": "fifo"
+      },
+      "expected": {
+        "exitCode": 2,
+        "stderr": "tn-tool: unknown tool a/b\n",
+        "stdout": ""
+      }
+    },
+    {
+      "name": "script: tool name with a quote",
+      "op": "script_run",
+      "input": {
+        "args": [
+          "call",
+          "a\"b"
+        ],
+        "bridge": "fifo"
+      },
+      "expected": {
+        "exitCode": 2,
+        "stderr": "tn-tool: unknown tool a\"b\n",
+        "stdout": ""
+      }
+    },
+    {
+      "name": "script: empty tool name for call",
+      "op": "script_run",
+      "input": {
+        "args": [
+          "call",
+          ""
+        ],
+        "bridge": "fifo"
+      },
+      "expected": {
+        "exitCode": 2,
+        "stderr": "tn-tool: unknown tool \n",
+        "stdout": ""
+      }
+    },
+    {
+      "name": "script: list prefix with a bad character",
+      "op": "script_run",
+      "input": {
+        "args": [
+          "list",
+          "a b"
+        ],
+        "bridge": "fifo"
+      },
+      "expected": {
+        "exitCode": 2,
+        "stderr": "tn-tool: unknown tool a b\n",
+        "stdout": ""
+      }
+    }
+  ]
+}

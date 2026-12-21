@@ -20,7 +20,8 @@ type Client struct {
 // Deprecated: use New + tn.Client.WithHarness.
 func NewClient(o Options) (*Client, error) {
 	ho := o
-	ho.PruneEveryTurns = 1 // the old prune took effect on the next call
+	ho.PruneEveryTurns = 1    // the old prune took effect on the next call
+	ho.KeepHistoryTool = true // the old client offered history
 	a, err := New(ho)
 	if err != nil {
 		return nil, err

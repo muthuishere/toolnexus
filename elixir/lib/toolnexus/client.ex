@@ -349,7 +349,10 @@ defmodule Toolnexus.Client do
             verify: nil,
             max_verify_retries: 3,
             harnesses: [],
-            max_turns_explicit: false
+            max_turns_explicit: false,
+            run: nil,
+            host_hooks: nil,
+            on_rejected: nil
 
   @type t :: %__MODULE__{}
 
@@ -652,15 +655,33 @@ defmodule Toolnexus.Client do
 
   def run(%__MODULE__{} = client, prompt, toolkit, opts)
       when is_binary(prompt) or is_list(prompt) do
-    client = arm_deadline(client)
-    toolkit = Toolnexus.Harness.tools(client, toolkit)
+    client = client |> arm_deadline() |> start_run(opts[:conversation_id])
 
-    with_agent_files(fn ->
-      case client.style do
-        "anthropic" -> run_anthropic(client, prompt, toolkit, opts[:history])
-        _ -> run_openai(client, prompt, toolkit, opts[:history])
-      end
-    end)
+    try do
+      toolkit = Toolnexus.Harness.tools_for_run(client, toolkit)
+
+      with_agent_files(fn ->
+        case client.style do
+          "anthropic" -> run_anthropic(client, prompt, toolkit, opts[:history])
+          _ -> run_openai(client, prompt, toolkit, opts[:history])
+        end
+      end)
+    after
+      Toolnexus.Harness.end_run(client)
+    end
+  end
+
+  # SPEC 8D.1: every run carries a fresh RunInfo (hook events carry it as :run, tools as ctx.run).
+  defp start_run(client, conversation_id) do
+    run = %Toolnexus.RunInfo{
+      id: "run-#{System.system_time(:nanosecond)}-#{System.unique_integer([:positive, :monotonic])}",
+      conversation_id: conversation_id,
+      style: client.style,
+      host_hooks: client.host_hooks,
+      pid: self()
+    }
+
+    %{client | run: run}
   end
 
   @doc """
@@ -715,7 +736,7 @@ defmodule Toolnexus.Client do
         tk -> Enum.map(tools_of(tk), &to_openai_schema/1)
       end ++ (opts[:tools] || [])
 
-    {messages, declared, tmodel} = before_llm(client, messages, declared, 0)
+    {messages, declared, tmodel, _send} = before_llm(client, messages, declared, 0)
 
     body = %{"model" => tmodel, "messages" => messages}
     body = if declared != [], do: Map.put(body, "tools", declared), else: body
@@ -740,7 +761,7 @@ defmodule Toolnexus.Client do
         fn m -> finalize_body(client, Map.put(body, "model", m)) end
       )
 
-    after_llm(client, data, 0, tmodel)
+    after_llm(client, data, 0, tmodel, call_usage(data["usage"], client.style))
 
     usage = add_usage(zero_usage(), data["usage"], "openai")
     choice = data |> Map.get("choices", []) |> List.first() || %{}
@@ -783,7 +804,7 @@ defmodule Toolnexus.Client do
         tk -> Enum.map(tools_of(tk), &to_anthropic_schema/1)
       end ++ Translate.openai_tools_to_anthropic(opts[:tools])
 
-    {converted, declared, tmodel} = before_llm(client, converted, declared, 0)
+    {converted, declared, tmodel, _send} = before_llm(client, converted, declared, 0)
 
     max_tokens =
       case opts[:max_tokens] do
@@ -809,7 +830,7 @@ defmodule Toolnexus.Client do
         fn m -> finalize_body(client, Map.put(body, "model", m)) end
       )
 
-    after_llm(client, data, 0, tmodel)
+    after_llm(client, data, 0, tmodel, call_usage(data["usage"], client.style))
 
     usage = add_usage(zero_usage(), data["usage"], "anthropic")
     content = data["content"] || []
@@ -881,7 +902,7 @@ defmodule Toolnexus.Client do
         # (SPEC §8 "Interrupted turns are saved"); the error still propagates.
         TurnGuard.run(id, client.store, client.style, fn ->
           history = store_get(client.store, id) || []
-          result = run(client, prompt, toolkit, history: history)
+          result = run(client, prompt, toolkit, history: history, conversation_id: id)
           store_save(client.store, id, result.messages)
           %{result | conversation_id: id}
         end)
@@ -1293,9 +1314,16 @@ defmodule Toolnexus.Client do
 
   # system = system_prompt <> "\n\n" <> skills_prompt (empty parts filtered)
   defp system(client, toolkit) do
-    [client.system_prompt || "", skills_prompt_of(toolkit)]
-    |> Enum.filter(&(&1 != ""))
-    |> Enum.join("\n\n")
+    case toolkit do
+      %{system_fn: f} when is_function(f, 1) ->
+        # a harness that owns the run's prompt (SPEC 8D.1): it builds it from the client's own
+        f.(client.system_prompt || "")
+
+      _ ->
+        [client.system_prompt || "", skills_prompt_of(toolkit)]
+        |> Enum.filter(&(&1 != ""))
+        |> Enum.join("\n\n")
+    end
   end
 
   # ---- request shaping (§8 Gap 1) ----
@@ -2010,7 +2038,7 @@ defmodule Toolnexus.Client do
   defp with_overflow(client, st, turn, fun) do
     result =
       try do
-        {:ok, fun.(st.messages)}
+        {:ok, fun.(Map.get(st, :send) || st.messages)}
       rescue
         e -> {:error, e, __STACKTRACE__}
       end
@@ -2021,11 +2049,40 @@ defmodule Toolnexus.Client do
 
       {:error, %Toolnexus.ProviderError{status: status, body: body} = e, stack} ->
         hook = client.compact_on_overflow
+        overflow? = context_overflow?(status, body)
 
-        if is_function(hook, 1) and context_overflow?(status, body) do
-          react_overflow(client, st, turn, fun, hook, status, body)
-        else
-          reraise e, stack
+        cond do
+          is_function(hook, 1) and overflow? ->
+            react_overflow(client, st, turn, fun, hook, status, body)
+
+          # SPEC 8D.1 on_rejected: offered a refused request that is NOT a context overflow, at most
+          # once per turn. A `:messages` / `:send` answer retries the call with it.
+          not overflow? and is_function(client.on_rejected, 1) and Map.get(st, :rejected_turn) != turn ->
+            st = Map.put(st, :rejected_turn, turn)
+
+            ask = %{
+              turn: turn,
+              status: status,
+              body: body,
+              messages: Map.get(st, :send) || st.messages,
+              run: client.run
+            }
+
+            case client.on_rejected.(ask) do
+              %{} = ov when is_map_key(ov, :messages) or is_map_key(ov, :send) ->
+                st =
+                  st
+                  |> then(fn s -> if is_list(ov[:messages]), do: Map.put(s, :messages, ov.messages), else: s end)
+                  |> then(fn s -> if is_list(ov[:send]), do: Map.put(s, :send, ov.send), else: s end)
+
+                with_overflow(client, st, turn, fun)
+
+              _ ->
+                reraise e, stack
+            end
+
+          true ->
+            reraise e, stack
         end
 
       {:error, e, stack} ->
@@ -2049,7 +2106,7 @@ defmodule Toolnexus.Client do
       end
 
     if is_list(compacted) and length(compacted) < length(st.messages) do
-      st = st |> Map.put(:messages, compacted) |> Map.put(:streak, streak + 1)
+      st = st |> Map.put(:messages, compacted) |> Map.put(:send, nil) |> Map.put(:streak, streak + 1)
       with_overflow(client, Map.put(st, :ok_since, 0), turn, fun)
     else
       raise Toolnexus.ContextOverflowError, compactions: streak, status: status, body: body
@@ -2072,21 +2129,21 @@ defmodule Toolnexus.Client do
                 inspect(:erlang.fun_info(f, :arity) |> elem(1))
 
       f when is_function(f, 1) ->
-        case f.(%{messages: messages, tools: tools, model: client.model, turn: turn}) do
+        case f.(%{messages: messages, tools: tools, model: client.model, turn: turn, run: client.run}) do
           %{} = ov ->
             {Map.get(ov, :messages) || messages, Map.get(ov, :tools) || tools,
-             turn_model(client, Map.get(ov, :model))}
+             turn_model(client, Map.get(ov, :model)), Map.get(ov, :send)}
 
           {:error, reason} ->
             # SPEC §8: a failing before_llm stops the call — never swallowed.
             raise Toolnexus.HookError, hook: "before_llm", reason: reason
 
           _ ->
-            {messages, tools, client.model}
+            {messages, tools, client.model, nil}
         end
 
       _ ->
-        {messages, tools, client.model}
+        {messages, tools, client.model, nil}
     end
   end
 
@@ -2099,7 +2156,7 @@ defmodule Toolnexus.Client do
         if final and turn + 1 >= client.max_turns do
           {false, st}
         else
-          case f.(%{turn: turn, final: final, text: text, messages: st.messages}) do
+          case f.(%{turn: turn, final: final, text: text, messages: st.messages, run: client.run}) do
             {:error, reason} ->
               raise Toolnexus.HookError, hook: "after_round", reason: reason
 
@@ -2134,11 +2191,35 @@ defmodule Toolnexus.Client do
   # The client as the run reports it: `model` = the last model call's transmitted model.
   defp rc(client, st), do: %{client | model: Map.get(st, :model) || client.model}
 
-  defp after_llm(client, response, turn, model) do
+  defp after_llm(client, response, turn, model, usage) do
     case hook(client, :after_llm) do
-      f when is_function(f, 1) -> f.(%{response: response, model: model, turn: turn})
-      _ -> :ok
+      f when is_function(f, 1) ->
+        f.(%{response: response, model: model, turn: turn, usage: usage, run: client.run})
+
+      _ ->
+        :ok
     end
+  end
+
+  # One call's usage (SPEC 8D.1 `after_llm.usage`): prompt (openai: includes the cached part;
+  # anthropic: excludes the cache), completion, cache read and write tokens. Zeros when the provider
+  # reported none.
+  defp call_usage(raw, style) do
+    {p, c} = per_call(raw, style)
+    {cr, cw} = per_call_cache(raw, style)
+    %{prompt_tokens: p, completion_tokens: c, cache_read_tokens: cr, cache_write_tokens: cw}
+  end
+
+  # A streamed call's usage: the run totals minus their values before the call.
+  defp stream_call_usage(_client, usage, before_p, before_c, before_cr, before_cw) do
+    {cr, cw} = usage_cache(usage)
+
+    %{
+      prompt_tokens: usage.prompt_tokens - before_p,
+      completion_tokens: usage.completion_tokens - before_c,
+      cache_read_tokens: cr - before_cr,
+      cache_write_tokens: cw - before_cw
+    }
   end
 
   # ---- tool execution (§10-aware) ----
@@ -2198,7 +2279,7 @@ defmodule Toolnexus.Client do
     {args, short} =
       case hook(client, :before_tool) do
         f when is_function(f, 1) ->
-          case f.(%{name: name, args: args, id: id, turn: turn, hints: hints}) do
+          case f.(%{name: name, args: args, id: id, turn: turn, hints: hints, run: client.run}) do
             %{result: %ToolResult{} = r} -> {args, r}
             %{args: %{} = a} -> {a, nil}
             _ -> {args, nil}
@@ -2214,7 +2295,7 @@ defmodule Toolnexus.Client do
       emit_tool(client, name, source, short, t0)
       {args, short}
     else
-      result = execute_tool(toolkit, name, args, %Context{call_id: id})
+      result = execute_tool(toolkit, name, args, %Context{call_id: id, run: client.run})
 
       # A suspension (§10) is not a real result: skip after_tool on it — the resolved result
       # (post-wait_for) still flows through after_tool in resolve_pending.
@@ -2224,7 +2305,7 @@ defmodule Toolnexus.Client do
             if pending_of(result) do
               result
             else
-              case f.(%{name: name, args: args, result: result, id: id, turn: turn}) do
+              case f.(%{name: name, args: args, result: result, id: id, turn: turn, run: client.run}) do
                 %{result: %ToolResult{} = r} -> r
                 _ -> result
               end
@@ -2250,18 +2331,18 @@ defmodule Toolnexus.Client do
       {wait_for_ctx, wait_for} ->
         answer =
           if wait_for_ctx,
-            do: wait_for_ctx.(%Context{call_id: id, signal: owner || self()}, request),
+            do: wait_for_ctx.(%Context{call_id: id, signal: owner || self(), run: client.run}, request),
             else: wait_for.(request)
 
         if Answer.ok?(answer) do
           t0 = now_ms()
           answer = as_answer(answer)
-          result = execute_tool(toolkit, name, args, %Context{call_id: id, answer: answer})
+          result = execute_tool(toolkit, name, args, %Context{call_id: id, answer: answer, run: client.run})
 
           result =
             case hook(client, :after_tool) do
               f when is_function(f, 1) ->
-                case f.(%{name: name, args: args, result: result, id: id, turn: turn}) do
+                case f.(%{name: name, args: args, result: result, id: id, turn: turn, run: client.run}) do
                   %{result: %ToolResult{} = r} -> r
                   _ -> result
                 end
@@ -2441,9 +2522,11 @@ defmodule Toolnexus.Client do
 
   defp openai_tool_message(client, m) do
     parts = Map.get(m, "parts") || []
-    name = Map.get(m, "tool_name") || ""
+    # a harness that rendered the transcript names the tool in `name` (SPEC 8D); the canonical
+    # transcript uses `tool_name`. Either way it never goes to the provider.
+    name = Map.get(m, "tool_name") || if(parts != [], do: Map.get(m, "name")) || ""
     id = Map.get(m, "tool_call_id")
-    msg = Map.drop(m, ["parts", "tool_name"])
+    msg = Map.drop(m, if(parts != [], do: ["parts", "tool_name", "name"], else: ["parts", "tool_name"]))
 
     {text_parts, non_text} =
       Enum.split_with(parts, &(is_map(&1) and Map.get(&1, "type") == "text"))
@@ -2640,8 +2723,8 @@ defmodule Toolnexus.Client do
   defp loop_openai(client, toolkit, key, run_start, st, turn) do
     TurnGuard.checkpoint(st.messages)
     st = %{st | turns: st.turns + 1}
-    {messages, tools, tmodel} = before_llm(client, st.messages, st.tools, turn)
-    st = %{st | messages: messages, tools: tools, model: tmodel}
+    {messages, tools, tmodel, send} = before_llm(client, st.messages, st.tools, turn)
+    st = Map.merge(st, %{messages: messages, tools: tools, model: tmodel, send: send})
 
     {{data, tmodel}, st} =
       try do
@@ -2662,7 +2745,7 @@ defmodule Toolnexus.Client do
     st = %{st | model: tmodel}
 
     st = %{st | usage: add_usage(st.usage, data["usage"], client.style)}
-    after_llm(client, data, turn, tmodel)
+    after_llm(client, data, turn, tmodel, call_usage(data["usage"], client.style))
     choice = data["choices"] |> List.first()
     msg = Map.get(choice, "message")
     st = %{st | messages: st.messages ++ [msg]}
@@ -2784,8 +2867,8 @@ defmodule Toolnexus.Client do
   defp loop_anthropic(client, toolkit, key, sys, run_start, st, turn) do
     TurnGuard.checkpoint(st.messages)
     st = %{st | turns: st.turns + 1}
-    {messages, tools, tmodel} = before_llm(client, st.messages, st.tools, turn)
-    st = %{st | messages: messages, tools: tools, model: tmodel}
+    {messages, tools, tmodel, send} = before_llm(client, st.messages, st.tools, turn)
+    st = Map.merge(st, %{messages: messages, tools: tools, model: tmodel, send: send})
 
     {{data, tmodel}, st} =
       try do
@@ -2806,7 +2889,7 @@ defmodule Toolnexus.Client do
     st = %{st | model: tmodel}
 
     st = %{st | usage: add_usage(st.usage, data["usage"], client.style)}
-    after_llm(client, data, turn, tmodel)
+    after_llm(client, data, turn, tmodel, call_usage(data["usage"], client.style))
     raw_content = data["content"] || []
     # §8.x: Anthropic rejects empty text blocks in history — omit them.
     content = raw_content |> Enum.map(&normalize_use/1) |> Enum.reject(&empty_text_block?/1)
@@ -2892,9 +2975,19 @@ defmodule Toolnexus.Client do
   # ---- streaming ----
 
   defp do_stream(client, prompt, toolkit, opts, emit) do
-    client = arm_deadline(client)
-    toolkit = Toolnexus.Harness.tools(client, toolkit)
     id = opts[:id]
+    client = client |> arm_deadline() |> start_run(id)
+
+    try do
+      do_stream_run(client, prompt, toolkit, opts, emit, id)
+    after
+      Toolnexus.Harness.end_run(client)
+    end
+  end
+
+  defp do_stream_run(client, prompt, toolkit, opts, emit, id) do
+    _ = opts
+    toolkit = Toolnexus.Harness.tools_for_run(client, toolkit)
     history = if id, do: store_get(client.store, id) || [], else: nil
 
     emit_ev = fn
@@ -2974,8 +3067,8 @@ defmodule Toolnexus.Client do
   defp stream_loop_openai(client, toolkit, key, run_start, st, turn, emit) do
     TurnGuard.checkpoint(st.messages)
     st = %{st | turns: st.turns + 1}
-    {messages, tools, tmodel} = before_llm(client, st.messages, st.tools, turn)
-    st = %{st | messages: messages, tools: tools, model: tmodel}
+    {messages, tools, tmodel, send} = before_llm(client, st.messages, st.tools, turn)
+    st = Map.merge(st, %{messages: messages, tools: tools, model: tmodel, send: send})
     t0 = now_ms()
     %{prompt_tokens: before_p, completion_tokens: before_c} = st.usage
     {before_cr, before_cw} = usage_cache(st.usage)
@@ -3034,7 +3127,13 @@ defmodule Toolnexus.Client do
         )
     })
 
-    after_llm(client, %{streamed: true, usage: usage}, turn, tmodel)
+    after_llm(
+      client,
+      %{streamed: true, usage: usage},
+      turn,
+      tmodel,
+      stream_call_usage(client, usage, before_p, before_c, before_cr, before_cw)
+    )
 
     malformed = Enum.any?(calls, &malformed_args?(&1.args))
     probe = %{st | messages: st.messages ++ [%{"role" => "assistant", "content" => content}]}
@@ -3292,8 +3391,8 @@ defmodule Toolnexus.Client do
   defp stream_loop_anthropic(client, toolkit, key, sys, run_start, st, turn, emit) do
     TurnGuard.checkpoint(st.messages)
     st = %{st | turns: st.turns + 1}
-    {messages, tools, tmodel} = before_llm(client, st.messages, st.tools, turn)
-    st = %{st | messages: messages, tools: tools, model: tmodel}
+    {messages, tools, tmodel, send} = before_llm(client, st.messages, st.tools, turn)
+    st = Map.merge(st, %{messages: messages, tools: tools, model: tmodel, send: send})
     t0 = now_ms()
     %{prompt_tokens: before_p, completion_tokens: before_c} = st.usage
     {before_cr, before_cw} = usage_cache(st.usage)
@@ -3352,7 +3451,13 @@ defmodule Toolnexus.Client do
         )
     })
 
-    after_llm(client, %{streamed: true, usage: usage}, turn, tmodel)
+    after_llm(
+      client,
+      %{streamed: true, usage: usage},
+      turn,
+      tmodel,
+      stream_call_usage(client, usage, before_p, before_c, before_cr, before_cw)
+    )
 
     content =
       Enum.map(blocks, fn b ->

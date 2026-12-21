@@ -92,6 +92,14 @@ public final class Harnesses {
             if (ov.disableCompaction) o.compactOnOverflow = null;
             if (ov.disableStopRecovery) o.stopRecovery = false;
             if (o.maxTurns == null && ov.maxTurns > 0) o.maxTurns = ov.maxTurns;
+            if (ov.onRejected != null) {
+                java.util.function.Function<LlmClient.RejectedEvent, LlmClient.LLMOverride> prev = o.onRejected;
+                java.util.function.Function<LlmClient.RejectedEvent, LlmClient.LLMOverride> mine = ov.onRejected;
+                o.onRejected = prev == null ? mine : ev -> {
+                    LlmClient.LLMOverride r = prev.apply(ev);
+                    return r != null ? r : mine.apply(ev);
+                };
+            }
             if (ov.onMetric != null) {
                 Consumer<LlmClient.MetricEvent> host = o.onMetric;
                 Consumer<LlmClient.MetricEvent> mine = ov.onMetric;
@@ -136,6 +144,7 @@ public final class Harnesses {
                 List<Object> messages = null;
                 List<Map<String, Object>> tools = null;
                 String model = null;
+                List<Object> send = null;
                 boolean any = false;
                 for (Function<LlmClient.BeforeLLMEvent, LlmClient.LLMOverride> f : bl) {
                     LlmClient.LLMOverride ov = f.apply(ev);
@@ -149,12 +158,13 @@ public final class Harnesses {
                         tools = ov.tools();
                         ev = new LlmClient.BeforeLLMEvent(ev.messages(), tools, ev.model(), ev.turn());
                     }
+                    if (ov.send() != null) send = ov.send();
                     if (ov.model() != null && !ov.model().isEmpty()) {
                         model = ov.model();
                         ev = new LlmClient.BeforeLLMEvent(ev.messages(), ev.tools(), model, ev.turn());
                     }
                 }
-                return any ? new LlmClient.LLMOverride(messages, tools, model) : null;
+                return any ? new LlmClient.LLMOverride(messages, tools, model, send) : null;
             };
         }
         if (!al.isEmpty()) {

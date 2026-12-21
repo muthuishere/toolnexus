@@ -5,7 +5,8 @@ import { createClient, createInProcessClient, createToolkit, defineTool, harness
 import { freehand, attachFreehand, FreehandAdapter, ShellMissingError, History, historyHook, freehandTools, FREEHAND_ADAPTER_PROMPT, FREEHAND_ONE_TOOL_PROMPT } from "../dist/harness/freehand.js"
 import { scripted, say, baseOpts, captureStderr } from "./support/harness-mock.ts"
 
-const A = { acknowledgeTrusted: true }
+// these tests pin the 0.32 surface (SPEC §8D.1), which the default no longer is: keepTools restores it
+const A = { acknowledgeTrusted: true, keepTools: true }
 type Step = { content?: string; toolCalls?: { id: string; name: string; arguments?: any }[] }
 
 /** An in-process model that plays a script of steps and records each request's messages. */

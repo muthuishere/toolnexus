@@ -29,7 +29,9 @@ use tokio_util::sync::CancellationToken;
 
 pub use acp_bridge::{acp_generate, acp_generate_stream, acp_messages};
 pub use cache::PromptCacheOptions;
-pub use emit::{UNSUPPORTED_PART_AS_ERROR, UNSUPPORTED_PART_AS_TEXT, validate_part};
+pub use emit::{
+    UNSUPPORTED_PART_AS_ERROR, UNSUPPORTED_PART_AS_TEXT, part_supported, validate_part,
+};
 pub use inprocess::{
     EmitFn, GenerateFn, GenerateStreamFn, InProcessOptions, InProcessRequest, InProcessResponse,
     InProcessToolCall, InProcessUsage, create_in_process_client,
@@ -40,7 +42,7 @@ pub use overflow::{ContextOverflowError, is_context_overflow};
 pub use tiers::{CountTokensFn, ToolTier, ToolTierOptions, UsageCountFn};
 pub use translate::{TranslateRequest, TranslateResult, TranslatedToolCall};
 
-use crate::harness::{Harness, HarnessConfig, HarnessError};
+use crate::harness::{Harness, HarnessConfig, HarnessError, RunInfo};
 use crate::store::{ConversationStore, InMemoryConversationStore};
 use crate::tool::{Answer, ContentPart, Request, ToolContext, ToolHints, ToolResult, pending_of};
 use crate::toolkit::Toolkit;
@@ -82,6 +84,21 @@ pub type AfterRoundHook =
 pub type VerifyHook =
     Arc<dyn Fn(VerifyEvent) -> BoxFuture<Result<VerifyVerdict, String>> + Send + Sync>;
 pub type OnMetricFn = Arc<dyn Fn(&MetricEvent) + Send + Sync>;
+/// SPEC §8D.1 `ClientOverrides.on_rejected`: offered a request the provider refused with
+/// a status that is not a context overflow (e.g. 400, 422), at most once per turn.
+pub type OnRejectedFn =
+    Arc<dyn Fn(RejectedEvent) -> BoxFuture<Result<Option<LlmOverride>, String>> + Send + Sync>;
+
+/// What an `on_rejected` callback is told about a refused request.
+#[derive(Debug, Clone)]
+pub struct RejectedEvent {
+    pub turn: usize,
+    /// The provider's HTTP status and (redacted) body.
+    pub status: u16,
+    pub body: String,
+    /// What the refused request carried (`LlmOverride::send` when it was set).
+    pub messages: Vec<Value>,
+}
 
 /// The `verify` input (§8E): the model's final text, the transcript and the 0-based turn.
 #[derive(Debug, Clone)]
@@ -129,6 +146,17 @@ pub struct Hooks {
     pub after_round: Option<AfterRoundHook>,
 }
 
+impl Hooks {
+    /// True when no hook is set.
+    pub fn is_empty(&self) -> bool {
+        self.before_llm.is_none()
+            && self.after_llm.is_none()
+            && self.before_tool.is_none()
+            && self.after_tool.is_none()
+            && self.after_round.is_none()
+    }
+}
+
 /// The `after_round` hook event.
 #[derive(Debug, Clone)]
 pub struct AfterRoundEvent {
@@ -157,6 +185,9 @@ pub struct AfterLlmEvent {
     pub response: Value,
     pub model: String,
     pub turn: usize,
+    /// This one call's token usage (not the run's sum); zero when the provider
+    /// reported none.
+    pub usage: Usage,
 }
 
 #[derive(Debug, Clone)]
@@ -190,6 +221,12 @@ pub struct LlmOverride {
     pub messages: Option<Vec<Value>>,
     pub tools: Option<Vec<Value>>,
     pub model: Option<String>,
+    /// The message list sent for THIS call only. Unlike `messages`, which replaces the
+    /// loop's working messages and so reaches the conversation store, `send` is never
+    /// kept: the transcript, the store and later `before_llm` events keep their
+    /// messages. A later hook's `send` replaces an earlier one's; a reactive overflow
+    /// compaction drops it.
+    pub send: Option<Vec<Value>>,
 }
 
 /// `before_tool` / `after_tool` override: rewrite args, or short-circuit with a result.
@@ -287,6 +324,10 @@ pub struct ClientOptions {
     /// `harness` is `None`); `harness_config` is handed to its factory.
     pub harness_name: String,
     pub harness_config: Option<HarnessConfig>,
+    /// The harnesses' `ClientOverrides::on_rejected`, merged by the seam (first
+    /// non-`None` answer wins). Not meant to be set by hand.
+    #[doc(hidden)]
+    pub on_rejected: Option<OnRejectedFn>,
 }
 
 // ---------------------------------------------------------------------------
@@ -763,6 +804,9 @@ struct Inner {
     plans: Mutex<HashMap<usize, Arc<tiers::Plan>>>,
     /// The layered harness adapters (empty ⇒ the default loop).
     harnesses: Vec<Arc<dyn Harness>>,
+    /// The host's own hooks, before any harness's were chained on (`None` when it
+    /// set none); every run carries them in [`RunInfo::host_hooks`].
+    host_hooks: Option<Hooks>,
 }
 
 /// The unified client. Cheap to clone.
@@ -1117,6 +1161,7 @@ impl Client {
             .unwrap_or_else(|| Arc::new(InMemoryConversationStore::new()));
         let mut opts = opts;
         let mut harnesses = Vec::new();
+        let host_hooks = (!opts.hooks.is_empty()).then(|| opts.hooks.clone());
         if let Some(h) = opts.harness.take() {
             opts = crate::harness::apply_harness(opts, h.as_ref());
             harnesses.push(h);
@@ -1130,6 +1175,7 @@ impl Client {
                 registry: Arc::new(metrics::Registry::default()),
                 plans: Mutex::new(HashMap::new()),
                 harnesses,
+                host_hooks,
             }),
         }
     }
@@ -1142,6 +1188,11 @@ impl Client {
         let inner = &self.inner;
         let mut harnesses = inner.harnesses.clone();
         harnesses.push(h.clone());
+        let host_hooks = if inner.harnesses.is_empty() {
+            (!inner.opts.hooks.is_empty()).then(|| inner.opts.hooks.clone())
+        } else {
+            inner.host_hooks.clone()
+        };
         Client {
             inner: Arc::new(Inner {
                 opts: crate::harness::apply_harness(inner.opts.clone(), h.as_ref()),
@@ -1151,8 +1202,16 @@ impl Client {
                 registry: inner.registry.clone(),
                 plans: Mutex::new(HashMap::new()),
                 harnesses,
+                host_hooks,
             }),
         }
+    }
+
+    /// The hooks this client runs around every tool and model call (the host's, chained
+    /// with those of any harness already layered on it); `None` when none are set. A
+    /// harness that runs tool calls on the model's behalf uses them to gate those calls.
+    pub fn hooks(&self) -> Option<Hooks> {
+        (!self.inner.opts.hooks.is_empty()).then(|| self.inner.opts.hooks.clone())
     }
 
     /// Closes every harness layered on this client (idempotent harnesses make this
@@ -1169,10 +1228,10 @@ impl Client {
 
     /// The toolkit the loop runs for one turn: `tk` passed through every layered
     /// harness in order (identity when there is none).
-    fn harness_tools(&self, tk: &Toolkit) -> Toolkit {
+    fn harness_tools(&self, run: &RunInfo, tk: &Toolkit) -> Toolkit {
         let mut tk = tk.clone();
         for h in &self.inner.harnesses {
-            tk = h.tools(&tk);
+            tk = h.tools_for_run(run, &tk);
         }
         tk
     }
@@ -1315,6 +1374,9 @@ impl Client {
     }
 
     fn system(&self, tk: &Toolkit) -> String {
+        if let Some(f) = tk.system_prompt_fn() {
+            return f(&self.opts().system_prompt);
+        }
         let mut parts = Vec::new();
         if !self.opts().system_prompt.is_empty() {
             parts.push(self.opts().system_prompt.clone());
@@ -1686,12 +1748,13 @@ impl Client {
         system: &str,
         tools: &[Value],
         turn: usize,
+        send: Option<&[Value]>,
         cancel: &CancellationToken,
         tx: Option<&Tx>,
     ) -> Result<(Option<Value>, TurnEnd), ClientError> {
         let style = self.opts().style;
         let streaming = tx.is_some();
-        let wire = self.wire(&st.messages)?;
+        let wire = self.wire(send.unwrap_or(&st.messages))?;
         let mut body = Map::new();
         body.insert("model".into(), json!(""));
         if style == Style::Anthropic {
@@ -1778,10 +1841,19 @@ impl Client {
             );
         }
         if let Some(h) = &self.opts().hooks.after_llm {
+            let mut usage = Usage {
+                prompt_tokens: st.usage.prompt_tokens - before.prompt_tokens,
+                completion_tokens: st.usage.completion_tokens - before.completion_tokens,
+                cache_read_tokens: st.usage.cache_read_tokens - before.cache_read_tokens,
+                cache_write_tokens: st.usage.cache_write_tokens - before.cache_write_tokens,
+                total_tokens: 0,
+            };
+            usage.total_tokens = usage.prompt_tokens + usage.completion_tokens;
             h(AfterLlmEvent {
                 response,
                 model: model.into(),
                 turn,
+                usage,
             })
             .await
             .map_err(ClientError::Hook)?;
@@ -2498,6 +2570,8 @@ impl Client {
         for turn in 0..self.max_turns() {
             st.turns += 1;
             let mut turn_model = self.opts().model.clone();
+            let mut sent: Option<Vec<Value>> = None; // LlmOverride::send: this call's messages, not kept
+            let mut reject_asked = false; // ClientOverrides::on_rejected: once per turn
             if let Some(h) = &self.opts().hooks.before_llm {
                 let ov = h(BeforeLlmEvent {
                     messages: st.messages.clone(),
@@ -2517,13 +2591,26 @@ impl Client {
                     if let Some(m) = ov.model.filter(|m| !m.is_empty()) {
                         turn_model = m;
                     }
+                    if ov.send.is_some() {
+                        sent = ov.send;
+                    }
                 }
             }
             st.truncated = false;
             st.malformed = false;
             let (asst, end) = loop {
                 match self
-                    .call_model(st, &key, &turn_model, &system, &tools, turn, cancel, tx)
+                    .call_model(
+                        st,
+                        &key,
+                        &turn_model,
+                        &system,
+                        &tools,
+                        turn,
+                        sent.as_deref(),
+                        cancel,
+                        tx,
+                    )
                     .await
                 {
                     Ok(r) => {
@@ -2531,6 +2618,24 @@ impl Client {
                         break r;
                     }
                     Err(e) => {
+                        if let Some(ov) = self
+                            .harness_rejected(
+                                &e,
+                                &mut reject_asked,
+                                sent.as_deref().unwrap_or(&st.messages),
+                                turn,
+                            )
+                            .await?
+                        {
+                            if let Some(m) = ov.messages {
+                                st.messages = m;
+                            }
+                            if ov.send.is_some() {
+                                sent = ov.send;
+                            }
+                            continue;
+                        }
+                        sent = None;
                         st.messages = self
                             .react_overflow(
                                 &mut breaker,
@@ -2729,6 +2834,37 @@ impl Client {
         Ok(res)
     }
 
+    /// Offers a refused request to the harnesses' `on_rejected`, once per turn. A context
+    /// overflow is left to `compact_on_overflow`. `Some` carries the override to retry
+    /// the call with.
+    async fn harness_rejected(
+        &self,
+        err: &ClientError,
+        asked: &mut bool,
+        sent: &[Value],
+        turn: usize,
+    ) -> Result<Option<LlmOverride>, ClientError> {
+        let Some(cb) = &self.opts().on_rejected else {
+            return Ok(None);
+        };
+        let ClientError::Provider(pe) = err else {
+            return Ok(None);
+        };
+        if *asked || is_context_overflow(pe.status, &pe.body) {
+            return Ok(None);
+        }
+        *asked = true;
+        let ov = cb(RejectedEvent {
+            turn,
+            status: pe.status,
+            body: pe.body.clone(),
+            messages: sent.to_vec(),
+        })
+        .await
+        .map_err(ClientError::Hook)?;
+        Ok(ov.filter(|o| o.messages.is_some() || o.send.is_some()))
+    }
+
     /// §8 `after_round`: fire the round-boundary hook and append its
     /// injections as user messages. `Ok(true)` when something was appended.
     /// A final round fires only when a turn remains.
@@ -2842,7 +2978,13 @@ impl Client {
     ) -> (Result<RunResult, ClientError>, Option<Vec<Value>>) {
         let run_cancel = cancel.child_token();
         let start = Instant::now();
-        let tk_run = self.harness_tools(tk);
+        let run = RunInfo::new(
+            conv_id,
+            self.opts().style,
+            self.inner.host_hooks.clone(),
+            run_cancel.clone(),
+        );
+        let tk_run = self.harness_tools(&run, tk);
         let tk = &tk_run;
         let mut st = RunState {
             conv_id: conv_id.to_owned(),
@@ -2850,7 +2992,7 @@ impl Client {
             ..Default::default()
         };
         let timeout_ms = self.opts().timeout_ms;
-        let r = {
+        let r = crate::harness::in_run(run.clone(), async {
             let fut = self.run_loop(&mut st, prompt, tk, history, &run_cancel, tx);
             if timeout_ms > 0 {
                 match tokio::time::timeout(Duration::from_millis(timeout_ms), fut).await {
@@ -2866,7 +3008,16 @@ impl Client {
             } else {
                 fut.await
             }
-        };
+        })
+        .await;
+        if !self.inner.harnesses.is_empty() {
+            // synchronous, before the run returns: a run that starts right after must
+            // find this one's state released. Then the run's cancellation ends.
+            for h in &self.inner.harnesses {
+                h.end_run(&run);
+            }
+            run_cancel.cancel();
+        }
         match r {
             Ok(res) => (Ok(res), None),
             Err(e) => {

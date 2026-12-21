@@ -69,6 +69,12 @@ defmodule Toolnexus.Harness do
   @callback client_overrides(struct()) :: map() | nil
   @callback close(struct()) :: :ok | {:error, term()}
 
+  # SPEC 8D.1 seam additions, both optional: a harness that implements them is asked for the run's
+  # toolkit with the run's `Toolnexus.RunInfo`, and told when the run (or stream) returns.
+  @callback tools_for_run(struct(), Toolnexus.RunInfo.t(), term()) :: Toolkit.t()
+  @callback end_run(struct(), Toolnexus.RunInfo.t()) :: any()
+  @optional_callbacks tools_for_run: 3, end_run: 2
+
   @doc "The version of the harness interface (`harnessApi`). An adapter built for another value is refused."
   @spec api() :: pos_integer()
   def api, do: @api
@@ -154,9 +160,16 @@ defmodule Toolnexus.Harness do
   def apply_to(client, %mod{} = h) do
     hooks = chain_hooks([client.hooks, mod.hooks(h)]) || %{}
 
+    # RunInfo.host_hooks: the host's own hooks, before any harness's were chained on.
+    host_hooks =
+      if client.harnesses == [],
+        do: if(map_size(client.hooks || %{}) > 0, do: client.hooks),
+        else: client.host_hooks
+
     client = %{
       client
       | hooks: hooks,
+        host_hooks: host_hooks,
         system_prompt: mod.prompt(h, client.system_prompt || ""),
         harnesses: client.harnesses ++ [h]
     }
@@ -175,6 +188,25 @@ defmodule Toolnexus.Harness do
       case ov[:max_turns] do
         n when is_integer(n) and n > 0 and not client.max_turns_explicit ->
           %{client | max_turns: n, max_turns_explicit: true}
+
+        _ ->
+          client
+      end
+
+    client =
+      case ov[:on_rejected] do
+        mine when is_function(mine, 1) ->
+          prev = client.on_rejected
+
+          %{
+            client
+            | on_rejected: fn ev ->
+                case if(is_function(prev, 1), do: prev.(ev)) do
+                  nil -> mine.(ev)
+                  o -> o
+                end
+              end
+          }
 
         _ ->
           client
@@ -208,6 +240,37 @@ defmodule Toolnexus.Harness do
         out -> out
       end
     end)
+  end
+
+  @doc false
+  # The toolkit the loop runs for ONE run: a harness that implements tools_for_run/3 gets the run's
+  # RunInfo, the others get tools/2. No harness => unchanged.
+  def tools_for_run(%{harnesses: []}, toolkit), do: toolkit
+
+  def tools_for_run(%{harnesses: hs, run: run}, toolkit) do
+    Enum.reduce(hs, toolkit, fn %mod{} = h, tk ->
+      Code.ensure_loaded(mod)
+
+      out =
+        if function_exported?(mod, :tools_for_run, 3),
+          do: mod.tools_for_run(h, run, to_toolkit(tk)),
+          else: mod.tools(h, to_toolkit(tk))
+
+      out || tk
+    end)
+  end
+
+  @doc false
+  # Called synchronously when a run (or stream) returns, before control goes back to the caller.
+  def end_run(%{harnesses: []}), do: :ok
+
+  def end_run(%{harnesses: hs, run: run}) do
+    Enum.each(hs, fn %mod{} = h ->
+      Code.ensure_loaded(mod)
+      if function_exported?(mod, :end_run, 2), do: mod.end_run(h, run)
+    end)
+
+    :ok
   end
 
   @doc false
@@ -360,11 +423,19 @@ defmodule Toolnexus.Harness do
   end
 
   defp merge_llm(merged, ev, ov) do
-    Enum.reduce([:messages, :tools, :model], {merged, ev}, fn key, {m, e} ->
-      case Map.get(ov, key) do
-        v when v in [nil, ""] -> {m, e}
-        v -> {Map.put(m, key, v), Map.put(e, key, v)}
-      end
-    end)
+    {merged, ev} =
+      Enum.reduce([:messages, :tools, :model], {merged, ev}, fn key, {m, e} ->
+        case Map.get(ov, key) do
+          v when v in [nil, ""] -> {m, e}
+          v -> {Map.put(m, key, v), Map.put(e, key, v)}
+        end
+      end)
+
+    # `:send` is the messages of THIS call only: a later hook's wins, and it never becomes the
+    # working transcript the next hook sees.
+    case Map.get(ov, :send) do
+      s when is_list(s) -> {Map.put(merged, :send, s), ev}
+      _ -> {merged, ev}
+    end
   end
 end

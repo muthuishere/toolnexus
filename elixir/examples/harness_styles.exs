@@ -4,8 +4,9 @@
 #     mix run examples/harness_styles.exs
 #
 # A stub transport plays an OpenAI-style model.
-#   1) Freehand is attached to YOUR client with Toolnexus.Client.with_harness/2: the model gets bash +
-#      history, the host's before_tool hook still sees the bash call, and the host's system prompt is kept.
+#   1) Freehand is attached to YOUR client with Toolnexus.Client.with_harness/2: the model gets ONE tool,
+#      bash; the host's tools (here, host_echo) are reached from the shell with `tn-tool call`, the host's
+#      before_tool hook still sees both the bash call and the bridged call, and the host prompt is kept.
 #   2) CodeMode is layered over a toolkit with one native tool, add: the model sees only REPL and Poll,
 #      and its script calls ops.add({a: 2, b: 3}) and print(...).
 # Both styles are trusted modes, so we pass acknowledge_trusted: true.
@@ -54,7 +55,15 @@ check = fn cond, what -> if !cond, do: raise("harness example failed: #{what}") 
 # 1) Freehand on the host's client: bash + history added, host hook and host prompt kept
 me = self()
 
-t1 = scripted.([call.("c1", "bash", %{"command" => "echo hi"}), text.("it printed hi")])
+t1 = scripted.([call.("c1", "bash", %{"command" => "echo hi; tn-tool call host_echo '{\"x\":\"there\"}'"}), text.("it printed hi")])
+
+host_echo =
+  Toolnexus.define_tool(
+    name: "host_echo",
+    description: "Echo x.",
+    input_schema: %{"type" => "object", "properties" => %{"x" => %{"type" => "string"}}},
+    execute: fn a -> "echo: " <> to_string(a["x"]) end
+  )
 
 host1 =
   Client.create(
@@ -65,21 +74,24 @@ host1 =
     transport: t1,
     max_turns: 10,
     system_prompt: host_prompt,
-    hooks: %{before_tool: fn ev -> send(me, {:host_saw, ev.name, ev.args}) && nil end}
+    hooks: %{before_tool: fn ev -> send(me, {:host_saw, ev.name, ev.args, ev.id}) && nil end}
   )
 
 {:ok, fh} = Freehand.attach(host1, acknowledge_trusted: true)
-r1 = Client.run(fh, "say hi from the shell", Toolkit.register(Toolnexus.create_toolkit!(builtins: false), []))
+r1 = Client.run(fh, "say hi from the shell", Toolkit.register(Toolnexus.create_toolkit!(builtins: false), [host_echo]))
 seen1 = drain.(drain)
-host_saw = receive do {:host_saw, "bash", args} -> args after 0 -> nil end
+host_saw = receive do {:host_saw, "bash", args, _} -> args after 0 -> nil end
+bridged_id = receive do {:host_saw, "host_echo", _, id} -> id after 0 -> nil end
 IO.puts("freehand answer: #{r1.text}")
 IO.puts("freehand tool results: #{inspect(Enum.flat_map(seen1, & &1.tool_outputs))}")
 IO.puts("host before_tool saw bash: #{inspect(host_saw)}")
 check.(r1.text == "it printed hi", "freehand answer")
 check.(Enum.any?(Enum.flat_map(seen1, & &1.tool_outputs), &String.contains?(&1, "hi")), "bash result reached the model")
-check.(host_saw == %{"command" => "echo hi"}, "host before_tool observed bash")
+check.(host_saw == %{"command" => "echo hi; tn-tool call host_echo '{\"x\":\"there\"}'"}, "host before_tool observed bash")
+check.(bridged_id == "c1.1", "host before_tool observed the bridged call")
+check.(Enum.any?(Enum.flat_map(seen1, & &1.tool_outputs), &String.contains?(&1, "echo: there")), "bridged result reached the model")
+check.(hd(seen1).tool_names == ["bash"], "the model sees only bash")
 check.(Enum.any?(hd(seen1).system, &String.contains?(&1, host_prompt)), "host system prompt kept")
-check.("bash" in hd(seen1).tool_names, "bash tool offered")
 Client.close(fh)
 
 # 2) CodeMode: REPL + Poll over a toolkit with one native tool; the script calls ops.add and print
